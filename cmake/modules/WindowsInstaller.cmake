@@ -88,7 +88,7 @@ add_custom_target(windows-binaries
 )
 
 add_custom_target(create-windows-installer
-	COMMAND makensis ${WINDOWS_INSTALL_FILES}/veyon.nsi
+	COMMAND makensis /DVEYON_STAGING_DIR=${CMAKE_BINARY_DIR}/${WINDOWS_INSTALL_FILES} ${WINDOWS_INSTALL_FILES}/veyon.nsi
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/veyon-*setup.exe .
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}
 	DEPENDS windows-binaries

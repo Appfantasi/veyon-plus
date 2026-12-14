@@ -19,7 +19,7 @@ enum class QuickQuizArgument {
 	OptionD = 4
 };
 
-class VEYON_CORE_EXPORT QuickQuizPlugin : public QObject, public FeatureProviderInterface, public PluginInterface
+class QuickQuizPlugin : public QObject, public FeatureProviderInterface, public PluginInterface
 {
 	Q_OBJECT
 	Q_INTERFACES(FeatureProviderInterface PluginInterface)

@@ -117,7 +117,7 @@ void ChatPlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
 	}
 
 	while (!m_pendingStudentMessages.isEmpty()) {
-		const FeatureMessage message = m_pendingStudentMessages.head();
+		const FeatureMessage message(m_pendingStudentMessages.head());
 		if (!server.sendFeatureMessageReply(messageContext, message)) {
 			break;
 		}

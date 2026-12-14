@@ -121,7 +121,7 @@ void ChatPlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
 		if (!server.sendFeatureMessageReply(messageContext, message)) {
 			break;
 		}
-		m_pendingStudentMessages.dequeue();
+		m_pendingStudentMessages.removeFirst();
 	}
 }
 

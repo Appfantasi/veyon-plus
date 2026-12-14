@@ -56,6 +56,21 @@ add_custom_target(windows-binaries
 	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/crypto/libqca-ossl.dll ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND ${DLLDIR}/strip.exe ${WINDOWS_INSTALL_FILES}/*.dll
 	COMMAND ${DLLDIR}/strip.exe ${WINDOWS_INSTALL_FILES}/*.exe
+	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/imageformats
+	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/imageformats/qjpeg.dll ${WINDOWS_INSTALL_FILES}/imageformats
+	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/platforms
+	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/platforms/qwindows.dll ${WINDOWS_INSTALL_FILES}/platforms
+	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/styles
+	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/styles/*.dll ${WINDOWS_INSTALL_FILES}/styles
+	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/tls
+	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/tls/qopensslbackend.dll ${WINDOWS_INSTALL_FILES}/tls
+	# Qt Multimedia loads its FFmpeg backend dynamically at runtime.
+	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/multimedia
+	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll ${WINDOWS_INSTALL_FILES}/multimedia
+	# Resolve and bundle the full transitive MinGW/Qt runtime dependency closure.
+	COMMAND ${CMAKE_COMMAND} -DVEYON_STAGE_DIR=${WINDOWS_INSTALL_FILES} -DVEYON_MINGW_BIN_DIR=${DLLDIR} -P ${CMAKE_SOURCE_DIR}/cmake/modules/DeployWindowsRuntimeDependencies.cmake
+	COMMAND find ${WINDOWS_INSTALL_FILES} -type f -name '*.dll' -exec ${DLLDIR}/strip.exe '{}' '\\;'
+	COMMAND find ${WINDOWS_INSTALL_FILES} -type f -name '*.exe' -exec ${DLLDIR}/strip.exe '{}' '\\;'
 	COMMAND cp ${CMAKE_SOURCE_DIR}/COPYING ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${CMAKE_SOURCE_DIR}/COPYING ${WINDOWS_INSTALL_FILES}/LICENSE.TXT
 	COMMAND cp ${CMAKE_SOURCE_DIR}/README.md ${WINDOWS_INSTALL_FILES}/README.TXT

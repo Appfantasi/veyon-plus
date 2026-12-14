@@ -44,13 +44,13 @@ RequestExecutionLevel admin
 !define MUI_ABORTWARNING
 !define MUI_UNABORTWARNING
 
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}/nsis/welcome-page.bmp"
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}/nsis/welcome-page.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${VEYON_STAGING_DIR}/nsis/welcome-page.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${VEYON_STAGING_DIR}/nsis/welcome-page.bmp"
 
-!define MUI_ICON "${__FILEDIR__}/nsis/installer.ico"
-!define MUI_UNICON "${__FILEDIR__}/nsis/uninstaller.ico"
+!define MUI_ICON "${VEYON_STAGING_DIR}/nsis/installer.ico"
+!define MUI_UNICON "${VEYON_STAGING_DIR}/nsis/uninstaller.ico"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}/nsis/header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${VEYON_STAGING_DIR}/nsis/header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
 
 !define MUI_LANGDLL_REGISTRY_ROOT "${REG_ROOT}"

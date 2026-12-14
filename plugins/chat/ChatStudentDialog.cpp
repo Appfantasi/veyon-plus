@@ -35,7 +35,7 @@ void ChatStudentDialog::onSendClicked()
     const QString msg = ui->messageInput->text().trimmed();
     if (msg.isEmpty()) return;
 
-    const QString time = QDateTime::currentDateTime().toString("HH:mm:ss");
+    const QString time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
     ui->chatBrowser->append(QStringLiteral("<b>[%1] Tu:</b> %2")
                                 .arg(time.toHtmlEscaped(), msg.toHtmlEscaped()));
 

@@ -5,6 +5,9 @@
 !define COPYRIGHT "2004-2026 Veyon Solutions / Tobias Junghans"
 !define DESCRIPTION "Veyon Installer"
 !define LICENSE_TXT "COPYING"
+
+; Resolve all installer inputs from the staged package directory.
+!cd "${__FILEDIR__}"
 !define INSTALLER_NAME "veyon-${VERSION}-@VEYON_WINDOWS_ARCH@-setup.exe"
 !define MAIN_APP_EXE "veyon-master.exe"
 !define INSTALL_TYPE "SetShellVarContext all"
@@ -44,13 +47,13 @@ RequestExecutionLevel admin
 !define MUI_ABORTWARNING
 !define MUI_UNABORTWARNING
 
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${VEYON_STAGING_DIR}/nsis/welcome-page.bmp"
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${VEYON_STAGING_DIR}/nsis/welcome-page.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "nsis\\welcome-page.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "nsis\\welcome-page.bmp"
 
-!define MUI_ICON "${VEYON_STAGING_DIR}/nsis/installer.ico"
-!define MUI_UNICON "${VEYON_STAGING_DIR}/nsis/uninstaller.ico"
+!define MUI_ICON "nsis\\installer.ico"
+!define MUI_UNICON "nsis\\uninstaller.ico"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${VEYON_STAGING_DIR}/nsis/header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "nsis\\header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
 
 !define MUI_LANGDLL_REGISTRY_ROOT "${REG_ROOT}"

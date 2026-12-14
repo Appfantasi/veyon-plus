@@ -162,12 +162,9 @@ public:
         layout->addWidget(m_preview, 1);
         layout->addWidget(m_status);
 
-        const auto cameras = QMediaDevices::videoInputs();
-        for (const auto& camera : cameras)
-        {
-            m_cameraSelector->addItem(camera.description(),
-                QVariant::fromValue(camera.id()));
-        }
+        refreshCameraList();
+        connect(&m_mediaDevices, &QMediaDevices::videoInputsChanged,
+                this, [this]() { refreshCameraList(); });
         m_stopButton->setEnabled(false);
         m_startButton->setEnabled(!cameras.isEmpty());
         m_status->setText(cameras.isEmpty()
@@ -233,6 +230,30 @@ protected:
     }
 
 private:
+    void refreshCameraList()
+    {
+        const QByteArray previousId = m_cameraSelector->currentData().toByteArray();
+        const auto cameras = QMediaDevices::videoInputs();
+        m_cameraSelector->clear();
+        for (const auto& camera : cameras)
+        {
+            const QString label = camera.description() +
+                (camera.isDefault() ? tr(" (predefinita)") : QString());
+            m_cameraSelector->addItem(label, QVariant::fromValue(camera.id()));
+        }
+        if (!previousId.isEmpty())
+        {
+            const int previousIndex = m_cameraSelector->findData(previousId);
+            if (previousIndex >= 0)
+                m_cameraSelector->setCurrentIndex(previousIndex);
+        }
+        m_startButton->setEnabled(!cameras.isEmpty() && !m_camera);
+        m_status->setText(cameras.isEmpty()
+            ? tr("Nessuna webcam rilevata. Controlla collegamento, driver e autorizzazioni Windows, poi ricollega o riattiva Rilevamento.")
+            : tr("%1 webcam rilevate. Seleziona il dispositivo e avvia la trasmissione.")
+                  .arg(cameras.size()));
+    }
+
     void startCamera()
     {
         if (m_camera || m_cameraSelector->currentIndex() < 0)
@@ -465,6 +486,7 @@ private:
     QPushButton* m_stopButton;
     QLabel* m_status;
     QVideoSink* m_videoSink;
+    QMediaDevices m_mediaDevices;
     QMediaCaptureSession m_captureSession;
     QCamera* m_camera = nullptr;
     QImage m_lastFrame;

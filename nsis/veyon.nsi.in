@@ -6,8 +6,7 @@
 !define DESCRIPTION "Veyon Installer"
 !define LICENSE_TXT "COPYING"
 
-; Resolve all installer inputs from the staged package directory.
-!cd "${__FILEDIR__}"
+; makensis changes to the script directory by default; keep installer inputs relative.
 !define INSTALLER_NAME "veyon-${VERSION}-@VEYON_WINDOWS_ARCH@-setup.exe"
 !define MAIN_APP_EXE "veyon-master.exe"
 !define INSTALL_TYPE "SetShellVarContext all"

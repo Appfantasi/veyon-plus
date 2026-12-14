@@ -25,7 +25,7 @@ set(SOURCES
     WebcamStreamSender.cpp
 )
 
-build_veyon_plugin(webcam SOURCES ${SOURCES})
+build_veyon_plugin(webcam NAME Webcam SOURCES ${SOURCES})
 
 target_link_libraries(webcam PRIVATE
     Qt6::Multimedia

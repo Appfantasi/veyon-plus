@@ -60,7 +60,7 @@ bool ChatPlugin::controlFeature(Feature::Uid featureUid, Operation operation, co
 		m_masterDialog->activateWindow();
 
 		// Open the chat only on the computers currently selected in Veyon Master.
-		sendFeatureMessage(FeatureMessage{featureUid, FeatureCommand::OpenChat}, computerControlInterfaces);
+		sendFeatureMessage(FeatureMessage{featureUid, ChatCommand::OpenChat}, computerControlInterfaces);
 		return true;
 	}
 	return false;

@@ -7,6 +7,7 @@
 #include "WebcamStreamSender.h"
 
 #include <QPointer>
+#include <QMediaDevices>
 
 class QAudioSink;
 class QDialog;

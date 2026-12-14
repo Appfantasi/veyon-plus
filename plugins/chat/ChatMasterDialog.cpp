@@ -32,7 +32,7 @@ void ChatMasterDialog::setTargetInterfaces(const ComputerControlInterfaceList& i
 
 void ChatMasterDialog::receiveMessage(const QString& from, const QString& msg)
 {
-    const QString time = QDateTime::currentDateTime().toString("HH:mm:ss");
+    const QString time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
     ui->chatBrowser->append(QStringLiteral("<b>[%1] %2:</b> %3")
                                 .arg(time.toHtmlEscaped(), from.toHtmlEscaped(), msg.toHtmlEscaped()));
 }

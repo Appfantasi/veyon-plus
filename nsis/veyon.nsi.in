@@ -173,7 +173,7 @@ File "LICENSE.TXT"
 File "README.TXT"
 # plugins
 SetOutPath "$INSTDIR\plugins"
-File "plugins/*.dll"
+File "${__FILEDIR__}\\plugins\\*.dll"
 # translations
 SetOutPath "$INSTDIR\translations"
 File "translations/*.qm"

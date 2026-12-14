@@ -20,7 +20,7 @@ enum class ChatArgument {
 	Sender = 1
 };
 
-class VEYON_CORE_EXPORT ChatPlugin : public QObject, public FeatureProviderInterface, public PluginInterface
+class ChatPlugin : public QObject, public FeatureProviderInterface, public PluginInterface
 {
 	Q_OBJECT
 	Q_INTERFACES(FeatureProviderInterface PluginInterface)

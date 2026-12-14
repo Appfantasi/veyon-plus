@@ -176,7 +176,7 @@ SetOutPath "$INSTDIR\plugins"
 File "${__FILEDIR__}\\plugins\\*.dll"
 # translations
 SetOutPath "$INSTDIR\translations"
-File "translations/*.qm"
+File "${__FILEDIR__}\\translations\\*.qm"
 # QCA plugins
 SetOutPath "$INSTDIR\crypto"
 File "crypto/*.dll"

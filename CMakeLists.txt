@@ -151,15 +151,15 @@ endif()
 option(WITH_QT6 "Build for Qt 6" ON)
 if(WITH_QT6)
 	set(QT_MAJOR_VERSION 6)
-	find_package(Qt6 COMPONENTS
-		Core
-		Core5Compat
-		Concurrent
-		Gui
-		Widgets
-		Network
-		$<$<BOOL:${WITH_VEYON_PLUS_WEBCAM}>:Multimedia>
-		REQUIRED)
+	if(WITH_VEYON_PLUS_WEBCAM)
+		find_package(Qt6 COMPONENTS
+			Core Core5Compat Concurrent Gui Widgets Network Multimedia
+			REQUIRED)
+	else()
+		find_package(Qt6 COMPONENTS
+			Core Core5Compat Concurrent Gui Widgets Network
+			REQUIRED)
+	endif()
 	if(WITH_TRANSLATIONS)
 		find_package(Qt6 COMPONENTS LinguistTools REQUIRED)
 	endif()

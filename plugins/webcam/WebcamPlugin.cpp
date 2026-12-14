@@ -166,10 +166,6 @@ public:
         connect(&m_mediaDevices, &QMediaDevices::videoInputsChanged,
                 this, [this]() { refreshCameraList(); });
         m_stopButton->setEnabled(false);
-        m_startButton->setEnabled(!cameras.isEmpty());
-        m_status->setText(cameras.isEmpty()
-            ? tr("Nessuna webcam rilevata su questo PC.")
-            : tr("Scegli la modalità di visualizzazione sui PC studenti e avvia la trasmissione."));
 
         connect(&m_encoder, &WebcamH264Encoder::encodedAccessUnit, this,
             [this](const QByteArray& accessUnit, bool keyFrame) {

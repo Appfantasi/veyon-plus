@@ -1,3 +1,12 @@
+if(NOT WITH_VEYON_PLUS_WEBCAM)
+	message(STATUS "Veyon Plus webcam plugin disabled (set WITH_VEYON_PLUS_WEBCAM=ON to build)")
+	return()
+endif()
+
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+	message(FATAL_ERROR "Veyon Plus webcam is currently supported only on Windows x64")
+endif()
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET
     libavcodec

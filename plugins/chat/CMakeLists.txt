@@ -15,4 +15,4 @@ set(UIS
 	ChatStudentDialog.ui
 )
 
-build_veyon_plugin(chat)
+build_veyon_plugin(chat SOURCES ${SOURCES} ${HEADERS} ${UIS})

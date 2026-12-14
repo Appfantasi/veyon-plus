@@ -54,8 +54,15 @@ add_custom_target(windows-binaries
 	COMMAND cp ${DLLDIR}/${DLL_GCC} ${WINDOWS_INSTALL_FILES}
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/crypto/libqca-ossl.dll ${WINDOWS_INSTALL_FILES}/crypto
-	COMMAND ${DLLDIR}/strip.exe ${WINDOWS_INSTALL_FILES}/*.dll
-	COMMAND ${DLLDIR}/strip.exe ${WINDOWS_INSTALL_FILES}/*.exe
+	COMMAND cp ${DLLDIR}/Qt6Core.dll
+				${DLLDIR}/Qt6Core5Compat.dll
+				${DLLDIR}/Qt6Gui.dll
+				${DLLDIR}/Qt6Widgets.dll
+				${DLLDIR}/Qt6Network.dll
+				${DLLDIR}/Qt6Concurrent.dll
+				${DLLDIR}/Qt6HttpServer.dll
+				${DLLDIR}/Qt6WebSockets.dll
+				${WINDOWS_INSTALL_FILES}
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/imageformats
 	COMMAND cp ${MINGW_PREFIX}/share/qt6/plugins/imageformats/qjpeg.dll ${WINDOWS_INSTALL_FILES}/imageformats
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/platforms

@@ -10,4 +10,4 @@ set(HEADERS
 	QuizWidget.h
 )
 
-build_veyon_plugin(quickquiz SOURCES ${SOURCES} ${HEADERS})
+build_veyon_plugin(quickquiz NAME QuickQuiz SOURCES ${SOURCES} ${HEADERS})

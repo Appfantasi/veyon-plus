@@ -91,7 +91,6 @@ jobs:
         env:
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
-        env:
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON
         run: .ci/windows/build.sh x86_64
 

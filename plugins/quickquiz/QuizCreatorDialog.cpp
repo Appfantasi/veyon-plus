@@ -27,15 +27,15 @@ QuizCreatorDialog::QuizCreatorDialog(QuickQuizPlugin* plugin, const ComputerCont
 	mainLayout->addWidget(m_optD);
 
 	m_sendButton = new QPushButton(tr("Öğrencilere Gönder"), this);
-	m_sendButton->setStyleSheet("background-color: #2196F3; color: white; font-weight: bold; padding: 10px;");
+	m_sendButton->setStyleSheet(QStringLiteral("background-color: #2196F3; color: white; font-weight: bold; padding: 10px;"));
 	mainLayout->addWidget(m_sendButton);
 
 	QGroupBox* resultsBox = new QGroupBox(tr("Canlı Sonuçlar"), this);
 	QVBoxLayout* resultsLayout = new QVBoxLayout(resultsBox);
-	m_resA = new QLabel("A: 0", this);
-	m_resB = new QLabel("B: 0", this);
-	m_resC = new QLabel("C: 0", this);
-	m_resD = new QLabel("D: 0", this);
+	m_resA = new QLabel(QStringLiteral("A: 0"), this);
+	m_resB = new QLabel(QStringLiteral("B: 0"), this);
+	m_resC = new QLabel(QStringLiteral("C: 0"), this);
+	m_resD = new QLabel(QStringLiteral("D: 0"), this);
 	resultsLayout->addWidget(m_resA);
 	resultsLayout->addWidget(m_resB);
 	resultsLayout->addWidget(m_resC);
@@ -62,13 +62,13 @@ void QuizCreatorDialog::updateResults()
 {
 	int countA = 0, countB = 0, countC = 0, countD = 0;
 	for (const QString& ans : m_studentAnswers.values()) {
-		if (ans == "A") countA++;
-		else if (ans == "B") countB++;
-		else if (ans == "C") countC++;
-		else if (ans == "D") countD++;
+		if (ans == QStringLiteral("A")) countA++;
+		else if (ans == QStringLiteral("B")) countB++;
+		else if (ans == QStringLiteral("C")) countC++;
+		else if (ans == QStringLiteral("D")) countD++;
 	}
-	m_resA->setText(QString("A: %1 kişi").arg(countA));
-	m_resB->setText(QString("B: %1 kişi").arg(countB));
-	m_resC->setText(QString("C: %1 kişi").arg(countC));
-	m_resD->setText(QString("D: %1 kişi").arg(countD));
+	m_resA->setText(QStringLiteral("A: %1 kişi").arg(countA));
+	m_resB->setText(QStringLiteral("B: %1 kişi").arg(countB));
+	m_resC->setText(QStringLiteral("C: %1 kişi").arg(countC));
+	m_resD->setText(QStringLiteral("D: %1 kişi").arg(countD));
 }

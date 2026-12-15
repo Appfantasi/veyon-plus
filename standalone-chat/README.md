@@ -39,9 +39,15 @@ The current Veyon Plus implementation is in `plugins/chat/`:
 
 The two dialog implementations are useful UI references, but `ChatPlugin` is coupled to Veyon's `FeatureProviderInterface`, `FeatureMessage`, `VeyonWorkerInterface`, and `ComputerControlInterface`. Those dependencies must be replaced with standalone client/server services. The existing transport currently handles teacher↔student messaging; student↔student routing and the teacher policy engine are new work.
 
+## Implemented foundation
+
+- A first standalone authorization-policy library exists in `src/common/ChatPolicy.*`.
+- Unit tests cover free, controlled and blocked modes, symmetric pair permissions, explicit pair denial, user blocking and invalid pairs.
+- The policy library depends only on Qt Core; it has no Veyon dependency.
+
 ## Development stages
 
-1. Extract and redesign the message/domain model without Veyon types.
+1. Complete and validate the standalone message/domain model without Veyon types.
 2. Implement server, authentication, sessions, routing and server-enforced policy.
 3. Implement student client and private conversations.
 4. Implement teacher console and classroom administration.

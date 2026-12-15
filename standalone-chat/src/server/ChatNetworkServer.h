@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ChatPolicy.h"
+#include "common/ChatPolicy.h"
 #include "ChatRouter.h"
 
 #include <QSslConfiguration>

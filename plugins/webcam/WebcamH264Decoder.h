@@ -33,4 +33,5 @@ private:
     AVFrame* m_frame = nullptr;
     AVPacket* m_packet = nullptr;
     SwsContext* m_scaler = nullptr;
+    bool m_waitingForKeyFrame = true;
 };

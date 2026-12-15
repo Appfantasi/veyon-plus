@@ -54,15 +54,15 @@ bool ChatPlugin::controlFeature(Feature::Uid featureUid, Operation operation, co
 	if (operation == Operation::Start) {
 		// Create one private conversation for each selected student computer.
 		// Never send a message from one student's window to the whole selection.
-		for (const auto& interface : computerControlInterfaces) {
-			if (interface.isNull()) {
+		for (const auto& controlInterface : computerControlInterfaces) {
+			if (controlInterface.isNull()) {
 				continue;
 			}
 
-			const QString computerName = interface->computerName();
+			const QString computerName = controlInterface->computerName();
 			ChatMasterDialog* dialog = m_masterDialogs.value(computerName, nullptr);
 			ComputerControlInterfaceList singleInterface;
-			singleInterface.append(interface);
+			singleInterface.append(controlInterface);
 
 			if (!dialog) {
 				dialog = new ChatMasterDialog(this, singleInterface);

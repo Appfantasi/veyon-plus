@@ -420,7 +420,7 @@ private:
         m_sessionStarted = true;
 
         QString encoderError;
-        if (!m_encoder.start(&encoderError))
+        if (!m_encoder.start(requestedResolution.width(), requestedResolution.height(), &encoderError))
         {
             m_status->setText(encoderError);
             stopAudioCapture();

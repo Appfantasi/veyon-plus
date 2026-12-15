@@ -13,12 +13,14 @@ class QUdpSocket;
 enum class ChatCommand {
 	OpenChat = 0,
 	MasterMessage = 1,
-	StudentMessage = 2
+	StudentMessage = 2,
+	StudentStatus = 3
 };
 
 enum class ChatArgument {
 	Message = 0,
-	Sender = 1
+	Sender = 1,
+	StatusText = 2
 };
 
 class ChatPlugin : public QObject, public FeatureProviderInterface, public PluginInterface

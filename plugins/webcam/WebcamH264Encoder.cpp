@@ -12,8 +12,6 @@ extern "C" {
 
 namespace
 {
-constexpr int VideoWidth = 1920;
-constexpr int VideoHeight = 1080;
 constexpr int VideoFramesPerSecond = 30;
 constexpr qint64 VideoBitRate = 6'000'000;
 
@@ -35,9 +33,11 @@ WebcamH264Encoder::~WebcamH264Encoder()
     stop();
 }
 
-bool WebcamH264Encoder::start(QString* errorMessage)
+bool WebcamH264Encoder::start(int width, int height, QString* errorMessage)
 {
     stop();
+    m_width = qMax(2, width & ~1);
+    m_height = qMax(2, height & ~1);
 
     // Use libx264 exclusively: the multicast stream has no container-level
     // codec extradata, so a deterministic Annex-B bitstream with repeated
@@ -66,8 +66,8 @@ bool WebcamH264Encoder::start(QString* errorMessage)
         return false;
     }
 
-    m_context->width = VideoWidth;
-    m_context->height = VideoHeight;
+    m_context->width = m_width;
+    m_context->height = m_height;
     m_context->pix_fmt = AV_PIX_FMT_YUV420P;
     m_context->time_base = AVRational{1, VideoFramesPerSecond};
     m_context->framerate = AVRational{VideoFramesPerSecond, 1};
@@ -147,8 +147,8 @@ bool WebcamH264Encoder::start(QString* errorMessage)
         return false;
     }
 
-    m_scaler = sws_getContext(VideoWidth, VideoHeight, AV_PIX_FMT_RGBA,
-                              VideoWidth, VideoHeight, AV_PIX_FMT_YUV420P,
+    m_scaler = sws_getContext(m_width, m_height, AV_PIX_FMT_RGBA,
+                              m_width, m_height, AV_PIX_FMT_YUV420P,
                               SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
     if (!m_scaler)
     {
@@ -215,9 +215,9 @@ bool WebcamH264Encoder::encodeFrame(const QImage& sourceImage)
     }
     m_lastFrameNs = nowNs;
 
-    const QImage image = sourceImage.size() == QSize(VideoWidth, VideoHeight)
+    const QImage image = sourceImage.size() == QSize(m_width, m_height)
         ? sourceImage.convertToFormat(QImage::Format_RGBA8888)
-        : sourceImage.scaled(VideoWidth, VideoHeight, Qt::IgnoreAspectRatio,
+        : sourceImage.scaled(m_width, m_height, Qt::IgnoreAspectRatio,
                              Qt::FastTransformation).convertToFormat(QImage::Format_RGBA8888);
 
     if (image.isNull())
@@ -240,9 +240,9 @@ bool WebcamH264Encoder::encodeFrame(const QImage& sourceImage)
         static_cast<int>(image.bytesPerLine()), 0, 0, 0
     };
 
-    const int convertedLines = sws_scale(m_scaler, sourceData, sourceLinesize, 0, VideoHeight,
+    const int convertedLines = sws_scale(m_scaler, sourceData, sourceLinesize, 0, m_height,
                                          m_frame->data, m_frame->linesize);
-    if (convertedLines != VideoHeight)
+    if (convertedLines != m_height)
     {
         Q_EMIT encoderError(tr("Conversione del fotogramma H.264 incompleta."));
         return false;

@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.24)
+project(LANChat VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Widgets)
+
+add_library(lanchat-policy
+    src/common/ChatPolicy.cpp
+    src/common/ChatPolicy.h
+)
+target_link_libraries(lanchat-policy PUBLIC Qt6::Core)
+target_include_directories(lanchat-policy PUBLIC src)
+
+option(LANCHAT_BUILD_TESTS "Build LAN Chat unit tests" ON)
+if(LANCHAT_BUILD_TESTS)
+    enable_testing()
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    add_executable(tst_chatpolicy tests/tst_chatpolicy.cpp)
+    target_link_libraries(tst_chatpolicy PRIVATE lanchat-policy Qt6::Test)
+    add_test(NAME chatpolicy COMMAND tst_chatpolicy)
+endif()
+
+# The GUI, TLS transport and server/client executables are added in later stages.

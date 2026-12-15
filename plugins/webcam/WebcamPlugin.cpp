@@ -167,6 +167,13 @@ public:
         }
     }
 
+    void setStatus(const QString& message)
+    {
+        m_label->setPixmap(QPixmap());
+        m_label->setText(message);
+        m_label->setStyleSheet(QStringLiteral("QLabel { background: black; color: white; padding: 18px; }"));
+    }
+
 private:
     QLabel* m_label;
 };
@@ -563,8 +570,13 @@ WebcamPlugin::WebcamPlugin(QObject* parent) :
     m_audioDecoder()
 {
     connect(&m_receiver, &WebcamStreamReceiver::receiverError, this,
-        [](const QString& message) {
+        [this](const QString& message) {
             qWarning().noquote() << "Veyon Plus webcam receiver:" << message;
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Webcam docente: errore di ricezione multicast.\\n%1").arg(message));
+            }
         });
     connect(&m_receiver, &WebcamStreamReceiver::accessUnitReceived, &m_decoder,
         [this](const QByteArray& accessUnit, quint64 timestampUsec, bool keyFrame) {
@@ -579,8 +591,13 @@ WebcamPlugin::WebcamPlugin(QObject* parent) :
             }
         });
     connect(&m_decoder, &WebcamH264Decoder::decoderError, this,
-        [](const QString& message) {
+        [this](const QString& message) {
             qWarning().noquote() << "Veyon Plus webcam decoder:" << message;
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Webcam docente: errore di decodifica H.264.\\n%1").arg(message));
+            }
         });
     connect(&m_sender, &WebcamStreamSender::senderError, this,
         [](const QString& message) {
@@ -883,6 +900,8 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             delete m_studentDisplay.data();
         }
         m_studentDisplay = new WebcamStudentDisplay(displayMode);
+        static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+            tr("Ricevitore webcam attivo. In attesa del primo fotogramma multicast…"));
         const bool audioEnabled = message.argument(WebcamArgument::AudioEnabled).toBool();
         if (audioEnabled)
         {

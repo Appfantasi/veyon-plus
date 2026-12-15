@@ -161,7 +161,8 @@ bool ChatPlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const Featur
 		if (!m_studentDialog) {
 			m_studentDialog = new ChatStudentDialog(this);
 		}
-		m_studentDialog->show();
+		m_studentDialog->showNormal();
+		m_studentDialog->raise();
 		m_studentDialog->activateWindow();
 		return true;
 	}

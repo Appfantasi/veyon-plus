@@ -608,7 +608,7 @@ WebcamPlugin::WebcamPlugin(QObject* parent) :
         if (m_studentDisplay)
         {
             static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
-                tr("Nessun fotogramma webcam ricevuto da 10 secondi. Riavvio del ricevitore multicast…"));
+                tr("Nessun fotogramma completo da 10 secondi. Datagrammi validi: %1; fotogrammi completati: %2. Riavvio ricevitore…").arg(m_receiver.validDatagramCount()).arg(m_receiver.completedFrameCount()));
         }
 
         QString decoderError;

@@ -39,18 +39,13 @@ bool WebcamH264Encoder::start(QString* errorMessage)
 {
     stop();
 
+    // Use libx264 exclusively: the multicast stream has no container-level
+    // codec extradata, so a deterministic Annex-B bitstream with repeated
+    // SPS/PPS headers is required for receivers that join mid-stream.
     const AVCodec* codec = avcodec_find_encoder_by_name("libx264");
     if (!codec)
     {
-        codec = avcodec_find_encoder_by_name("h264_mf");
-    }
-    if (!codec)
-    {
-        codec = avcodec_find_encoder(AV_CODEC_ID_H264);
-    }
-    if (!codec)
-    {
-        const QString message = tr("Nessun encoder H.264 disponibile nella libreria FFmpeg installata.");
+        const QString message = tr("Encoder libx264 non disponibile. Verificare che il runtime Veyon Plus includa la libreria FFmpeg e libx264.");
         if (errorMessage)
         {
             *errorMessage = message;
@@ -77,7 +72,7 @@ bool WebcamH264Encoder::start(QString* errorMessage)
     m_context->time_base = AVRational{1, VideoFramesPerSecond};
     m_context->framerate = AVRational{VideoFramesPerSecond, 1};
     m_context->bit_rate = VideoBitRate;
-    m_context->gop_size = VideoFramesPerSecond;
+    m_context->gop_size = VideoFramesPerSecond / 2;
     m_context->max_b_frames = 0;
     m_context->thread_count = 0;
     m_context->flags |= AV_CODEC_FLAG_LOW_DELAY;
@@ -93,7 +88,7 @@ bool WebcamH264Encoder::start(QString* errorMessage)
         const int tuneResult = av_opt_set(m_context->priv_data, "tune", "zerolatency", 0);
         const int profileResult = av_opt_set(m_context->priv_data, "profile", "baseline", 0);
         const int paramsResult = av_opt_set(m_context->priv_data, "x264-params",
-                                            "repeat-headers=1:annexb=1", 0);
+                                            "repeat-headers=1:annexb=1:keyint=15:min-keyint=15:scenecut=0", 0);
         if (presetResult < 0 || tuneResult < 0 || profileResult < 0 || paramsResult < 0)
         {
             const QString message = tr("Impossibile configurare i parametri a bassa latenza dell'encoder H.264.");
@@ -166,6 +161,9 @@ bool WebcamH264Encoder::start(QString* errorMessage)
         stop();
         return false;
     }
+
+    qInfo().noquote() << "Veyon Plus webcam: H.264 encoder" << codec->name
+                      << "GOP" << m_context->gop_size << "frames, Annex-B with repeated SPS/PPS";
 
     m_frameClock.start();
     m_lastFrameNs = -1;

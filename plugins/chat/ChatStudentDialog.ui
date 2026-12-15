@@ -2,33 +2,15 @@
 <ui version="4.0">
  <class>ChatStudentDialog</class>
  <widget class="QDialog" name="ChatStudentDialog">
-  <property name="geometry">
-   <rect>
-    <x>0</x>
-    <y>0</y>
-    <width>400</width>
-    <height>300</height>
-   </rect>
-  </property>
-  <property name="windowTitle">
-   <string>Veyon Chat - Öğretmenle Sohbet</string>
-  </property>
+  <property name="geometry"><rect><x>0</x><y>0</y><width>420</width><height>320</height></rect></property>
+  <property name="windowTitle"><string>Veyon Plus - Chat con il docente</string></property>
   <layout class="QVBoxLayout" name="verticalLayout">
-   <item>
-    <widget class="QTextBrowser" name="chatBrowser"/>
-   </item>
+   <item><widget class="QTextBrowser" name="chatBrowser"/></item>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout">
-     <item>
-      <widget class="QLineEdit" name="messageInput"/>
-     </item>
-     <item>
-      <widget class="QPushButton" name="sendButton">
-       <property name="text">
-        <string>Gönder</string>
-       </property>
-      </widget>
-     </item>
+     <item><widget class="QLineEdit" name="messageInput"><property name="placeholderText"><string>Scrivi un messaggio...</string></property></widget></item>
+     <item><widget class="QPushButton" name="sendButton"><property name="text"><string>Invia</string></property></widget></item>
+     <item><widget class="QPushButton" name="minimizeButton"><property name="text"><string>Riduci</string></property><property name="toolTip"><string>Riduci la chat nell'indicatore compatto</string></property></widget></item>
     </layout>
    </item>
   </layout>

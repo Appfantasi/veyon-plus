@@ -3,6 +3,7 @@
 #include "FeatureProviderInterface.h"
 #include <QPointer>
 #include <QQueue>
+#include <QHash>
 #include <QVariantMap>
 
 class ChatMasterDialog;
@@ -63,7 +64,7 @@ private:
 	const Feature m_chatFeature;
 	const FeatureList m_features;
 
-	ChatMasterDialog* m_masterDialog = nullptr;
+	QHash<QString, ChatMasterDialog*> m_masterDialogs;
 	ChatStudentDialog* m_studentDialog = nullptr;
 	VeyonWorkerInterface* m_worker = nullptr;
 	QUdpSocket* m_udpSocket = nullptr;

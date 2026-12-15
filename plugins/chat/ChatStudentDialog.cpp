@@ -9,7 +9,10 @@ ChatStudentDialog::ChatStudentDialog(ChatPlugin* plugin, QWidget* parent) :
     m_plugin(plugin)
 {
     ui->setupUi(this);
-    setWindowFlags(Qt::WindowStaysOnTopHint | Qt::Tool);
+    // Use a normal top-level window: Qt::Tool can remain hidden behind
+    // fullscreen applications on Windows student sessions.
+    setWindowFlags(Qt::Window | Qt::WindowStaysOnTopHint);
+    setAttribute(Qt::WA_ShowWithoutActivating, false);
     connect(ui->sendButton, &QPushButton::clicked, this, &ChatStudentDialog::onSendClicked);
     connect(ui->messageInput, &QLineEdit::returnPressed, this, &ChatStudentDialog::onSendClicked);
 }

@@ -138,7 +138,7 @@ bool ChatPlugin::handleFeatureMessage(VeyonServerInterface& server,
 
 	// Remember the authenticated Master connection for this computer. Replies
 	// from the local student worker will be delivered only to this connection.
-	m_masterConnection = messageContext.connection();
+	m_masterSocket = messageContext.ioDevice();
 	qInfo() << "Veyon Plus chat: server forwarding command"
 			<< static_cast<int>(message.command<ChatCommand>());
 	server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
@@ -165,8 +165,8 @@ bool ChatPlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
 void ChatPlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
 										  const MessageContext& messageContext)
 {
-	if (m_masterConnection.isNull() ||
-		messageContext.connection() != m_masterConnection.data()) {
+	if (m_masterSocket.isNull() ||
+		messageContext.ioDevice() != m_masterSocket.data()) {
 		return;
 	}
 

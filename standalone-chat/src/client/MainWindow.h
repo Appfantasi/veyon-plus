@@ -24,6 +24,7 @@ private:
     void login();
     void applyMode();
     void authorizePair(bool allow);
+    void denyPair();
 
     ChatClient m_client;
     QStackedWidget* m_pages = nullptr;

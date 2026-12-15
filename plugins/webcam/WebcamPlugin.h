@@ -7,6 +7,7 @@
 #include "WebcamStreamSender.h"
 
 #include <QPointer>
+#include <QIODevice>
 #include <QMediaDevices>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -107,7 +108,7 @@ private:
     QUuid m_videoSessionId;
     QByteArray m_videoAuthenticationKey;
     QNetworkInterface m_videoNetworkInterface;
-    QPointer<QObject> m_masterConnection;
+    QPointer<QIODevice> m_masterSocket;
     QQueue<FeatureMessage> m_pendingStatusMessages;
     QAudioSink* m_audioSink = nullptr;
     QIODevice* m_audioOutputDevice = nullptr;

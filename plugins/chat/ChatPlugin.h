@@ -2,6 +2,7 @@
 
 #include "FeatureProviderInterface.h"
 #include <QPointer>
+#include <QIODevice>
 #include <QQueue>
 #include <QHash>
 #include <QVariantMap>
@@ -73,6 +74,6 @@ private:
 
 	// Server-side routing: keep student replies on the same authenticated
 	// Master connection that opened the chat on this computer.
-	QPointer<QObject> m_masterConnection;
+	QPointer<QIODevice> m_masterSocket;
 	QQueue<FeatureMessage> m_pendingStudentMessages;
 };

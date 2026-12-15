@@ -4,6 +4,7 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -94,8 +95,7 @@ QWidget* MainWindow::createLoginPage()
             return;
         }
         m_client.connectToServer(m_host->text(), static_cast<quint16>(port), m_caPath->text());
-        // Login is sent only after the encrypted() signal.
-        connect(&m_client, &ChatClient::connected, this, [this] { login(); }, Qt::SingleShotConnection);
+        // The connected handler sends credentials after TLS is established.
     });
     return page;
 }

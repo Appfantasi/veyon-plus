@@ -24,10 +24,11 @@ void ChatStudentDialog::receiveMessage(const QString& msg)
     const QString time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
     ui->chatBrowser->append(QStringLiteral("<b>[%1] Docente:</b> %2")
                                 .arg(time.toHtmlEscaped(), msg.toHtmlEscaped()));
-    if (!isVisible()) {
-        show();
-    }
+    // Restore the conversation window even if it was minimized or hidden.
+    showNormal();
+    raise();
     activateWindow();
+    ui->messageInput->setFocus();
 }
 
 void ChatStudentDialog::onSendClicked()

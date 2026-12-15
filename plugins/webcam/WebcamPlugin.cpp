@@ -196,6 +196,7 @@ public:
         m_stopSession(std::move(stopSession)),
         m_encoder(),
         m_cameraSelector(new QComboBox(this)),
+        m_resolutionSelector(new QComboBox(this)),
         m_displayModeSelector(new QComboBox(this)),
         m_audioEnabledCheckBox(new QCheckBox(tr("Trasmetti audio docente"), this)),
         m_preview(new QLabel(tr("Seleziona una webcam e premi Avvia webcam."), this)),
@@ -211,6 +212,8 @@ public:
         auto* controls = new QHBoxLayout();
         controls->addWidget(new QLabel(tr("Dispositivo:"), this));
         controls->addWidget(m_cameraSelector, 1);
+        controls->addWidget(new QLabel(tr("Risoluzione:"), this));
+        controls->addWidget(m_resolutionSelector);
         controls->addWidget(new QLabel(tr("Visualizzazione studenti:"), this));
         m_displayModeSelector->addItem(tr("Riquadro"), 0);
         m_displayModeSelector->addItem(tr("Schermo intero"), 1);
@@ -257,6 +260,7 @@ public:
             {
                 stopCamera();
             }
+            refreshResolutionList();
         });
         connect(m_videoSink, &QVideoSink::videoFrameChanged, this,
             [this](const QVideoFrame& frame) {
@@ -315,10 +319,53 @@ private:
                 m_cameraSelector->setCurrentIndex(previousIndex);
         }
         m_startButton->setEnabled(!cameras.isEmpty() && !m_camera);
+        refreshResolutionList();
         m_status->setText(cameras.isEmpty()
             ? tr("Nessuna webcam rilevata. Controlla collegamento, driver e autorizzazioni Windows, poi ricollega o riattiva Rilevamento.")
             : tr("%1 webcam rilevate. Seleziona il dispositivo e avvia la trasmissione.")
                   .arg(cameras.size()));
+    }
+
+    void refreshResolutionList()
+    {
+        const QByteArray cameraId = m_cameraSelector->currentData().toByteArray();
+        m_resolutionSelector->clear();
+        const auto cameras = QMediaDevices::videoInputs();
+        const auto cameraIt = std::find_if(cameras.cbegin(), cameras.cend(),
+            [&cameraId](const QCameraDevice& device) { return device.id() == cameraId; });
+        if (cameraIt == cameras.cend())
+        {
+            m_resolutionSelector->setEnabled(false);
+            return;
+        }
+
+        QList<QSize> resolutions;
+        for (const QCameraFormat& format : cameraIt->videoFormats())
+        {
+            const QSize size = format.resolution();
+            if (size.isValid() && !resolutions.contains(size))
+            {
+                resolutions.append(size);
+            }
+        }
+        std::sort(resolutions.begin(), resolutions.end(), [](const QSize& a, const QSize& b) {
+            const qint64 areaA = qint64(a.width()) * a.height();
+            const qint64 areaB = qint64(b.width()) * b.height();
+            if (areaA != areaB) return areaA > areaB;
+            return a.width() > b.width();
+        });
+        for (const QSize& size : resolutions)
+        {
+            m_resolutionSelector->addItem(
+                QStringLiteral("%1 × %2").arg(size.width()).arg(size.height()),
+                QVariant::fromValue(size));
+        }
+        const int preferred = m_resolutionSelector->findData(QSize(1920, 1080));
+        if (preferred >= 0)
+        {
+            m_resolutionSelector->setCurrentIndex(preferred);
+        }
+        m_resolutionSelector->setEnabled(!resolutions.isEmpty() && !m_camera);
     }
 
     void startCamera()
@@ -337,11 +384,11 @@ private:
             return;
         }
 
-        const auto formats = cameraIt->videoFormats();
+        const QSize requestedResolution = m_resolutionSelector->currentData().toSize();
         QCameraFormat selectedFormat;
-        for (const auto& format : formats)
+        for (const QCameraFormat& format : cameraIt->videoFormats())
         {
-            if (format.resolution() == QSize(1920, 1080) &&
+            if (format.resolution() == requestedResolution &&
                 (selectedFormat.isNull() || format.maxFrameRate() > selectedFormat.maxFrameRate()))
             {
                 selectedFormat = format;
@@ -349,9 +396,9 @@ private:
         }
         if (selectedFormat.isNull())
         {
-            QMessageBox::warning(this, tr("Risoluzione non disponibile"),
-                tr("La webcam selezionata non dichiara un formato 1920×1080. "
-                   "Per rispettare la configurazione richiesta, l'acquisizione non viene avviata."));
+            QMessageBox::warning(this, tr("Formato non disponibile"),
+                tr("La risoluzione selezionata non è più disponibile. Aggiorna la scelta e riprova."));
+            refreshResolutionList();
             return;
         }
 
@@ -393,11 +440,14 @@ private:
         m_camera->start();
         m_startButton->setEnabled(false);
         m_stopButton->setEnabled(true);
+        m_resolutionSelector->setEnabled(false);
         m_displayModeSelector->setEnabled(false);
         m_audioEnabledCheckBox->setEnabled(false);
+        const QString resolutionText = QStringLiteral("%1×%2")
+            .arg(requestedResolution.width()).arg(requestedResolution.height());
         m_status->setText(audioEnabled
-            ? tr("Webcam 1080p H.264 e audio Opus 48 kHz attivi su multicast UDP.")
-            : tr("Webcam attiva: 1920×1080, H.264 a 6 Mbit/s, multicast UDP."));
+            ? tr("Webcam %1 H.264 e audio Opus 48 kHz attivi su multicast UDP.").arg(resolutionText)
+            : tr("Webcam attiva: %1, H.264 a 6 Mbit/s, multicast UDP.").arg(resolutionText));
     }
 
     void stopSession()
@@ -521,6 +571,7 @@ private:
         m_preview->setText(tr("Anteprima arrestata."));
         m_startButton->setEnabled(m_cameraSelector->count() > 0);
         m_stopButton->setEnabled(false);
+        m_resolutionSelector->setEnabled(m_resolutionSelector->count() > 0);
         m_displayModeSelector->setEnabled(true);
         m_audioEnabledCheckBox->setEnabled(true);
     }
@@ -546,6 +597,7 @@ private:
     QByteArray m_audioRawBuffer;
     int m_audioInputChannels = 1;
     QComboBox* m_cameraSelector;
+    QComboBox* m_resolutionSelector;
     QComboBox* m_displayModeSelector;
     QCheckBox* m_audioEnabledCheckBox;
     QLabel* m_preview;
@@ -566,8 +618,9 @@ WebcamPlugin::WebcamPlugin(QObject* parent) :
     m_webcamFeature(QStringLiteral("TeacherWebcam"),
         Feature::Flag::Action | Feature::Flag::AllComponents,
         uid(), Feature::Uid(),
-        tr("Webcam docente"), {},
-        tr("Acquisisce la webcam docente, codifica H.264 e invia il flusso multicast UDP autenticato ai computer selezionati.")),
+        QString(), QString(),
+        tr("Webcam docente: acquisisce la videocamera, codifica H.264 e invia il flusso multicast UDP autenticato ai computer selezionati."),
+        QStringLiteral(":/master/camera-photo.png")),
     m_features({m_webcamFeature}),
     m_receiver(),
     m_decoder(),

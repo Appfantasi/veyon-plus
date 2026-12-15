@@ -161,15 +161,18 @@ QWidget* MainWindow::createAdminPanel()
     m_pairSecond = new QLineEdit;
     auto* allow = new QPushButton(tr("Autorizza coppia"));
     auto* revoke = new QPushButton(tr("Revoca autorizzazione"));
+    auto* deny = new QPushButton(tr("Nega questa coppia"));
     pairLayout->addWidget(new QLabel(tr("Studente A:")),0,0);
     pairLayout->addWidget(m_pairFirst,0,1);
     pairLayout->addWidget(new QLabel(tr("Studente B:")),1,0);
     pairLayout->addWidget(m_pairSecond,1,1);
     pairLayout->addWidget(allow,2,0);
     pairLayout->addWidget(revoke,2,1);
+    pairLayout->addWidget(deny,3,0,1,2);
     layout->addWidget(pairGroup);
     connect(allow, &QPushButton::clicked, this, [this] { authorizePair(true); });
     connect(revoke, &QPushButton::clicked, this, [this] { authorizePair(false); });
+    connect(deny, &QPushButton::clicked, this, &MainWindow::denyPair);
 
     auto* blockGroup = new QGroupBox(tr("Blocco individuale"));
     auto* blockLayout = new QHBoxLayout(blockGroup);
@@ -205,6 +208,19 @@ void MainWindow::applyMode()
 {
     m_client.sendAdminCommand(QStringLiteral("admin_policy_set"),
                               {{QStringLiteral("mode"),m_mode->currentData().toString()}});
+}
+
+void MainWindow::denyPair()
+{
+    const QString first = m_pairFirst->text().trimmed();
+    const QString second = m_pairSecond->text().trimmed();
+    if (first.isEmpty() || second.isEmpty() || first == second) {
+        QMessageBox::warning(this, tr("Dati non validi"), tr("Inserire due ID diversi per negare la comunicazione."));
+        return;
+    }
+    m_client.sendAdminCommand(QStringLiteral("admin_pair_deny"),
+        {{QStringLiteral("first_user_id"), first},
+         {QStringLiteral("second_user_id"), second}});
 }
 
 void MainWindow::authorizePair(bool allow)

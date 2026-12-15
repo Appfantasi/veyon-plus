@@ -44,18 +44,20 @@ The two dialog implementations are useful UI references, but `ChatPlugin` is cou
 - `ChatPolicy`: free, controlled and blocked student-chat modes; symmetric pair authorization; explicit pair denial; individual blocks.
 - `ChatMessage`: versioned JSON message representation with required fields and a 4096-character body limit.
 - `ChatRouter`: in-memory online-session registry and private-message delivery. It uses the authenticated session identity supplied by the server, not a sender ID supplied by the client, and checks the policy before delivery.
+- `ChatNetworkServer`: initial TLS listener, bounded JSON framing, authenticated sessions, private-message routing and server-enforced teacher-only policy commands. Account verification is supplied through an authenticator callback; persistent accounts and server provisioning are not yet included.
+- `lan-chat-client`: first Windows desktop client with TLS CA-certificate validation, login, private-message composer and a teacher tab for free/controlled/blocked mode, pair authorization/revocation and individual blocking. The client is an initial interface and is not yet a deployable classroom package.
 - Automated tests cover policy decisions, authorized delivery, denied delivery, offline recipients, invalid messages and session removal.
 
-The core library depends only on Qt Core and has no Veyon dependency. The router is currently a server-side component, not yet connected to a network listener or desktop client.
+The standalone code depends only on Qt 6 and has no Veyon dependency. The current CI compiles the client and server core and runs policy/router unit tests; it does not yet verify a live multi-PC TLS session.
 
 ## Development stages
 
 1. **Completed foundation:** standalone policy, message model and in-process routing core with unit tests.
 2. **Initial TLS server implemented:** add persistent account provisioning, password hashing/verification, certificate setup and client connection tests.
-3. Implement the student client and private conversations.
-4. Implement the teacher console and classroom administration, including pair authorization, revocation and blocking.
-5. Add persistence, reconnect, diagnostics and installer.
-6. Build and test Windows x64 with multiple local test clients before classroom deployment.
+3. **Initial desktop client and teacher policy panel implemented:** TLS-verified client, private-message composer and server-authorized policy commands.
+4. Add server launcher, certificate generation/trust provisioning, persistent account database and secure password hashing.
+5. Complete presence/roster, teacher-student chat, group-chat controls, audit log and reconnect handling.
+6. Add TCP/TLS integration tests, package Windows x64 installers and validate with multiple Windows clients before classroom deployment.
 
 ## Security and privacy
 

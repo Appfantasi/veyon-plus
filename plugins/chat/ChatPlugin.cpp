@@ -136,8 +136,8 @@ bool ChatPlugin::handleFeatureMessage(VeyonServerInterface& server,
 {
 	if (message.featureUid() != m_chatFeature.uid()) return false;
 
-	// Remember the authenticated Master connection for this computer. Replies
-	// from the local student worker will be delivered only to this connection.
+	// Remember the RFB socket carrying this Master session. The asynchronous
+	// callback receives that socket in MessageContext::ioDevice().
 	m_masterSocket = messageContext.ioDevice();
 	qInfo() << "Veyon Plus chat: server forwarding command"
 			<< static_cast<int>(message.command<ChatCommand>());

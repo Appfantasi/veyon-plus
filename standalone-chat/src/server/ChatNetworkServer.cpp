@@ -139,7 +139,8 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
             socket->disconnectFromHost();
             return;
         }
-        const QString userId = m_authenticator(username, password);
+        const AuthResult auth = m_authenticator(username, password);
+        const QString userId = auth.userId;
         if (userId.trimmed().isEmpty()) {
             sendJson(socket, {{QStringLiteral("type"), QStringLiteral("login_result")},
                               {QStringLiteral("ok"), false}});
@@ -157,6 +158,7 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
             }
         }
         m_sessions.insert(socket, userId);
+        m_administrators.insert(socket, auth.administrator);
         m_router.registerSession(userId, [this, socket](const ChatMessage& message) {
             if (socket->isOpen() && socket->isEncrypted()) {
                 QJsonObject outgoing = message.toJson();
@@ -166,7 +168,43 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
         });
         sendJson(socket, {{QStringLiteral("type"), QStringLiteral("login_result")},
                           {QStringLiteral("ok"), true},
-                          {QStringLiteral("user_id"), userId}});
+                          {QStringLiteral("user_id"), userId},
+                          {QStringLiteral("role"), auth.administrator ? QStringLiteral("teacher") : QStringLiteral("student")}});
+        return;
+    }
+
+    if (type.startsWith(QStringLiteral("admin_"))) {
+        const auto reply = [this, socket, type](bool ok, const QString& detail) {
+            sendJson(socket, {{QStringLiteral("type"), QStringLiteral("admin_result")},
+                              {QStringLiteral("operation"), type},
+                              {QStringLiteral("ok"), ok},
+                              {QStringLiteral("detail"), detail}});
+        };
+        if (!m_administrators.value(socket, false)) { reply(false, QStringLiteral("teacher_only")); return; }
+        if (type == QStringLiteral("admin_policy_set")) {
+            const QString mode = object.value(QStringLiteral("mode")).toString();
+            if (mode == QStringLiteral("free")) m_policy->setMode(ChatPolicy::Mode::Free);
+            else if (mode == QStringLiteral("controlled")) m_policy->setMode(ChatPolicy::Mode::Controlled);
+            else if (mode == QStringLiteral("blocked")) m_policy->setMode(ChatPolicy::Mode::Blocked);
+            else { reply(false, QStringLiteral("invalid_mode")); return; }
+            reply(true, QStringLiteral("mode_updated"));
+        } else if (type == QStringLiteral("admin_pair_allow") || type == QStringLiteral("admin_pair_revoke")) {
+            const QString first = object.value(QStringLiteral("first_user_id")).toString().trimmed();
+            const QString second = object.value(QStringLiteral("second_user_id")).toString().trimmed();
+            if (first.isEmpty() || second.isEmpty() || first == second) { reply(false, QStringLiteral("invalid_pair")); return; }
+            if (type == QStringLiteral("admin_pair_allow")) m_policy->allowPair(first, second);
+            else m_policy->revokePair(first, second);
+            reply(true, QStringLiteral("pair_updated"));
+        } else if (type == QStringLiteral("admin_user_block") || type == QStringLiteral("admin_user_unblock")) {
+            const QString userId = object.value(QStringLiteral("user_id")).toString().trimmed();
+            if (userId.isEmpty()) { reply(false, QStringLiteral("invalid_user")); return; }
+            if (type == QStringLiteral("admin_user_block")) m_policy->blockUser(userId);
+            else m_policy->unblockUser(userId);
+            reply(true, QStringLiteral("user_updated"));
+        } else if (type == QStringLiteral("admin_groups_set")) {
+            m_policy->setGroupsEnabled(object.value(QStringLiteral("enabled")).toBool());
+            reply(true, QStringLiteral("groups_updated"));
+        } else { reply(false, QStringLiteral("unsupported_admin_command")); }
         return;
     }
 
@@ -205,6 +243,7 @@ void ChatNetworkServer::sendJson(QSslSocket* socket, const QJsonObject& object)
 
 void ChatNetworkServer::disconnectSession(QSslSocket* socket)
 {
+    m_administrators.remove(socket);
     const QString userId = m_sessions.take(socket);
     if (!userId.isEmpty()) {
         m_router.unregisterSession(userId);

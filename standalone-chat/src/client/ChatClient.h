@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QJsonObject>
 #include <QSslSocket>
 #include <QByteArray>
 #include <QString>

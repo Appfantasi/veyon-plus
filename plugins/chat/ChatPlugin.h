@@ -27,6 +27,7 @@ enum class ChatArgument {
 class ChatPlugin : public QObject, public FeatureProviderInterface, public PluginInterface
 {
 	Q_OBJECT
+	Q_PLUGIN_METADATA(IID PluginInterface_iid)
 	Q_INTERFACES(FeatureProviderInterface PluginInterface)
 public:
 	explicit ChatPlugin(QObject* parent = nullptr);

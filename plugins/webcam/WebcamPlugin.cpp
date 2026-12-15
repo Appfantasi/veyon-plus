@@ -283,6 +283,12 @@ public:
         stopCamera();
     }
 
+public:
+    void setReceiverStatus(const QString& computerName, const QString& status)
+    {
+        m_status->setText(tr("%1 — %2").arg(computerName, status));
+    }
+
 protected:
     void closeEvent(QCloseEvent* event) override
     {
@@ -847,8 +853,6 @@ bool WebcamPlugin::handleFeatureMessage(VeyonServerInterface& server,
                                         const MessageContext& messageContext,
                                         const FeatureMessage& message)
 {
-    Q_UNUSED(messageContext);
-
     if (message.featureUid() != m_webcamFeature.uid())
     {
         return false;
@@ -861,10 +865,63 @@ bool WebcamPlugin::handleFeatureMessage(VeyonServerInterface& server,
         return false;
     }
 
-    // The Master-to-Server connection is authenticated by Veyon. Forward the
-    // session key only through this authenticated control plane, never via UDP.
+    // Keep the authenticated Master connection so receiver acknowledgements
+    // can be returned through Veyon's normal feature-message reply channel.
+    m_masterConnection = messageContext.connection();
+    // The session key is sent only through Veyon's authenticated control plane.
     server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
     return true;
+}
+
+bool WebcamPlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+                                        const FeatureMessage& message)
+{
+    if (message.featureUid() != m_webcamFeature.uid() ||
+        message.command<WebcamCommand>() != WebcamCommand::ReceiverStatus ||
+        computerControlInterface.isNull())
+    {
+        return false;
+    }
+
+    const QString computerName = computerControlInterface->computerName();
+    const QString status = message.argument(WebcamArgument::StatusText).toString();
+    if (m_dialog)
+    {
+        static_cast<WebcamPreviewDialog*>(m_dialog.data())->setReceiverStatus(computerName, status);
+    }
+    return true;
+}
+
+bool WebcamPlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
+                                                   const FeatureMessage& message)
+{
+    Q_UNUSED(server);
+    if (message.featureUid() != m_webcamFeature.uid() ||
+        message.command<WebcamCommand>() != WebcamCommand::ReceiverStatus)
+    {
+        return false;
+    }
+    m_pendingStatusMessages.enqueue(message);
+    return true;
+}
+
+void WebcamPlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
+                                            const MessageContext& messageContext)
+{
+    if (m_masterConnection.isNull() ||
+        messageContext.connection() != m_masterConnection.data())
+    {
+        return;
+    }
+    while (!m_pendingStatusMessages.isEmpty())
+    {
+        const FeatureMessage message(m_pendingStatusMessages.head());
+        if (!server.sendFeatureMessageReply(messageContext, message))
+        {
+            break;
+        }
+        m_pendingStatusMessages.removeFirst();
+    }
 }
 
 bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
@@ -879,6 +936,11 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
     const auto command = message.command<WebcamCommand>();
     if (command == WebcamCommand::StartReceiver)
     {
+        const auto reportStatus = [&worker, &message](const QString& status) {
+            FeatureMessage reply(message.featureUid(), WebcamCommand::ReceiverStatus);
+            reply.addArgument(WebcamArgument::StatusText, status);
+            worker.sendFeatureMessageReply(reply);
+        };
         const QHostAddress groupAddress(message.argument(WebcamArgument::GroupAddress).toString());
         bool portOk = false;
         const uint portValue = message.argument(WebcamArgument::Port).toUInt(&portOk);
@@ -895,6 +957,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             !displayModeOk || (displayMode != 0 && displayMode != 1))
         {
             qWarning() << "Veyon Plus webcam receiver rejected invalid start parameters";
+            reportStatus(tr("ERRORE: parametri di avvio non validi."));
             return true;
         }
 
@@ -914,6 +977,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         if (!m_decoder.start(&decoderError))
         {
             qWarning().noquote() << "Veyon Plus webcam decoder could not be started:" << decoderError;
+            reportStatus(tr("ERRORE decoder H.264: %1").arg(decoderError));
             return true;
         }
 
@@ -921,6 +985,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         if (!lanInterface.isValid())
         {
             qWarning() << "Veyon Plus webcam: student has no active multicast-capable LAN interface";
+            reportStatus(tr("ERRORE: nessuna scheda LAN attiva compatibile con multicast."));
             return true;
         }
 
@@ -934,6 +999,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         {
             m_decoder.stop();
             qWarning() << "Veyon Plus webcam receiver could not be started";
+            reportStatus(tr("ERRORE ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
             return true;
         }
 
@@ -948,6 +1014,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         m_lastVideoFrameClock.start();
         m_videoWatchdog.start();
         const bool audioEnabled = message.argument(WebcamArgument::AudioEnabled).toBool();
+        reportStatus(tr("OK: ricevitore multicast attivo; in attesa del flusso H.264."));
         if (audioEnabled)
         {
             QString audioError;

@@ -39,7 +39,7 @@ MainWindow::MainWindow(QWidget* parent)
         m_identity->setText(tr("Connesso: %1%2").arg(userId, admin ? tr(" (docente)") : tr(" (studente)")));
         m_pages->setCurrentIndex(1);
         if (admin) {
-            auto* tabs = qobject_cast<QTabWidget*>(m_pages->widget(1)->findChild<QTabWidget*>());
+            auto* tabs = qobject_cast<QTabWidget*>(m_pages->widget(1));
             if (tabs) tabs->addTab(createAdminPanel(), tr("Amministrazione docente"));
         }
         appendStatus(tr("Accesso effettuato."));

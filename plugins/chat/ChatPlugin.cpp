@@ -23,7 +23,8 @@ ChatPlugin::ChatPlugin(QObject* parent) :
 
 ChatPlugin::~ChatPlugin()
 {
-	delete m_masterDialog;
+	qDeleteAll(m_masterDialogs);
+	m_masterDialogs.clear();
 	delete m_studentDialog;
 }
 
@@ -51,17 +52,33 @@ bool ChatPlugin::controlFeature(Feature::Uid featureUid, Operation operation, co
 	if (featureUid != m_chatFeature.uid()) return false;
 
 	if (operation == Operation::Start) {
-		if (!m_masterDialog) {
-			m_masterDialog = new ChatMasterDialog(this, computerControlInterfaces);
-		} else {
-			m_masterDialog->setTargetInterfaces(computerControlInterfaces);
-		}
-		m_masterDialog->show();
-		m_masterDialog->activateWindow();
+		// Create one private conversation for each selected student computer.
+		// Never send a message from one student's window to the whole selection.
+		for (const auto& interface : computerControlInterfaces) {
+			if (interface.isNull()) {
+				continue;
+			}
 
-		// Open the chat only on the computers currently selected in Veyon Master.
-		sendFeatureMessage(FeatureMessage{featureUid, ChatCommand::OpenChat}, computerControlInterfaces);
-		return true;
+			const QString computerName = interface->computerName();
+			ChatMasterDialog* dialog = m_masterDialogs.value(computerName, nullptr);
+			ComputerControlInterfaceList singleInterface;
+			singleInterface.append(interface);
+
+			if (!dialog) {
+				dialog = new ChatMasterDialog(this, singleInterface);
+				m_masterDialogs.insert(computerName, dialog);
+			} else {
+				dialog->setTargetInterfaces(singleInterface);
+			}
+
+			dialog->show();
+			dialog->raise();
+			dialog->activateWindow();
+
+			FeatureMessage openMessage{featureUid, ChatCommand::OpenChat};
+			sendFeatureMessage(openMessage, singleInterface);
+		}
+		return !computerControlInterfaces.isEmpty();
 	}
 	return false;
 }
@@ -75,10 +92,18 @@ bool ChatPlugin::handleFeatureMessage(ComputerControlInterface::Pointer computer
 		return false;
 	}
 
-	if (m_masterDialog) {
-		const QString msg = message.argument(ChatArgument::Message).toString();
-		m_masterDialog->receiveMessage(computerControlInterface->computerName(), msg);
+	const QString computerName = computerControlInterface->computerName();
+	ChatMasterDialog* dialog = m_masterDialogs.value(computerName, nullptr);
+	if (!dialog) {
+		ComputerControlInterfaceList singleInterface;
+		singleInterface.append(computerControlInterface);
+		dialog = new ChatMasterDialog(this, singleInterface);
+		m_masterDialogs.insert(computerName, dialog);
 	}
+	const QString msg = message.argument(ChatArgument::Message).toString();
+	dialog->receiveMessage(computerName, msg);
+	dialog->show();
+	dialog->raise();
 	return true;
 }
 

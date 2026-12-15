@@ -865,8 +865,8 @@ bool WebcamPlugin::handleFeatureMessage(VeyonServerInterface& server,
         return false;
     }
 
-    // Keep the authenticated Master connection so receiver acknowledgements
-    // can be returned through Veyon's normal feature-message reply channel.
+    // Keep the RFB socket carrying this Master session; asynchronous replies
+    // are sent with the same socket in MessageContext::ioDevice().
     m_masterSocket = messageContext.ioDevice();
     // The session key is sent only through Veyon's authenticated control plane.
     server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);

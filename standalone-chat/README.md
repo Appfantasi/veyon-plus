@@ -51,7 +51,7 @@ The core library depends only on Qt Core and has no Veyon dependency. The router
 ## Development stages
 
 1. **Completed foundation:** standalone policy, message model and in-process routing core with unit tests.
-2. Implement the authenticated TCP/TLS server, account provisioning and network sessions.
+2. **Initial TLS server implemented:** add persistent account provisioning, password hashing/verification, certificate setup and client connection tests.
 3. Implement the student client and private conversations.
 4. Implement the teacher console and classroom administration, including pair authorization, revocation and blocking.
 5. Add persistence, reconnect, diagnostics and installer.

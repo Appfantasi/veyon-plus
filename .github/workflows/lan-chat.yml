@@ -1,0 +1,44 @@
+name: "LAN Chat standalone CI"
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - lan-chat-standalone
+    paths:
+      - "standalone-chat/**"
+      - ".github/workflows/lan-chat.yml"
+
+concurrency:
+  group: lan-chat-windows-x64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test LAN Chat policy core (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up MSYS2 UCRT64 and Qt 6
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-qt6-base
+
+      - name: Configure
+        run: cmake -S standalone-chat -B build/lan-chat -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build/lan-chat --parallel
+
+      - name: Test
+        run: ctest --test-dir build/lan-chat --output-on-failure

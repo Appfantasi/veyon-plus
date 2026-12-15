@@ -52,6 +52,15 @@ bool ChatPlugin::controlFeature(Feature::Uid featureUid, Operation operation, co
 	if (featureUid != m_chatFeature.uid()) return false;
 
 	if (operation == Operation::Start) {
+		if (computerControlInterfaces.isEmpty()) {
+			qWarning() << "Veyon Plus chat: no selected student computers";
+			if (VeyonCore::component() == VeyonCore::Component::Master) {
+				QMessageBox::information(nullptr, tr("Chat docente-studente"),
+					tr("Seleziona almeno un PC studente online prima di avviare la chat."));
+			}
+			return false;
+		}
+
 		// Create one private conversation for each selected student computer.
 		// Never send a message from one student's window to the whole selection.
 		for (const auto& controlInterface : computerControlInterfaces) {
@@ -74,7 +83,11 @@ bool ChatPlugin::controlFeature(Feature::Uid featureUid, Operation operation, co
 			dialog->show();
 			dialog->raise();
 			dialog->activateWindow();
+			dialog->receiveMessage(tr("Sistema"),
+				tr("Richiesta di apertura inviata a %1. In attesa della conferma dello studente…")
+					.arg(computerName));
 
+			qInfo().noquote() << "Veyon Plus chat: sending OpenChat to" << computerName;
 			FeatureMessage openMessage{featureUid, ChatCommand::OpenChat};
 			sendFeatureMessage(openMessage, singleInterface);
 		}
@@ -126,6 +139,8 @@ bool ChatPlugin::handleFeatureMessage(VeyonServerInterface& server,
 	// Remember the authenticated Master connection for this computer. Replies
 	// from the local student worker will be delivered only to this connection.
 	m_masterConnection = messageContext.connection();
+	qInfo() << "Veyon Plus chat: server forwarding command"
+			<< static_cast<int>(message.command<ChatCommand>());
 	server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 	return true;
 }
@@ -170,6 +185,7 @@ bool ChatPlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const Featur
 
 	m_worker = &worker;
 	const auto cmd = message.command<ChatCommand>();
+	qInfo() << "Veyon Plus chat: worker received command" << static_cast<int>(cmd);
 
 	if (cmd == ChatCommand::OpenChat) {
 		if (!m_studentDialog) {

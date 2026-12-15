@@ -179,7 +179,7 @@ SetOutPath "$INSTDIR\translations"
 File "${__FILEDIR__}\\translations\\*.qm"
 # QCA plugins
 SetOutPath "$INSTDIR\crypto"
-File "crypto/*.dll"
+File "${__FILEDIR__}\\crypto\\*.dll"
 # Qt image format plugin
 SetOutPath "$INSTDIR\imageformats"
 File "imageformats/qjpeg.dll"

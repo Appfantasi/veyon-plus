@@ -21,7 +21,8 @@ class QWidget;
 enum class WebcamCommand
 {
     StartReceiver = 1,
-    StopReceiver = 2
+    StopReceiver = 2,
+    ReceiverStatus = 3
 };
 
 enum class WebcamArgument
@@ -32,7 +33,7 @@ enum class WebcamArgument
     AuthenticationKey = 3,
     DisplayMode = 4,
     AudioEnabled = 5,
-    ReceiverStatus = 6,
+    Status = 6,
     StatusText = 7
 };
 

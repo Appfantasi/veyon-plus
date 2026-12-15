@@ -9,20 +9,29 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Widgets)
 
-add_library(lanchat-policy
+add_library(lanchat-core
     src/common/ChatPolicy.cpp
     src/common/ChatPolicy.h
+    src/common/ChatMessage.cpp
+    src/common/ChatMessage.h
+    src/server/ChatRouter.cpp
+    src/server/ChatRouter.h
 )
-target_link_libraries(lanchat-policy PUBLIC Qt6::Core)
-target_include_directories(lanchat-policy PUBLIC src)
+target_link_libraries(lanchat-core PUBLIC Qt6::Core)
+target_include_directories(lanchat-core PUBLIC src)
 
 option(LANCHAT_BUILD_TESTS "Build LAN Chat unit tests" ON)
 if(LANCHAT_BUILD_TESTS)
     enable_testing()
     find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+
     add_executable(tst_chatpolicy tests/tst_chatpolicy.cpp)
-    target_link_libraries(tst_chatpolicy PRIVATE lanchat-policy Qt6::Test)
+    target_link_libraries(tst_chatpolicy PRIVATE lanchat-core Qt6::Test)
     add_test(NAME chatpolicy COMMAND tst_chatpolicy)
+
+    add_executable(tst_chatrouter tests/tst_chatrouter.cpp)
+    target_link_libraries(tst_chatrouter PRIVATE lanchat-core Qt6::Test)
+    add_test(NAME chatrouter COMMAND tst_chatrouter)
 endif()
 
-# The GUI, TLS transport and server/client executables are added in later stages.
+# TCP/TLS listener, account authentication and desktop interfaces are subsequent stages.

@@ -3,6 +3,7 @@
 #include "ChatPlugin.h"
 
 #include <QDateTime>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>

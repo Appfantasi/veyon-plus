@@ -16,8 +16,9 @@ class ChatNetworkServer final : public QTcpServer
 {
     Q_OBJECT
 public:
-    using Authenticator = std::function<QString(const QString& username,
-                                                const QString& password)>;
+    struct AuthResult { QString userId; bool administrator = false; };
+    using Authenticator = std::function<AuthResult(const QString& username,
+                                                   const QString& password)>;
 
     explicit ChatNetworkServer(ChatPolicy* policy, QObject* parent = nullptr);
     void setAuthenticator(Authenticator authenticator);
@@ -42,4 +43,5 @@ private:
     QSslConfiguration m_tlsConfiguration;
     QHash<QSslSocket*, QByteArray> m_buffers;
     QHash<QSslSocket*, QString> m_sessions;
+    QHash<QSslSocket*, bool> m_administrators;
 };

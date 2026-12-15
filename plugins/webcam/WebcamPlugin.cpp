@@ -620,7 +620,7 @@ WebcamPlugin::WebcamPlugin(QObject* parent) :
         uid(), Feature::Uid(),
         QString(), QString(),
         tr("Webcam docente: acquisisce la videocamera, codifica H.264 e invia il flusso multicast UDP autenticato ai computer selezionati."),
-        QStringLiteral(":/master/camera-photo.png")),
+        QStringLiteral(":/master/webcam-feature.svg")),
     m_features({m_webcamFeature}),
     m_receiver(),
     m_decoder(),

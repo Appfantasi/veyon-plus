@@ -25,6 +25,7 @@
 #include <QMediaCaptureSession>
 #include <QMediaDevices>
 #include <QMessageBox>
+#include <QNetworkInterface>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScreen>
@@ -48,6 +49,63 @@ constexpr auto WebcamAudioMulticastGroup = "239.192.0.2";
 constexpr quint16 WebcamAudioMulticastPort = 50002;
 constexpr int AudioSampleRate = 48000;
 constexpr int AudioSamplesPerPacket = 960;
+
+
+QNetworkInterface selectMulticastLanInterface()
+{
+    const auto interfaces = QNetworkInterface::allInterfaces();
+    QNetworkInterface bestInterface;
+    int bestScore = -1;
+
+    for (const QNetworkInterface& candidate : interfaces)
+    {
+        const auto flags = candidate.flags();
+        if (!flags.testFlag(QNetworkInterface::IsUp) ||
+            !flags.testFlag(QNetworkInterface::IsRunning) ||
+            !flags.testFlag(QNetworkInterface::CanMulticast) ||
+            flags.testFlag(QNetworkInterface::IsLoopBack))
+        {
+            continue;
+        }
+
+        bool hasUsableIpv4 = false;
+        for (const QNetworkAddressEntry& address : candidate.addressEntries())
+        {
+            if (address.ip().protocol() == QAbstractSocket::IPv4Protocol &&
+                !address.ip().isLoopback() && !address.ip().isNull())
+            {
+                hasUsableIpv4 = true;
+                break;
+            }
+        }
+        if (!hasUsableIpv4)
+        {
+            continue;
+        }
+
+        int score = 0;
+        if (candidate.type() == QNetworkInterface::Ethernet)
+        {
+            score += 100;
+        }
+        else if (candidate.type() == QNetworkInterface::Wifi)
+        {
+            score += 80;
+        }
+        else
+        {
+            score += 10;
+        }
+
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestInterface = candidate;
+        }
+    }
+
+    return bestInterface;
+}
 
 QByteArray createAuthenticationKey()
 {
@@ -612,9 +670,18 @@ bool WebcamPlugin::sendReceiverStart(const ComputerControlInterfaceList& interfa
 
     m_audioSender.stop();
 
+    const QNetworkInterface lanInterface = selectMulticastLanInterface();
+    if (!lanInterface.isValid())
+    {
+        qWarning() << "Veyon Plus webcam: no active multicast-capable LAN interface found";
+        m_activeSessionId = QUuid();
+        m_activeAuthenticationKey.clear();
+        return false;
+    }
+
     if (!m_sender.start(QHostAddress(QString::fromLatin1(WebcamMulticastGroup)),
                         WebcamMulticastPort, m_activeSessionId,
-                        m_activeAuthenticationKey))
+                        m_activeAuthenticationKey, lanInterface))
     {
         m_activeSessionId = QUuid();
         m_activeAuthenticationKey.clear();
@@ -623,7 +690,7 @@ bool WebcamPlugin::sendReceiverStart(const ComputerControlInterfaceList& interfa
 
     if (audioEnabled && !m_audioSender.start(
             QHostAddress(QString::fromLatin1(WebcamAudioMulticastGroup)),
-            WebcamAudioMulticastPort, m_activeSessionId, m_activeAuthenticationKey))
+            WebcamAudioMulticastPort, m_activeSessionId, m_activeAuthenticationKey, lanInterface))
     {
         m_sender.stop();
         m_activeSessionId = QUuid();
@@ -795,8 +862,15 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             return true;
         }
 
+        const QNetworkInterface lanInterface = selectMulticastLanInterface();
+        if (!lanInterface.isValid())
+        {
+            qWarning() << "Veyon Plus webcam: student has no active multicast-capable LAN interface";
+            return true;
+        }
+
         if (!m_receiver.start(groupAddress, static_cast<quint16>(portValue),
-                              sessionId, authenticationKey))
+                              sessionId, authenticationKey, lanInterface))
         {
             m_decoder.stop();
             qWarning() << "Veyon Plus webcam receiver could not be started";
@@ -816,7 +890,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             const QHostAddress audioGroup(QString::fromLatin1(WebcamAudioMulticastGroup));
             if (m_audioDecoder.start(&audioError) &&
                 m_audioReceiver.start(audioGroup, WebcamAudioMulticastPort,
-                                      sessionId, authenticationKey))
+                                      sessionId, authenticationKey, lanInterface))
             {
                 const QAudioDevice outputDevice = QMediaDevices::defaultAudioOutput();
                 QAudioFormat outputFormat;

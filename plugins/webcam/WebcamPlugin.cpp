@@ -585,11 +585,49 @@ WebcamPlugin::WebcamPlugin(QObject* parent) :
         });
     connect(&m_decoder, &WebcamH264Decoder::frameDecoded, this,
         [this](const QImage& image) {
+            m_lastVideoFrameClock.restart();
             if (m_studentDisplay)
             {
                 static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setFrame(image);
             }
         });
+    m_videoWatchdog.setInterval(5000);
+    connect(&m_videoWatchdog, &QTimer::timeout, this, [this]() {
+        if (!m_receiver.isRunning() || !m_lastVideoFrameClock.isValid() ||
+            m_lastVideoFrameClock.elapsed() < 10000)
+        {
+            return;
+        }
+
+        if (m_studentDisplay)
+        {
+            static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Nessun fotogramma webcam ricevuto da 10 secondi. Riavvio del ricevitore multicast…"));
+        }
+
+        QString decoderError;
+        if (!m_decoder.start(&decoderError))
+        {
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Impossibile riavviare il decoder H.264: %1").arg(decoderError));
+            }
+            m_lastVideoFrameClock.restart();
+            return;
+        }
+
+        if (!m_receiver.start(m_videoGroupAddress, m_videoPort, m_videoSessionId,
+                              m_videoAuthenticationKey, m_videoNetworkInterface))
+        {
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Riavvio del ricevitore multicast non riuscito."));
+            }
+        }
+        m_lastVideoFrameClock.restart();
+    });
     connect(&m_decoder, &WebcamH264Decoder::decoderError, this,
         [this](const QString& message) {
             qWarning().noquote() << "Veyon Plus webcam decoder:" << message;
@@ -886,6 +924,11 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             return true;
         }
 
+        m_videoGroupAddress = groupAddress;
+        m_videoPort = static_cast<quint16>(portValue);
+        m_videoSessionId = sessionId;
+        m_videoAuthenticationKey = authenticationKey;
+        m_videoNetworkInterface = lanInterface;
         if (!m_receiver.start(groupAddress, static_cast<quint16>(portValue),
                               sessionId, authenticationKey, lanInterface))
         {
@@ -902,6 +945,8 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         m_studentDisplay = new WebcamStudentDisplay(displayMode);
         static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
             tr("Ricevitore webcam attivo. In attesa del primo fotogramma multicast…"));
+        m_lastVideoFrameClock.start();
+        m_videoWatchdog.start();
         const bool audioEnabled = message.argument(WebcamArgument::AudioEnabled).toBool();
         if (audioEnabled)
         {
@@ -956,8 +1001,15 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         if (!requestedSessionId.isNull() &&
             requestedSessionId == m_receiver.sessionId())
         {
+            m_videoWatchdog.stop();
             m_receiver.stop();
             m_decoder.stop();
+            m_videoGroupAddress.clear();
+            m_videoPort = 0;
+            m_videoSessionId = QUuid();
+            m_videoAuthenticationKey.clear();
+            m_videoNetworkInterface = {};
+            m_lastVideoFrameClock.invalidate();
             m_audioReceiver.stop();
             m_audioDecoder.stop();
             stopAudioPlayback();

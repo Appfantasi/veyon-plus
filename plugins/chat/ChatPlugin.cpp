@@ -86,9 +86,12 @@ bool ChatPlugin::controlFeature(Feature::Uid featureUid, Operation operation, co
 bool ChatPlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
 									  const FeatureMessage& message)
 {
-	if (message.featureUid() != m_chatFeature.uid() ||
-		message.command<ChatCommand>() != ChatCommand::StudentMessage ||
-		computerControlInterface.isNull()) {
+	if (message.featureUid() != m_chatFeature.uid() || computerControlInterface.isNull()) {
+		return false;
+	}
+
+	const auto command = message.command<ChatCommand>();
+	if (command != ChatCommand::StudentMessage && command != ChatCommand::StudentStatus) {
 		return false;
 	}
 
@@ -100,10 +103,17 @@ bool ChatPlugin::handleFeatureMessage(ComputerControlInterface::Pointer computer
 		dialog = new ChatMasterDialog(this, singleInterface);
 		m_masterDialogs.insert(computerName, dialog);
 	}
-	const QString msg = message.argument(ChatArgument::Message).toString();
-	dialog->receiveMessage(computerName, msg);
+
+	if (command == ChatCommand::StudentStatus) {
+		const QString status = message.argument(ChatArgument::StatusText).toString();
+		dialog->receiveMessage(computerName, tr("Stato chat: %1").arg(status));
+	} else {
+		const QString msg = message.argument(ChatArgument::Message).toString();
+		dialog->receiveMessage(computerName, msg);
+	}
 	dialog->show();
 	dialog->raise();
+	dialog->activateWindow();
 	return true;
 }
 
@@ -124,8 +134,12 @@ bool ChatPlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
 											const FeatureMessage& message)
 {
 	Q_UNUSED(server);
-	if (message.featureUid() != m_chatFeature.uid() ||
-		message.command<ChatCommand>() != ChatCommand::StudentMessage) {
+	if (message.featureUid() != m_chatFeature.uid()) {
+		return false;
+	}
+
+	const auto command = message.command<ChatCommand>();
+	if (command != ChatCommand::StudentMessage && command != ChatCommand::StudentStatus) {
 		return false;
 	}
 
@@ -164,6 +178,14 @@ bool ChatPlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const Featur
 		m_studentDialog->showNormal();
 		m_studentDialog->raise();
 		m_studentDialog->activateWindow();
+		m_studentDialog->setFocus();
+
+		// Confirm that the command reached the interactive student worker and
+		// that the chat window was created and shown.
+		FeatureMessage statusReply(m_chatFeature.uid(), ChatCommand::StudentStatus);
+		statusReply.addArgument(ChatArgument::StatusText, tr("Finestra aperta sul PC studente"));
+		worker.sendFeatureMessageReply(statusReply);
+		qInfo().noquote() << "Veyon Plus chat: student window opened on" << QHostInfo::localHostName();
 		return true;
 	}
 	else if (cmd == ChatCommand::MasterMessage) {

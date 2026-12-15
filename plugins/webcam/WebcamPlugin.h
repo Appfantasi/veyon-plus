@@ -10,6 +10,7 @@
 #include <QMediaDevices>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QQueue>
 
 class QAudioSink;
 class QDialog;
@@ -30,7 +31,9 @@ enum class WebcamArgument
     SessionId = 2,
     AuthenticationKey = 3,
     DisplayMode = 4,
-    AudioEnabled = 5
+    AudioEnabled = 5,
+    ReceiverStatus = 6,
+    StatusText = 7
 };
 
 class WebcamPlugin final : public QObject,
@@ -66,6 +69,12 @@ public:
     bool handleFeatureMessage(VeyonServerInterface& server,
                               const MessageContext& messageContext,
                               const FeatureMessage& message) override;
+    bool handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+                              const FeatureMessage& message) override;
+    bool handleFeatureMessageFromWorker(VeyonServerInterface& server,
+                                        const FeatureMessage& message) override;
+    void sendAsyncFeatureMessages(VeyonServerInterface& server,
+                                  const MessageContext& messageContext) override;
 
     bool handleFeatureMessage(VeyonWorkerInterface& worker,
                               const FeatureMessage& message) override;
@@ -97,6 +106,8 @@ private:
     QUuid m_videoSessionId;
     QByteArray m_videoAuthenticationKey;
     QNetworkInterface m_videoNetworkInterface;
+    QPointer<QObject> m_masterConnection;
+    QQueue<FeatureMessage> m_pendingStatusMessages;
     QAudioSink* m_audioSink = nullptr;
     QIODevice* m_audioOutputDevice = nullptr;
     int m_audioOutputChannels = 1;

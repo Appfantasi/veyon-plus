@@ -961,6 +961,17 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             return true;
         }
 
+        if (m_studentDisplay)
+        {
+            m_studentDisplay->close();
+            delete m_studentDisplay.data();
+            m_studentDisplay = nullptr;
+        }
+        m_studentDisplay = new WebcamStudentDisplay(displayMode);
+        static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+            tr("Avvio del ricevitore webcam multicast…"));
+
+        m_videoWatchdog.stop();
         m_receiver.stop();
         m_decoder.stop();
         m_audioReceiver.stop();
@@ -978,6 +989,8 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         {
             qWarning().noquote() << "Veyon Plus webcam decoder could not be started:" << decoderError;
             reportStatus(tr("ERRORE decoder H.264: %1").arg(decoderError));
+            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Errore decoder H.264: %1").arg(decoderError));
             return true;
         }
 
@@ -986,6 +999,8 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         {
             qWarning() << "Veyon Plus webcam: student has no active multicast-capable LAN interface";
             reportStatus(tr("ERRORE: nessuna scheda LAN attiva compatibile con multicast."));
+            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Nessuna scheda LAN attiva compatibile con multicast."));
             return true;
         }
 
@@ -1000,15 +1015,11 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             m_decoder.stop();
             qWarning() << "Veyon Plus webcam receiver could not be started";
             reportStatus(tr("ERRORE ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
+            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Errore ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
             return true;
         }
 
-        if (m_studentDisplay)
-        {
-            m_studentDisplay->close();
-            delete m_studentDisplay.data();
-        }
-        m_studentDisplay = new WebcamStudentDisplay(displayMode);
         static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
             tr("Ricevitore webcam attivo. In attesa del primo fotogramma multicast…"));
         m_lastVideoFrameClock.start();

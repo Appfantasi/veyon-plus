@@ -25,6 +25,8 @@ public:
     void stop();
     bool isRunning() const;
     QUuid sessionId() const { return m_sessionId; }
+    quint64 validDatagramCount() const { return m_validDatagramCount; }
+    quint64 completedFrameCount() const { return m_completedFrameCount; }
 
 Q_SIGNALS:
     void accessUnitReceived(const QByteArray& accessUnit,
@@ -64,4 +66,6 @@ private:
     bool m_hasCompletedFrame = false;
     quint32 m_lastCompletedSequence = 0;
     quint64 m_lastCompletedTimestampUsec = 0;
+    quint64 m_validDatagramCount = 0;
+    quint64 m_completedFrameCount = 0;
 };

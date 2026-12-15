@@ -188,11 +188,12 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
             else if (mode == QStringLiteral("blocked")) m_policy->setMode(ChatPolicy::Mode::Blocked);
             else { reply(false, QStringLiteral("invalid_mode")); return; }
             reply(true, QStringLiteral("mode_updated"));
-        } else if (type == QStringLiteral("admin_pair_allow") || type == QStringLiteral("admin_pair_revoke")) {
+        } else if (type == QStringLiteral("admin_pair_allow") || type == QStringLiteral("admin_pair_revoke") || type == QStringLiteral("admin_pair_deny")) {
             const QString first = object.value(QStringLiteral("first_user_id")).toString().trimmed();
             const QString second = object.value(QStringLiteral("second_user_id")).toString().trimmed();
             if (first.isEmpty() || second.isEmpty() || first == second) { reply(false, QStringLiteral("invalid_pair")); return; }
             if (type == QStringLiteral("admin_pair_allow")) m_policy->allowPair(first, second);
+            else if (type == QStringLiteral("admin_pair_deny")) m_policy->denyPair(first, second);
             else m_policy->revokePair(first, second);
             reply(true, QStringLiteral("pair_updated"));
         } else if (type == QStringLiteral("admin_user_block") || type == QStringLiteral("admin_user_unblock")) {

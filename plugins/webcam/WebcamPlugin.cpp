@@ -961,6 +961,15 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             return true;
         }
 
+        m_videoWatchdog.stop();
+        m_receiver.stop();
+        m_decoder.stop();
+        m_audioReceiver.stop();
+        m_audioDecoder.stop();
+        stopAudioPlayback();
+
+        // Replace the previous student display only after stopping the old
+        // receiver/decoder; keep the new display alive throughout startup.
         if (m_studentDisplay)
         {
             m_studentDisplay->close();
@@ -968,21 +977,9 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             m_studentDisplay = nullptr;
         }
         m_studentDisplay = new WebcamStudentDisplay(displayMode);
-        static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
-            tr("Avvio del ricevitore webcam multicast…"));
-
-        m_videoWatchdog.stop();
-        m_receiver.stop();
-        m_decoder.stop();
-        m_audioReceiver.stop();
-        m_audioDecoder.stop();
-        stopAudioPlayback();
-        if (m_studentDisplay)
-        {
-            m_studentDisplay->close();
-            delete m_studentDisplay.data();
-            m_studentDisplay = nullptr;
-        }
+        auto* studentDisplay = static_cast<WebcamStudentDisplay*>(m_studentDisplay.data());
+        studentDisplay->setStatus(tr("Avvio del ricevitore webcam multicast…"));
+        studentDisplay->raise();
 
         QString decoderError;
         if (!m_decoder.start(&decoderError))

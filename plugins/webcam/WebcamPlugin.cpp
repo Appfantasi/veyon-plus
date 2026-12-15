@@ -867,7 +867,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonServerInterface& server,
 
     // Keep the authenticated Master connection so receiver acknowledgements
     // can be returned through Veyon's normal feature-message reply channel.
-    m_masterConnection = messageContext.connection();
+    m_masterSocket = messageContext.ioDevice();
     // The session key is sent only through Veyon's authenticated control plane.
     server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
     return true;
@@ -908,8 +908,8 @@ bool WebcamPlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
 void WebcamPlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
                                             const MessageContext& messageContext)
 {
-    if (m_masterConnection.isNull() ||
-        messageContext.connection() != m_masterConnection.data())
+    if (m_masterSocket.isNull() ||
+        messageContext.ioDevice() != m_masterSocket.data())
     {
         return;
     }

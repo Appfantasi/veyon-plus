@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <circle cx="256" cy="205" r="151" fill="#08a9e3"/>
+  <circle cx="256" cy="84" r="13" fill="#ffffff"/>
+  <circle cx="256" cy="205" r="70" fill="#ffffff"/>
+  <circle cx="256" cy="205" r="47" fill="#050505"/>
+  <circle cx="256" cy="205" r="24" fill="#ffffff"/>
+  <path d="M170 355 L198 330 Q256 364 314 330 L342 355 Q346 361 337 361 H175 Q166 361 170 355 Z" fill="#050505"/>
+  <text x="256" y="445" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="61" font-weight="600" letter-spacing="-1.5" fill="#102b3b">Webcam</text>
+</svg>

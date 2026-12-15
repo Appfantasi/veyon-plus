@@ -41,16 +41,19 @@ The two dialog implementations are useful UI references, but `ChatPlugin` is cou
 
 ## Implemented foundation
 
-- A first standalone authorization-policy library exists in `src/common/ChatPolicy.*`.
-- Unit tests cover free, controlled and blocked modes, symmetric pair permissions, explicit pair denial, user blocking and invalid pairs.
-- The policy library depends only on Qt Core; it has no Veyon dependency.
+- `ChatPolicy`: free, controlled and blocked student-chat modes; symmetric pair authorization; explicit pair denial; individual blocks.
+- `ChatMessage`: versioned JSON message representation with required fields and a 4096-character body limit.
+- `ChatRouter`: in-memory online-session registry and private-message delivery. It uses the authenticated session identity supplied by the server, not a sender ID supplied by the client, and checks the policy before delivery.
+- Automated tests cover policy decisions, authorized delivery, denied delivery, offline recipients, invalid messages and session removal.
+
+The core library depends only on Qt Core and has no Veyon dependency. The router is currently a server-side component, not yet connected to a network listener or desktop client.
 
 ## Development stages
 
-1. Complete and validate the standalone message/domain model without Veyon types.
-2. Implement server, authentication, sessions, routing and server-enforced policy.
-3. Implement student client and private conversations.
-4. Implement teacher console and classroom administration.
+1. **Completed foundation:** standalone policy, message model and in-process routing core with unit tests.
+2. Implement the authenticated TCP/TLS server, account provisioning and network sessions.
+3. Implement the student client and private conversations.
+4. Implement the teacher console and classroom administration, including pair authorization, revocation and blocking.
 5. Add persistence, reconnect, diagnostics and installer.
 6. Build and test Windows x64 with multiple local test clients before classroom deployment.
 
@@ -61,3 +64,4 @@ The two dialog implementations are useful UI references, but `ChatPlugin` is cou
 - Keep an auditable record of administrative policy changes.
 - Make message-history retention and any teacher access to message contents explicit, configurable school policies.
 - Never describe HMAC alone as encryption. Use TLS for transport confidentiality and integrity.
+- Do not expose password credentials over an unencrypted connection. TLS and certificate trust must be implemented before real account login is enabled.

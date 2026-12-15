@@ -8,6 +8,8 @@
 
 #include <QPointer>
 #include <QMediaDevices>
+#include <QElapsedTimer>
+#include <QTimer>
 
 class QAudioSink;
 class QDialog;
@@ -88,6 +90,13 @@ private:
     WebcamStreamSender m_audioSender;
     WebcamStreamReceiver m_audioReceiver;
     WebcamOpusDecoder m_audioDecoder;
+    QTimer m_videoWatchdog;
+    QElapsedTimer m_lastVideoFrameClock;
+    QHostAddress m_videoGroupAddress;
+    quint16 m_videoPort = 0;
+    QUuid m_videoSessionId;
+    QByteArray m_videoAuthenticationKey;
+    QNetworkInterface m_videoNetworkInterface;
     QAudioSink* m_audioSink = nullptr;
     QIODevice* m_audioOutputDevice = nullptr;
     int m_audioOutputChannels = 1;

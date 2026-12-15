@@ -63,7 +63,8 @@ QWidget* MainWindow::createLoginPage()
     auto* intro = new QLabel(tr("Client indipendente per la rete locale della classe. La connessione richiede TLS e un certificato CA attendibile."));
     intro->setWordWrap(true);
     form->addRow(intro);
-    m_host = new QLineEdit(QStringLiteral("192.168.1.1"));
+    m_host = new QLineEdit;
+    m_host->setPlaceholderText(tr("IP del PC docente o del server"));
     m_port = new QLineEdit(QStringLiteral("38473"));
     m_caPath = new QLineEdit;
     auto* browse = new QPushButton(tr("Sfoglia..."));

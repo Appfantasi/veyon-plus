@@ -20,12 +20,12 @@ QString ffmpegDecoderErrorString(int error)
 
 bool startsWithAnnexBStartCode(const QByteArray& data)
 {
-    return data.size() >= 4 &&
-               data.at(0) == char(0) && data.at(1) == char(0) &&
-               data.at(2) == char(0) && data.at(3) == char(1) ||
-           data.size() >= 3 &&
-               data.at(0) == char(0) && data.at(1) == char(0) &&
-               data.at(2) == char(1);
+    return (data.size() >= 4 &&
+            data.at(0) == char(0) && data.at(1) == char(0) &&
+            data.at(2) == char(0) && data.at(3) == char(1)) ||
+           (data.size() >= 3 &&
+            data.at(0) == char(0) && data.at(1) == char(0) &&
+            data.at(2) == char(1));
 }
 
 QByteArray normalizeH264AccessUnit(const QByteArray& data)

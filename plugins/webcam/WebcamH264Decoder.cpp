@@ -38,7 +38,8 @@ QByteArray normalizeH264AccessUnit(const QByteArray& data)
     // Some Windows H.264 encoders emit AVCC length-prefixed NAL units.
     // The Veyon multicast protocol transports complete access units without
     // container extradata, so convert those NALs to Annex B before decoding.
-    for (const int lengthSize : {4, 2, 1})
+    static constexpr int candidateLengthSizes[] = {4, 2, 1};
+    for (const int lengthSize : candidateLengthSizes)
     {
         QByteArray converted;
         qsizetype offset = 0;

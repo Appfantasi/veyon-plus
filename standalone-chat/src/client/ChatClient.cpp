@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QJsonDocument>
+#include <QUuid>
 #include <QJsonObject>
 #include <QSslCertificate>
 #include <QSslConfiguration>

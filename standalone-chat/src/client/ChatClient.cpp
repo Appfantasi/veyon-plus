@@ -1,0 +1,157 @@
+#include "ChatClient.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSslCertificate>
+#include <QSslConfiguration>
+
+ChatClient::ChatClient(QObject* parent)
+    : QObject(parent)
+{
+    connect(&m_socket, &QSslSocket::encrypted, this, [this] {
+        emit connected();
+        if (m_loginPending) {
+            // Credentials are sent only after TLS encryption is established.
+        }
+    });
+    connect(&m_socket, &QSslSocket::readyRead, this, &ChatClient::readFrames);
+    connect(&m_socket, &QSslSocket::sslErrors, this,
+            [this](const QList<QSslError>& errors) {
+                QStringList details;
+                for (const auto& error : errors) details.append(error.errorString());
+                m_socket.abort();
+                emit connectionError(details.join(QStringLiteral("; ")));
+            });
+    connect(&m_socket, &QSslSocket::errorOccurred, this,
+            [this](QAbstractSocket::SocketError) {
+                if (m_socket.state() == QAbstractSocket::UnconnectedState)
+                    emit connectionError(m_socket.errorString());
+            });
+    connect(&m_socket, &QSslSocket::disconnected, this, [this] {
+        m_userId.clear();
+        m_administrator = false;
+        m_loginPending = false;
+    });
+}
+
+void ChatClient::connectToServer(const QString& host, quint16 port,
+                                 const QString& caCertificatePath)
+{
+    if (m_socket.state() != QAbstractSocket::UnconnectedState)
+        m_socket.abort();
+
+    QList<QSslCertificate> authorities;
+    if (!caCertificatePath.trimmed().isEmpty()) {
+        authorities = QSslCertificate::fromPath(caCertificatePath, QSsl::Pem);
+        if (authorities.isEmpty()) {
+            emit connectionError(tr("Il certificato CA non è leggibile."));
+            return;
+        }
+    } else {
+        emit connectionError(tr("Selezionare il certificato CA del server per verificare la connessione TLS."));
+        return;
+    }
+
+    QSslConfiguration config = QSslConfiguration::defaultConfiguration();
+    config.setCaCertificates(authorities);
+    config.setPeerVerifyMode(QSslSocket::VerifyPeer);
+    m_socket.setSslConfiguration(config);
+    m_socket.connectToHostEncrypted(host.trimmed(), port);
+}
+
+void ChatClient::login(const QString& username, const QString& password)
+{
+    if (!m_socket.isEncrypted()) {
+        emit loginCompleted(false, {}, false, tr("Connessione TLS non attiva."));
+        return;
+    }
+    m_loginPending = true;
+    sendJson({{QStringLiteral("type"), QStringLiteral("login")},
+              {QStringLiteral("username"), username.trimmed()},
+              {QStringLiteral("password"), password}});
+}
+
+void ChatClient::sendPrivateMessage(const QString& recipientId, const QString& body)
+{
+    if (!isConnected() || recipientId.trimmed().isEmpty() || body.trimmed().isEmpty())
+        return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("student_message")},
+              {QStringLiteral("recipient_id"), recipientId.trimmed()},
+              {QStringLiteral("message_id"), QUuid::createUuid().toString(QUuid::WithoutBraces)},
+              {QStringLiteral("body"), body}});
+}
+
+void ChatClient::sendAdminCommand(const QString& command, const QJsonObject& payload)
+{
+    if (!isConnected() || !m_administrator)
+        return;
+    QJsonObject request = payload;
+    request.insert(QStringLiteral("type"), command);
+    sendJson(request);
+}
+
+void ChatClient::disconnectFromServer()
+{
+    m_socket.disconnectFromHost();
+}
+
+bool ChatClient::isConnected() const noexcept { return m_socket.isEncrypted() && !m_userId.isEmpty(); }
+bool ChatClient::isAdministrator() const noexcept { return m_administrator; }
+QString ChatClient::userId() const { return m_userId; }
+
+void ChatClient::sendJson(const QJsonObject& object)
+{
+    if (m_socket.isEncrypted())
+        m_socket.write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void ChatClient::readFrames()
+{
+    m_buffer.append(m_socket.readAll());
+    if (m_buffer.size() > MaxFrameLength && !m_buffer.contains('\n')) {
+        m_socket.abort();
+        emit connectionError(tr("Frame di rete troppo grande."));
+        return;
+    }
+
+    while (true) {
+        const qsizetype newline = m_buffer.indexOf('\n');
+        if (newline < 0) return;
+        if (newline > MaxFrameLength) {
+            m_socket.abort();
+            emit connectionError(tr("Frame di rete troppo grande."));
+            return;
+        }
+        const QByteArray frame = m_buffer.left(newline).trimmed();
+        m_buffer.remove(0, newline + 1);
+        const QJsonDocument doc = QJsonDocument::fromJson(frame);
+        if (!doc.isObject()) {
+            emit connectionError(tr("Risposta del server non valida."));
+            continue;
+        }
+        const QJsonObject obj = doc.object();
+        const QString type = obj.value(QStringLiteral("type")).toString();
+        if (type == QStringLiteral("login_result")) {
+            const bool ok = obj.value(QStringLiteral("ok")).toBool();
+            m_userId = ok ? obj.value(QStringLiteral("user_id")).toString() : QString();
+            m_administrator = ok && obj.value(QStringLiteral("role")).toString() == QStringLiteral("teacher");
+            m_loginPending = false;
+            emit loginCompleted(ok, m_userId, m_administrator,
+                                ok ? QString() : tr("Credenziali non valide o accesso negato."));
+        } else if (type == QStringLiteral("student_message")) {
+            emit messageReceived(obj.value(QStringLiteral("sender_id")).toString(),
+                                 obj.value(QStringLiteral("body")).toString());
+        } else if (type == QStringLiteral("message_result")) {
+            emit operationCompleted(QStringLiteral("message"),
+                                    obj.value(QStringLiteral("status")).toString() == QStringLiteral("delivered"),
+                                    obj.value(QStringLiteral("status")).toString());
+        } else if (type == QStringLiteral("admin_result")) {
+            emit operationCompleted(obj.value(QStringLiteral("operation")).toString(),
+                                    obj.value(QStringLiteral("ok")).toBool(),
+                                    obj.value(QStringLiteral("detail")).toString());
+        } else if (type == QStringLiteral("error")) {
+            emit connectionError(obj.value(QStringLiteral("reason")).toString());
+        }
+    }
+}

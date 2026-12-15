@@ -4,6 +4,7 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSslKey>
 #include <QSslSocket>
 
 ChatNetworkServer::ChatNetworkServer(ChatPolicy* policy, QObject* parent)

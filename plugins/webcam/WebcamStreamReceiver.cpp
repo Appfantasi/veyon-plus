@@ -65,6 +65,8 @@ bool WebcamStreamReceiver::start(const QHostAddress& groupAddress,
     m_hasCompletedFrame = false;
     m_lastCompletedSequence = 0;
     m_lastCompletedTimestampUsec = 0;
+    m_validDatagramCount = 0;
+    m_completedFrameCount = 0;
     m_clock.start();
     m_expiryTimer.start();
     return true;
@@ -132,6 +134,8 @@ void WebcamStreamReceiver::readPendingDatagrams()
         {
             continue;
         }
+
+        ++m_validDatagramCount;
 
         // Reject completed or stale frames. This prevents a captured, correctly
         // authenticated UDP datagram sequence from being replayed in the session.
@@ -213,6 +217,7 @@ void WebcamStreamReceiver::readPendingDatagrams()
             m_hasCompletedFrame = true;
             m_lastCompletedSequence = completedSequence;
             m_lastCompletedTimestampUsec = timestamp;
+            ++m_completedFrameCount;
 
             // A later frame may complete before an earlier one when UDP packets
             // are reordered. Discard any older incomplete frame instead of

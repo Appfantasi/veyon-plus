@@ -20,13 +20,15 @@ add_library(lanchat-core
     src/server/ChatNetworkServer.h
     src/client/ChatClient.cpp
     src/client/ChatClient.h
-    src/client/MainWindow.cpp
-    src/client/MainWindow.h
 )
 target_link_libraries(lanchat-core PUBLIC Qt6::Core Qt6::Network)
 target_include_directories(lanchat-core PUBLIC src)
 
-add_executable(lan-chat-client WIN32 src/client/main.cpp)
+add_executable(lan-chat-client WIN32
+    src/client/main.cpp
+    src/client/MainWindow.cpp
+    src/client/MainWindow.h
+)
 target_link_libraries(lan-chat-client PRIVATE lanchat-core Qt6::Widgets)
 
 option(LANCHAT_BUILD_TESTS "Build LAN Chat unit tests" ON)
@@ -43,4 +45,4 @@ if(LANCHAT_BUILD_TESTS)
     add_test(NAME chatrouter COMMAND tst_chatrouter)
 endif()
 
-# TCP/TLS listener, account authentication and desktop interfaces are subsequent stages.
+# The reusable core stays independent from the desktop UI; the client owns its Qt Widgets window.

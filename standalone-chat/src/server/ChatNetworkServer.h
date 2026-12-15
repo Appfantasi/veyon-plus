@@ -6,6 +6,7 @@
 #include <QSslConfiguration>
 #include <QTcpServer>
 #include <QHash>
+#include <QJsonObject>
 #include <QByteArray>
 #include <functional>
 

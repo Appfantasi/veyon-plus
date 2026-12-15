@@ -1,0 +1,218 @@
+#include "MainWindow.h"
+
+#include <QComboBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QStackedWidget>
+#include <QTabWidget>
+#include <QVBoxLayout>
+#include <QWidget>
+
+MainWindow::MainWindow(QWidget* parent)
+    : QMainWindow(parent)
+{
+    setWindowTitle(tr("LAN Chat - Comunicazione di classe"));
+    resize(900, 620);
+    m_pages = new QStackedWidget(this);
+    m_pages->addWidget(createLoginPage());
+    m_pages->addWidget(createChatPage());
+    setCentralWidget(m_pages);
+
+    connect(&m_client, &ChatClient::connected, this, [this] {
+        appendStatus(tr("Connessione TLS protetta stabilita."));
+        login();
+    });
+    connect(&m_client, &ChatClient::loginCompleted, this,
+            [this](bool ok, const QString& userId, bool admin, const QString& error) {
+        if (!ok) {
+            QMessageBox::warning(this, tr("Accesso non riuscito"), error);
+            return;
+        }
+        m_identity->setText(tr("Connesso: %1%2").arg(userId, admin ? tr(" (docente)") : tr(" (studente)")));
+        m_pages->setCurrentIndex(1);
+        if (admin) {
+            auto* tabs = qobject_cast<QTabWidget*>(m_pages->widget(1)->findChild<QTabWidget*>());
+            if (tabs) tabs->addTab(createAdminPanel(), tr("Amministrazione docente"));
+        }
+        appendStatus(tr("Accesso effettuato."));
+    });
+    connect(&m_client, &ChatClient::messageReceived, this,
+            [this](const QString& sender, const QString& body) {
+        appendStatus(tr("%1: %2").arg(sender, body));
+    });
+    connect(&m_client, &ChatClient::operationCompleted, this,
+            [this](const QString& operation, bool ok, const QString& detail) {
+        appendStatus(tr("%1: %2 (%3)").arg(operation, ok ? tr("OK") : tr("Rifiutato"), detail));
+    });
+    connect(&m_client, &ChatClient::connectionError, this,
+            [this](const QString& error) { appendStatus(tr("Errore: %1").arg(error)); });
+}
+
+QWidget* MainWindow::createLoginPage()
+{
+    auto* page = new QWidget;
+    auto* form = new QFormLayout(page);
+    auto* intro = new QLabel(tr("Client indipendente per la rete locale della classe. La connessione richiede TLS e un certificato CA attendibile."));
+    intro->setWordWrap(true);
+    form->addRow(intro);
+    m_host = new QLineEdit(QStringLiteral("192.168.1.1"));
+    m_port = new QLineEdit(QStringLiteral("38473"));
+    m_caPath = new QLineEdit;
+    auto* browse = new QPushButton(tr("Sfoglia..."));
+    auto* certRow = new QWidget;
+    auto* certLayout = new QHBoxLayout(certRow);
+    certLayout->setContentsMargins(0,0,0,0);
+    certLayout->addWidget(m_caPath);
+    certLayout->addWidget(browse);
+    m_username = new QLineEdit;
+    m_password = new QLineEdit;
+    m_password->setEchoMode(QLineEdit::Password);
+    form->addRow(tr("Indirizzo server:"), m_host);
+    form->addRow(tr("Porta:"), m_port);
+    form->addRow(tr("Certificato CA:"), certRow);
+    form->addRow(tr("Utente:"), m_username);
+    form->addRow(tr("Password:"), m_password);
+    auto* connectButton = new QPushButton(tr("Connetti e accedi"));
+    form->addRow(connectButton);
+    connect(browse, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(this, tr("Seleziona certificato CA"), {}, tr("Certificati (*.pem *.crt *.cer);;Tutti i file (*)"));
+        if (!path.isEmpty()) m_caPath->setText(path);
+    });
+    connect(connectButton, &QPushButton::clicked, this, [this] {
+        bool ok = false;
+        const uint port = m_port->text().toUInt(&ok);
+        if (!ok || port == 0 || port > 65535 || m_host->text().trimmed().isEmpty()
+            || m_username->text().trimmed().isEmpty() || m_password->text().isEmpty()) {
+            QMessageBox::warning(this, tr("Dati mancanti"), tr("Inserire server, porta, utente e password validi."));
+            return;
+        }
+        m_client.connectToServer(m_host->text(), static_cast<quint16>(port), m_caPath->text());
+        // Login is sent only after the encrypted() signal.
+        connect(&m_client, &ChatClient::connected, this, [this] { login(); }, Qt::SingleShotConnection);
+    });
+    return page;
+}
+
+QWidget* MainWindow::createChatPage()
+{
+    auto* page = new QWidget;
+    auto* layout = new QVBoxLayout(page);
+    m_identity = new QLabel;
+    layout->addWidget(m_identity);
+    m_transcript = new QPlainTextEdit;
+    m_transcript->setReadOnly(true);
+    layout->addWidget(m_transcript, 1);
+    auto* compose = new QHBoxLayout;
+    m_recipient = new QLineEdit;
+    m_recipient->setPlaceholderText(tr("ID destinatario"));
+    m_message = new QLineEdit;
+    m_message->setPlaceholderText(tr("Scrivi un messaggio privato..."));
+    auto* send = new QPushButton(tr("Invia"));
+    compose->addWidget(m_recipient);
+    compose->addWidget(m_message, 1);
+    compose->addWidget(send);
+    layout->addLayout(compose);
+    auto* disconnect = new QPushButton(tr("Disconnetti"));
+    layout->addWidget(disconnect);
+    connect(send, &QPushButton::clicked, this, [this] {
+        if (m_message->text().trimmed().isEmpty()) return;
+        m_client.sendPrivateMessage(m_recipient->text(), m_message->text());
+        appendStatus(tr("Io → %1: %2").arg(m_recipient->text(), m_message->text()));
+        m_message->clear();
+    });
+    connect(m_message, &QLineEdit::returnPressed, send, &QPushButton::click);
+    connect(disconnect, &QPushButton::clicked, this, [this] {
+        m_client.disconnectFromServer();
+        m_pages->setCurrentIndex(0);
+    });
+    auto* tabs = new QTabWidget;
+    tabs->addTab(page, tr("Chat"));
+    // Main page is the tab widget; chat page is embedded as its first tab.
+    return tabs;
+}
+
+QWidget* MainWindow::createAdminPanel()
+{
+    auto* page = new QWidget;
+    auto* layout = new QVBoxLayout(page);
+    auto* modeGroup = new QGroupBox(tr("Modalità di comunicazione tra studenti"));
+    auto* modeLayout = new QHBoxLayout(modeGroup);
+    m_mode = new QComboBox;
+    m_mode->addItem(tr("Libera"), QStringLiteral("free"));
+    m_mode->addItem(tr("Controllata (solo coppie autorizzate)"), QStringLiteral("controlled"));
+    m_mode->addItem(tr("Bloccata"), QStringLiteral("blocked"));
+    auto* setMode = new QPushButton(tr("Applica modalità"));
+    modeLayout->addWidget(m_mode, 1);
+    modeLayout->addWidget(setMode);
+    layout->addWidget(modeGroup);
+    connect(setMode, &QPushButton::clicked, this, &MainWindow::applyMode);
+
+    auto* pairGroup = new QGroupBox(tr("Autorizzazione coppie di studenti"));
+    auto* pairLayout = new QGridLayout(pairGroup);
+    m_pairFirst = new QLineEdit;
+    m_pairSecond = new QLineEdit;
+    auto* allow = new QPushButton(tr("Autorizza coppia"));
+    auto* revoke = new QPushButton(tr("Revoca autorizzazione"));
+    pairLayout->addWidget(new QLabel(tr("Studente A:")),0,0);
+    pairLayout->addWidget(m_pairFirst,0,1);
+    pairLayout->addWidget(new QLabel(tr("Studente B:")),1,0);
+    pairLayout->addWidget(m_pairSecond,1,1);
+    pairLayout->addWidget(allow,2,0);
+    pairLayout->addWidget(revoke,2,1);
+    layout->addWidget(pairGroup);
+    connect(allow, &QPushButton::clicked, this, [this] { authorizePair(true); });
+    connect(revoke, &QPushButton::clicked, this, [this] { authorizePair(false); });
+
+    auto* blockGroup = new QGroupBox(tr("Blocco individuale"));
+    auto* blockLayout = new QHBoxLayout(blockGroup);
+    m_blockUser = new QLineEdit;
+    m_blockUser->setPlaceholderText(tr("ID studente"));
+    auto* block = new QPushButton(tr("Blocca"));
+    auto* unblock = new QPushButton(tr("Sblocca"));
+    blockLayout->addWidget(m_blockUser,1);
+    blockLayout->addWidget(block);
+    blockLayout->addWidget(unblock);
+    layout->addWidget(blockGroup);
+    connect(block, &QPushButton::clicked, this, [this] {
+        m_client.sendAdminCommand(QStringLiteral("admin_user_block"), {{QStringLiteral("user_id"),m_blockUser->text().trimmed()}});
+    });
+    connect(unblock, &QPushButton::clicked, this, [this] {
+        m_client.sendAdminCommand(QStringLiteral("admin_user_unblock"), {{QStringLiteral("user_id"),m_blockUser->text().trimmed()}});
+    });
+    layout->addStretch();
+    return page;
+}
+
+void MainWindow::appendStatus(const QString& text)
+{
+    if (m_transcript) m_transcript->appendPlainText(text);
+}
+
+void MainWindow::login()
+{
+    m_client.login(m_username->text(), m_password->text());
+}
+
+void MainWindow::applyMode()
+{
+    m_client.sendAdminCommand(QStringLiteral("admin_policy_set"),
+                              {{QStringLiteral("mode"),m_mode->currentData().toString()}});
+}
+
+void MainWindow::authorizePair(bool allow)
+{
+    if (m_pairFirst->text().trimmed().isEmpty() || m_pairSecond->text().trimmed().isEmpty()) {
+        QMessageBox::warning(this, tr("Dati mancanti"), tr("Inserire entrambi gli ID degli studenti."));
+        return;
+    }
+    m_client.sendAdminCommand(allow ? QStringLiteral("admin_pair_allow") : QStringLiteral("admin_pair_revoke"),
+        {{QStringLiteral("first_user_id"),m_pairFirst->text().trimmed()},
+         {QStringLiteral("second_user_id"),m_pairSecond->text().trimmed()}});
+}

@@ -16,8 +16,10 @@ add_library(lanchat-core
     src/common/ChatMessage.h
     src/server/ChatRouter.cpp
     src/server/ChatRouter.h
+    src/server/ChatNetworkServer.cpp
+    src/server/ChatNetworkServer.h
 )
-target_link_libraries(lanchat-core PUBLIC Qt6::Core)
+target_link_libraries(lanchat-core PUBLIC Qt6::Core Qt6::Network)
 target_include_directories(lanchat-core PUBLIC src)
 
 option(LANCHAT_BUILD_TESTS "Build LAN Chat unit tests" ON)

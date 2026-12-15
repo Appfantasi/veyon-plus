@@ -1,5 +1,7 @@
 #include "ChatRouter.h"
 
+#include <algorithm>
+
 void ChatRouter::setPolicy(const ChatPolicy* policy) noexcept
 {
     m_policy = policy;
@@ -20,6 +22,15 @@ void ChatRouter::unregisterSession(const QString& authenticatedUserId)
 bool ChatRouter::isOnline(const QString& userId) const
 {
     return m_onlineUsers.contains(userId);
+}
+
+QStringList ChatRouter::onlineUserIds() const
+{
+    QStringList users = m_onlineUsers.keys();
+    std::sort(users.begin(), users.end(), [](const QString& left, const QString& right) {
+        return left.compare(right, Qt::CaseInsensitive) < 0;
+    });
+    return users;
 }
 
 ChatRouter::Result ChatRouter::routeStudentMessage(const QString& authenticatedSenderId,

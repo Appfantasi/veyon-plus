@@ -25,6 +25,7 @@ private:
     void applyMode();
     void authorizePair(bool allow);
     void denyPair();
+    void refreshRoster(const QStringList& onlineUsers);
 
     ChatClient m_client;
     QStackedWidget* m_pages = nullptr;
@@ -33,7 +34,7 @@ private:
     QLineEdit* m_caPath = nullptr;
     QLineEdit* m_username = nullptr;
     QLineEdit* m_password = nullptr;
-    QLineEdit* m_recipient = nullptr;
+    QComboBox* m_recipient = nullptr;
     QLineEdit* m_message = nullptr;
     QPlainTextEdit* m_transcript = nullptr;
     QComboBox* m_mode = nullptr;

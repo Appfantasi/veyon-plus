@@ -1,6 +1,7 @@
 #include "ChatClient.h"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QUuid>
 #include <QJsonObject>
@@ -31,8 +32,10 @@ ChatClient::ChatClient(QObject* parent)
             });
     connect(&m_socket, &QSslSocket::disconnected, this, [this] {
         m_userId.clear();
+        m_onlineUsers.clear();
         m_administrator = false;
         m_loginPending = false;
+        emit presenceUpdated(m_onlineUsers);
     });
 }
 
@@ -100,6 +103,7 @@ void ChatClient::disconnectFromServer()
 bool ChatClient::isConnected() const noexcept { return m_socket.isEncrypted() && !m_userId.isEmpty(); }
 bool ChatClient::isAdministrator() const noexcept { return m_administrator; }
 QString ChatClient::userId() const { return m_userId; }
+QStringList ChatClient::onlineUsers() const { return m_onlineUsers; }
 
 void ChatClient::sendJson(const QJsonObject& object)
 {
@@ -140,6 +144,25 @@ void ChatClient::readFrames()
             m_loginPending = false;
             emit loginCompleted(ok, m_userId, m_administrator,
                                 ok ? QString() : tr("Credenziali non valide o accesso negato."));
+        } else if (type == QStringLiteral("presence_snapshot")) {
+            m_onlineUsers.clear();
+            const QJsonArray users = obj.value(QStringLiteral("online_users")).toArray();
+            for (const QJsonValue& value : users) {
+                const QString id = value.toString().trimmed();
+                if (!id.isEmpty() && !m_onlineUsers.contains(id)) m_onlineUsers.append(id);
+            }
+            emit presenceUpdated(m_onlineUsers);
+        } else if (type == QStringLiteral("presence_changed")) {
+            const QString id = obj.value(QStringLiteral("user_id")).toString().trimmed();
+            if (!id.isEmpty()) {
+                if (obj.value(QStringLiteral("online")).toBool()) {
+                    if (!m_onlineUsers.contains(id)) m_onlineUsers.append(id);
+                } else {
+                    m_onlineUsers.removeAll(id);
+                }
+                m_onlineUsers.sort(Qt::CaseInsensitive);
+                emit presenceUpdated(m_onlineUsers);
+            }
         } else if (type == QStringLiteral("student_message")) {
             emit messageReceived(obj.value(QStringLiteral("sender_id")).toString(),
                                  obj.value(QStringLiteral("body")).toString());

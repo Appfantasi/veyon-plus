@@ -5,6 +5,7 @@
 #include <QSslSocket>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 
 class ChatClient final : public QObject
 {
@@ -19,11 +20,13 @@ public:
     [[nodiscard]] bool isConnected() const noexcept;
     [[nodiscard]] bool isAdministrator() const noexcept;
     [[nodiscard]] QString userId() const;
+    [[nodiscard]] QStringList onlineUsers() const;
 
 signals:
     void connected();
     void loginCompleted(bool ok, const QString& userId, bool administrator, const QString& error);
     void messageReceived(const QString& senderId, const QString& body);
+    void presenceUpdated(const QStringList& onlineUsers);
     void operationCompleted(const QString& operation, bool ok, const QString& detail);
     void connectionError(const QString& error);
 
@@ -34,6 +37,7 @@ private:
     QSslSocket m_socket;
     QByteArray m_buffer;
     QString m_userId;
+    QStringList m_onlineUsers;
     bool m_administrator = false;
     bool m_loginPending = false;
     static constexpr qsizetype MaxFrameLength = 16 * 1024;

@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -40,7 +41,7 @@ MainWindow::MainWindow(QWidget* parent)
         m_pages->setCurrentIndex(1);
         if (admin) {
             auto* tabs = qobject_cast<QTabWidget*>(m_pages->widget(1));
-            if (tabs) tabs->addTab(createAdminPanel(), tr("Amministrazione docente"));
+            if (tabs && tabs->count() == 1) tabs->addTab(createAdminPanel(), tr("Amministrazione docente"));
         }
         appendStatus(tr("Accesso effettuato."));
     });
@@ -48,6 +49,7 @@ MainWindow::MainWindow(QWidget* parent)
             [this](const QString& sender, const QString& body) {
         appendStatus(tr("%1: %2").arg(sender, body));
     });
+    connect(&m_client, &ChatClient::presenceUpdated, this, &MainWindow::refreshRoster);
     connect(&m_client, &ChatClient::operationCompleted, this,
             [this](const QString& operation, bool ok, const QString& detail) {
         appendStatus(tr("%1: %2 (%3)").arg(operation, ok ? tr("OK") : tr("Rifiutato"), detail));
@@ -96,7 +98,6 @@ QWidget* MainWindow::createLoginPage()
             return;
         }
         m_client.connectToServer(m_host->text(), static_cast<quint16>(port), m_caPath->text());
-        // The connected handler sends credentials after TLS is established.
     });
     return page;
 }
@@ -111,8 +112,9 @@ QWidget* MainWindow::createChatPage()
     m_transcript->setReadOnly(true);
     layout->addWidget(m_transcript, 1);
     auto* compose = new QHBoxLayout;
-    m_recipient = new QLineEdit;
-    m_recipient->setPlaceholderText(tr("ID destinatario"));
+    m_recipient = new QComboBox;
+    m_recipient->setMinimumWidth(180);
+    m_recipient->setPlaceholderText(tr("Seleziona uno studente online"));
     m_message = new QLineEdit;
     m_message->setPlaceholderText(tr("Scrivi un messaggio privato..."));
     auto* send = new QPushButton(tr("Invia"));
@@ -123,9 +125,13 @@ QWidget* MainWindow::createChatPage()
     auto* disconnect = new QPushButton(tr("Disconnetti"));
     layout->addWidget(disconnect);
     connect(send, &QPushButton::clicked, this, [this] {
-        if (m_message->text().trimmed().isEmpty()) return;
-        m_client.sendPrivateMessage(m_recipient->text(), m_message->text());
-        appendStatus(tr("Io → %1: %2").arg(m_recipient->text(), m_message->text()));
+        const QString recipientId = m_recipient->currentData().toString();
+        if (recipientId.isEmpty() || m_message->text().trimmed().isEmpty()) {
+            QMessageBox::information(this, tr("Destinatario mancante"), tr("Selezionare uno studente online e scrivere un messaggio."));
+            return;
+        }
+        m_client.sendPrivateMessage(recipientId, m_message->text());
+        appendStatus(tr("Io → %1: %2").arg(recipientId, m_message->text()));
         m_message->clear();
     });
     connect(m_message, &QLineEdit::returnPressed, send, &QPushButton::click);
@@ -135,7 +141,6 @@ QWidget* MainWindow::createChatPage()
     });
     auto* tabs = new QTabWidget;
     tabs->addTab(page, tr("Chat"));
-    // Main page is the tab widget; chat page is embedded as its first tab.
     return tabs;
 }
 
@@ -154,6 +159,17 @@ QWidget* MainWindow::createAdminPanel()
     modeLayout->addWidget(setMode);
     layout->addWidget(modeGroup);
     connect(setMode, &QPushButton::clicked, this, &MainWindow::applyMode);
+
+    auto* groupChat = new QGroupBox(tr("Chat di gruppo"));
+    auto* groupLayout = new QHBoxLayout(groupChat);
+    auto* groupsEnabled = new QCheckBox(tr("Consenti agli studenti di usare le chat di gruppo"));
+    groupsEnabled->setChecked(true);
+    groupLayout->addWidget(groupsEnabled);
+    layout->addWidget(groupChat);
+    connect(groupsEnabled, &QCheckBox::toggled, this, [this](bool enabled) {
+        m_client.sendAdminCommand(QStringLiteral("admin_groups_set"),
+                                  {{QStringLiteral("enabled"), enabled}});
+    });
 
     auto* pairGroup = new QGroupBox(tr("Autorizzazione coppie di studenti"));
     auto* pairLayout = new QGridLayout(pairGroup);
@@ -232,4 +248,22 @@ void MainWindow::authorizePair(bool allow)
     m_client.sendAdminCommand(allow ? QStringLiteral("admin_pair_allow") : QStringLiteral("admin_pair_revoke"),
         {{QStringLiteral("first_user_id"),m_pairFirst->text().trimmed()},
          {QStringLiteral("second_user_id"),m_pairSecond->text().trimmed()}});
+}
+
+void MainWindow::refreshRoster(const QStringList& onlineUsers)
+{
+    if (!m_recipient) return;
+    const QString previous = m_recipient->currentData().toString();
+    m_recipient->clear();
+    for (const QString& id : onlineUsers) {
+        if (id == m_client.userId()) continue;
+        m_recipient->addItem(id, id);
+    }
+    const int index = m_recipient->findData(previous);
+    if (index >= 0) m_recipient->setCurrentIndex(index);
+    if (m_recipient->count() == 0) {
+        m_recipient->setToolTip(tr("Nessun altro utente online"));
+    } else {
+        m_recipient->setToolTip(tr("Seleziona un utente online"));
+    }
 }

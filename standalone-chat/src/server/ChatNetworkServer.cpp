@@ -2,6 +2,7 @@
 
 #include "common/ChatMessage.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSslKey>
@@ -170,6 +171,22 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
                           {QStringLiteral("ok"), true},
                           {QStringLiteral("user_id"), userId},
                           {QStringLiteral("role"), auth.administrator ? QStringLiteral("teacher") : QStringLiteral("student")}});
+
+        // Send the joining client a complete roster, then notify existing clients.
+        QJsonArray onlineUsers;
+        for (const QString& onlineId : m_router.onlineUserIds()) {
+            onlineUsers.append(onlineId);
+        }
+        sendJson(socket, {{QStringLiteral("type"), QStringLiteral("presence_snapshot")},
+                          {QStringLiteral("online_users"), onlineUsers}});
+        const QJsonObject joined{{QStringLiteral("type"), QStringLiteral("presence_changed")},
+                                 {QStringLiteral("user_id"), userId},
+                                 {QStringLiteral("online"), true}};
+        for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it) {
+            if (it.key() != socket) {
+                sendJson(it.key(), joined);
+            }
+        }
         return;
     }
 
@@ -248,5 +265,11 @@ void ChatNetworkServer::disconnectSession(QSslSocket* socket)
     const QString userId = m_sessions.take(socket);
     if (!userId.isEmpty()) {
         m_router.unregisterSession(userId);
+        const QJsonObject left{{QStringLiteral("type"), QStringLiteral("presence_changed")},
+                               {QStringLiteral("user_id"), userId},
+                               {QStringLiteral("online"), false}};
+        for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it) {
+            sendJson(it.key(), left);
+        }
     }
 }

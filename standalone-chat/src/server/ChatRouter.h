@@ -5,6 +5,7 @@
 
 #include <QHash>
 #include <QString>
+#include <QStringList>
 #include <functional>
 
 class ChatRouter final
@@ -24,6 +25,7 @@ public:
     void registerSession(const QString& authenticatedUserId, Delivery delivery);
     void unregisterSession(const QString& authenticatedUserId);
     [[nodiscard]] bool isOnline(const QString& userId) const;
+    [[nodiscard]] QStringList onlineUserIds() const;
 
     // The sender identity comes from the authenticated server session, never
     // from a client-supplied sender_id field.

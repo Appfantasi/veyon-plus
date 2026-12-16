@@ -3,6 +3,7 @@
 #include "common/ChatPolicy.h"
 #include "ChatRouter.h"
 #include "ChatGroupStore.h"
+#include "ChatPolicyStore.h"
 
 #include <QSslConfiguration>
 #include <QTcpServer>
@@ -41,6 +42,8 @@ private:
     ChatPolicy* m_policy = nullptr;
     ChatRouter m_router;
     ChatGroupStore m_groups;
+    ChatPolicyStore m_policyStore;
+    bool m_policyStoreReady = false;
     Authenticator m_authenticator;
     QSslConfiguration m_tlsConfiguration;
     QHash<QSslSocket*, QByteArray> m_buffers;

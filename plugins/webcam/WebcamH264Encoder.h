@@ -17,7 +17,7 @@ public:
     explicit WebcamH264Encoder(QObject* parent = nullptr);
     ~WebcamH264Encoder() override;
 
-    bool start(int width, int height, QString* errorMessage = nullptr);
+    bool start(int width, int height, int framesPerSecond, QString* errorMessage = nullptr);
     void stop();
     bool isRunning() const;
     bool encodeFrame(const QImage& image);
@@ -38,4 +38,6 @@ private:
     qint64 m_nextPts = 0;
     int m_width = 1920;
     int m_height = 1080;
+    int m_framesPerSecond = 30;
+    qint64 m_frameIntervalNs = 33'333'333;
 };

@@ -4,6 +4,7 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/error.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
 #include <libswscale/swscale.h>
 }
@@ -12,8 +13,8 @@ extern "C" {
 
 namespace
 {
-constexpr int VideoFramesPerSecond = 30;
-constexpr qint64 VideoBitRate = 6'000'000;
+constexpr int DefaultVideoFramesPerSecond = 30;
+constexpr int VideoQualityCrf = 18;
 
 QString ffmpegErrorString(int error)
 {
@@ -33,11 +34,13 @@ WebcamH264Encoder::~WebcamH264Encoder()
     stop();
 }
 
-bool WebcamH264Encoder::start(int width, int height, QString* errorMessage)
+bool WebcamH264Encoder::start(int width, int height, int framesPerSecond, QString* errorMessage)
 {
     stop();
     m_width = qMax(2, width & ~1);
     m_height = qMax(2, height & ~1);
+    m_framesPerSecond = framesPerSecond > 0 ? framesPerSecond : DefaultVideoFramesPerSecond;
+    m_frameIntervalNs = 1'000'000'000LL / m_framesPerSecond;
 
     // Use libx264 exclusively: the multicast stream has no container-level
     // codec extradata, so a deterministic Annex-B bitstream with repeated
@@ -69,10 +72,14 @@ bool WebcamH264Encoder::start(int width, int height, QString* errorMessage)
     m_context->width = m_width;
     m_context->height = m_height;
     m_context->pix_fmt = AV_PIX_FMT_YUV420P;
-    m_context->time_base = AVRational{1, VideoFramesPerSecond};
-    m_context->framerate = AVRational{VideoFramesPerSecond, 1};
-    m_context->bit_rate = VideoBitRate;
-    m_context->gop_size = VideoFramesPerSecond / 2;
+    m_context->time_base = AVRational{1, m_framesPerSecond};
+    m_context->framerate = AVRational{m_framesPerSecond, 1};
+    // CRF controls visual quality instead of imposing a fixed bitrate ceiling.
+    // The encoder can use more LAN bandwidth when motion or scene detail requires it.
+    m_context->bit_rate = 0;
+    m_context->rc_max_rate = 0;
+    m_context->rc_buffer_size = 0;
+    m_context->gop_size = qMax(1, m_framesPerSecond / 2);
     m_context->max_b_frames = 0;
     m_context->thread_count = 0;
     m_context->flags |= AV_CODEC_FLAG_LOW_DELAY;
@@ -84,12 +91,18 @@ bool WebcamH264Encoder::start(int width, int height, QString* errorMessage)
 
     if (QString::fromLatin1(codec->name) == QStringLiteral("libx264"))
     {
-        const int presetResult = av_opt_set(m_context->priv_data, "preset", "ultrafast", 0);
+        const int presetResult = av_opt_set(m_context->priv_data, "preset", "superfast", 0);
         const int tuneResult = av_opt_set(m_context->priv_data, "tune", "zerolatency", 0);
-        const int profileResult = av_opt_set(m_context->priv_data, "profile", "baseline", 0);
+        const int profileResult = av_opt_set(m_context->priv_data, "profile", "high", 0);
+        const int crfResult = av_opt_set(m_context->priv_data, "crf",
+                                         QByteArray::number(VideoQualityCrf).constData(), 0);
+        const QByteArray x264Params = QStringLiteral(
+            "repeat-headers=1:annexb=1:keyint=%1:min-keyint=%1:scenecut=0")
+            .arg(m_context->gop_size).toLatin1();
         const int paramsResult = av_opt_set(m_context->priv_data, "x264-params",
-                                            "repeat-headers=1:annexb=1:keyint=15:min-keyint=15:scenecut=0", 0);
-        if (presetResult < 0 || tuneResult < 0 || profileResult < 0 || paramsResult < 0)
+                                            x264Params.constData(), 0);
+        if (presetResult < 0 || tuneResult < 0 || profileResult < 0 ||
+            crfResult < 0 || paramsResult < 0)
         {
             const QString message = tr("Impossibile configurare i parametri a bassa latenza dell'encoder H.264.");
             if (errorMessage)
@@ -163,7 +176,9 @@ bool WebcamH264Encoder::start(int width, int height, QString* errorMessage)
     }
 
     qInfo().noquote() << "Veyon Plus webcam: H.264 encoder" << codec->name
-                      << "GOP" << m_context->gop_size << "frames, Annex-B with repeated SPS/PPS";
+                      << m_framesPerSecond << "fps, CRF" << VideoQualityCrf
+                      << "GOP" << m_context->gop_size
+                      << "frames, Annex-B with repeated SPS/PPS";
 
     m_frameClock.start();
     m_lastFrameNs = -1;
@@ -193,6 +208,8 @@ void WebcamH264Encoder::stop()
     m_frameClock.invalidate();
     m_lastFrameNs = -1;
     m_nextPts = 0;
+    m_framesPerSecond = DefaultVideoFramesPerSecond;
+    m_frameIntervalNs = 1'000'000'000LL / DefaultVideoFramesPerSecond;
 }
 
 bool WebcamH264Encoder::isRunning() const
@@ -207,9 +224,9 @@ bool WebcamH264Encoder::encodeFrame(const QImage& sourceImage)
         return false;
     }
 
-    // Cap the encoder at 30 fps even when the selected camera mode delivers 60 fps.
+    // Follow the selected camera format's maximum supported frame rate.
     const qint64 nowNs = m_frameClock.nsecsElapsed();
-    if (m_lastFrameNs >= 0 && nowNs - m_lastFrameNs < 33'333'333)
+    if (m_lastFrameNs >= 0 && nowNs - m_lastFrameNs < m_frameIntervalNs)
     {
         return true;
     }
@@ -247,7 +264,9 @@ bool WebcamH264Encoder::encodeFrame(const QImage& sourceImage)
         Q_EMIT encoderError(tr("Conversione del fotogramma H.264 incompleta."));
         return false;
     }
-    m_frame->pts = m_nextPts++;
+    m_frame->pts = av_rescale_q(
+        nowNs, AVRational{1, 1'000'000'000}, m_context->time_base);
+    ++m_nextPts;
 
     result = avcodec_send_frame(m_context, m_frame);
     if (result < 0)

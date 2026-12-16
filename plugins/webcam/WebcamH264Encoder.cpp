@@ -4,7 +4,6 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/error.h>
 #include <libavutil/imgutils.h>
-#include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
 #include <libswscale/swscale.h>
 }
@@ -264,9 +263,7 @@ bool WebcamH264Encoder::encodeFrame(const QImage& sourceImage)
         Q_EMIT encoderError(tr("Conversione del fotogramma H.264 incompleta."));
         return false;
     }
-    m_frame->pts = av_rescale_q(
-        nowNs, AVRational{1, 1'000'000'000}, m_context->time_base);
-    ++m_nextPts;
+    m_frame->pts = m_nextPts++;
 
     result = avcodec_send_frame(m_context, m_frame);
     if (result < 0)

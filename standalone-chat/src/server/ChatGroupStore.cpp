@@ -131,6 +131,24 @@ QStringList ChatGroupStore::memberIds(const QString& groupId) const
     return members;
 }
 
+QList<ChatGroupStore::Group> ChatGroupStore::allGroups() const
+{
+    QList<Group> result = m_groups.values();
+    std::sort(result.begin(), result.end(), [](const Group& a, const Group& b) {
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+    return result;
+}
+
+bool ChatGroupStore::removeMemberByAdministrator(const QString& groupId, const QString& memberId)
+{
+    auto it = m_groups.find(groupId);
+    if (it == m_groups.end() || memberId.trimmed().isEmpty()
+        || memberId == it->ownerId || !it->members.contains(memberId)) return false;
+    it->members.remove(memberId);
+    return true;
+}
+
 QStringList ChatGroupStore::groupIdsForUser(const QString& userId) const
 {
     QStringList ids;

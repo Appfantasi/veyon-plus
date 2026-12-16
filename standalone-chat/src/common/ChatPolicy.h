@@ -2,6 +2,7 @@
 
 #include <QSet>
 #include <QString>
+#include <QJsonObject>
 
 class ChatPolicy final
 {
@@ -30,6 +31,9 @@ public:
     // An explicit denied pair takes precedence over Free mode.
     [[nodiscard]] bool canStudentsChat(const QString& senderId,
                                        const QString& recipientId) const;
+
+    [[nodiscard]] QJsonObject toJson() const;
+    [[nodiscard]] bool fromJson(const QJsonObject& object, QString* error = nullptr);
 
 private:
     [[nodiscard]] static QString pairKey(const QString& firstUserId,

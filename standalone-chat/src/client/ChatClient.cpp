@@ -260,6 +260,10 @@ void ChatClient::readFrames()
         } else if (type == QStringLiteral("group_invitation")) {
             emit groupInvitationReceived(obj.value(QStringLiteral("group_id")).toString(),
                                          obj.value(QStringLiteral("owner_id")).toString());
+        } else if (type == QStringLiteral("admin_groups_snapshot")) {
+            emit administratorGroupsReceived(obj.value(QStringLiteral("groups")).toArray());
+        } else if (type == QStringLiteral("group_removed_from_user")) {
+            emit groupRemovedByAdministrator(obj.value(QStringLiteral("group_id")).toString());
         } else if (type == QStringLiteral("admin_result")) {
             emit operationCompleted(obj.value(QStringLiteral("operation")).toString(),
                                     obj.value(QStringLiteral("ok")).toBool(),

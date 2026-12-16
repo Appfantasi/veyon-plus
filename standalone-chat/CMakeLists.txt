@@ -18,6 +18,8 @@ add_library(lanchat-core
     src/server/ChatRouter.h
     src/server/ChatGroupStore.cpp
     src/server/ChatGroupStore.h
+    src/server/ChatPolicyStore.cpp
+    src/server/ChatPolicyStore.h
     src/server/ChatAccountStore.cpp
     src/server/ChatAccountStore.h
     src/server/ChatNetworkServer.cpp
@@ -60,6 +62,10 @@ if(LANCHAT_BUILD_TESTS)
     add_executable(tst_chataccounts tests/tst_chataccounts.cpp)
     target_link_libraries(tst_chataccounts PRIVATE lanchat-core Qt6::Test)
     add_test(NAME chataccounts COMMAND tst_chataccounts)
+
+    add_executable(tst_chatpolicystore tests/tst_chatpolicystore.cpp)
+    target_link_libraries(tst_chatpolicystore PRIVATE lanchat-core Qt6::Test Qt6::Sql)
+    add_test(NAME chatpolicystore COMMAND tst_chatpolicystore)
 endif()
 
 # The reusable core stays independent from the desktop UI; the client owns its Qt Widgets window.

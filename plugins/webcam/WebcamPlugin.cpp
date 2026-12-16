@@ -1,3 +1,12 @@
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <iphlpapi.h>
+#include <netioapi.h>
+#endif
+
 #include "WebcamPlugin.h"
 #include "WebcamH264Encoder.h"
 #include "WebcamOpusEncoder.h"
@@ -51,34 +60,81 @@ constexpr int AudioSampleRate = 48000;
 constexpr int AudioSamplesPerPacket = 960;
 
 
-QNetworkInterface selectMulticastLanInterface()
+bool isUsableMulticastInterface(const QNetworkInterface& candidate)
 {
+    if (!candidate.isValid())
+    {
+        return false;
+    }
+
+    const auto flags = candidate.flags();
+    if (!flags.testFlag(QNetworkInterface::IsUp) ||
+        !flags.testFlag(QNetworkInterface::IsRunning) ||
+        !flags.testFlag(QNetworkInterface::CanMulticast) ||
+        flags.testFlag(QNetworkInterface::IsLoopBack))
+    {
+        return false;
+    }
+
+    for (const QNetworkAddressEntry& address : candidate.addressEntries())
+    {
+        if (address.ip().protocol() == QAbstractSocket::IPv4Protocol &&
+            !address.ip().isLoopback() && !address.ip().isNull())
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+QNetworkInterface selectMulticastLanInterface(const QHostAddress& multicastGroup)
+{
+#ifdef _WIN32
+    // Ask the Windows IPv4 routing table which adapter it would use for this
+    // multicast destination. Scoring Ethernet/Wi-Fi names alone can select a
+    // Hyper-V, VPN, dock or other virtual adapter on school PCs.
+    if (multicastGroup.protocol() == QAbstractSocket::IPv4Protocol)
+    {
+        SOCKADDR_IN destination{};
+        destination.sin_family = AF_INET;
+        destination.sin_addr.s_addr = htonl(multicastGroup.toIPv4Address());
+
+        DWORD bestInterfaceIndex = 0;
+        const DWORD routeResult = GetBestInterfaceEx(
+            reinterpret_cast<sockaddr*>(&destination), &bestInterfaceIndex);
+        if (routeResult == NO_ERROR)
+        {
+            const QNetworkInterface routeInterface =
+                QNetworkInterface::interfaceFromIndex(static_cast<int>(bestInterfaceIndex));
+            if (isUsableMulticastInterface(routeInterface))
+            {
+                qInfo().noquote() << "Veyon Plus webcam multicast route selected:"
+                                  << routeInterface.name()
+                                  << routeInterface.humanReadableName()
+                                  << "index" << routeInterface.index()
+                                  << "group" << multicastGroup.toString();
+                return routeInterface;
+            }
+
+            qWarning() << "Veyon Plus webcam: Windows route points to an unusable multicast interface"
+                       << bestInterfaceIndex;
+        }
+        else
+        {
+            qWarning() << "Veyon Plus webcam: GetBestInterfaceEx failed with code"
+                       << routeResult << "; using interface fallback";
+        }
+    }
+#endif
+
     const auto interfaces = QNetworkInterface::allInterfaces();
     QNetworkInterface bestInterface;
     int bestScore = -1;
 
     for (const QNetworkInterface& candidate : interfaces)
     {
-        const auto flags = candidate.flags();
-        if (!flags.testFlag(QNetworkInterface::IsUp) ||
-            !flags.testFlag(QNetworkInterface::IsRunning) ||
-            !flags.testFlag(QNetworkInterface::CanMulticast) ||
-            flags.testFlag(QNetworkInterface::IsLoopBack))
-        {
-            continue;
-        }
-
-        bool hasUsableIpv4 = false;
-        for (const QNetworkAddressEntry& address : candidate.addressEntries())
-        {
-            if (address.ip().protocol() == QAbstractSocket::IPv4Protocol &&
-                !address.ip().isLoopback() && !address.ip().isNull())
-            {
-                hasUsableIpv4 = true;
-                break;
-            }
-        }
-        if (!hasUsableIpv4)
+        if (!isUsableMulticastInterface(candidate))
         {
             continue;
         }
@@ -104,6 +160,13 @@ QNetworkInterface selectMulticastLanInterface()
         }
     }
 
+    if (bestInterface.isValid())
+    {
+        qInfo().noquote() << "Veyon Plus webcam multicast fallback interface:"
+                          << bestInterface.name()
+                          << bestInterface.humanReadableName()
+                          << "index" << bestInterface.index();
+    }
     return bestInterface;
 }
 
@@ -237,11 +300,33 @@ public:
 
         connect(&m_encoder, &WebcamH264Encoder::encodedAccessUnit, this,
             [this](const QByteArray& accessUnit, bool keyFrame) {
-                if (m_sender && m_sender->isRunning())
+                ++m_encodedAccessUnitCount;
+                if (!m_sender || !m_sender->isRunning() ||
+                    !m_sender->sendAccessUnit(accessUnit, keyFrame))
                 {
-                    m_sender->sendAccessUnit(accessUnit, keyFrame);
+                    ++m_sendFailureCount;
                 }
             });
+        if (m_sender)
+        {
+            connect(m_sender, &WebcamStreamSender::accessUnitSent, this,
+                [this](qsizetype, qsizetype) {
+                    ++m_sentAccessUnitCount;
+                });
+            connect(m_sender, &WebcamStreamSender::datagramSent, this,
+                [this](qsizetype bytes) {
+                    ++m_sentDatagramCount;
+                    m_sentBytes += static_cast<quint64>(bytes);
+                });
+            connect(m_sender, &WebcamStreamSender::senderError, this,
+                [this](const QString& message) {
+                    m_lastTransportError = message;
+                    m_status->setText(message);
+                });
+        }
+        m_statsTimer.setInterval(1000);
+        connect(&m_statsTimer, &QTimer::timeout, this,
+                [this]() { updateTransferStatus(); });
         connect(&m_encoder, &WebcamH264Encoder::encoderError, this,
             [this](const QString& message) { m_status->setText(message); });
         connect(&m_audioEncoder, &WebcamOpusEncoder::packetEncoded, this,
@@ -273,6 +358,7 @@ public:
                 {
                     return;
                 }
+                ++m_cameraFrameCount;
                 m_lastFrame = image;
                 updatePreview();
                 if (m_encoder.isRunning())
@@ -420,6 +506,13 @@ private:
         m_sessionStarted = true;
 
         const int frameRate = qMax(1, qRound(selectedFormat.maxFrameRate()));
+        m_cameraFrameCount = 0;
+        m_encodedAccessUnitCount = 0;
+        m_sentAccessUnitCount = 0;
+        m_sentDatagramCount = 0;
+        m_sentBytes = 0;
+        m_sendFailureCount = 0;
+        m_lastTransportError.clear();
         QString encoderError;
         if (!m_encoder.start(requestedResolution.width(), requestedResolution.height(),
                              frameRate, &encoderError))
@@ -440,6 +533,7 @@ private:
                 stopCamera();
             });
         m_camera->start();
+        m_statsTimer.start();
         m_startButton->setEnabled(false);
         m_stopButton->setEnabled(true);
         m_resolutionSelector->setEnabled(false);
@@ -560,6 +654,7 @@ private:
 
     void stopCamera()
     {
+        m_statsTimer.stop();
         stopAudioCapture();
         m_encoder.stop();
         if (m_camera)
@@ -589,6 +684,23 @@ private:
         }
     }
 
+    void updateTransferStatus()
+    {
+        const double mebibytesSent = static_cast<double>(m_sentBytes) / (1024.0 * 1024.0);
+        QString status = tr("Cattura webcam: %1 frame | H.264 codificati: %2 | access unit inviate: %3 | UDP inviati: %4 datagrammi (%5 MiB) | errori invio: %6")
+            .arg(m_cameraFrameCount)
+            .arg(m_encodedAccessUnitCount)
+            .arg(m_sentAccessUnitCount)
+            .arg(m_sentDatagramCount)
+            .arg(mebibytesSent, 0, 'f', 1)
+            .arg(m_sendFailureCount);
+        if (!m_lastTransportError.isEmpty())
+        {
+            status += tr(" | Ultimo errore: %1").arg(m_lastTransportError);
+        }
+        m_status->setText(status);
+    }
+
     WebcamStreamSender* m_sender;
     WebcamStreamSender* m_audioSender;
     StartSession m_startSession;
@@ -613,6 +725,14 @@ private:
     QMediaCaptureSession m_captureSession;
     QCamera* m_camera = nullptr;
     QImage m_lastFrame;
+    QTimer m_statsTimer;
+    quint64 m_cameraFrameCount = 0;
+    quint64 m_encodedAccessUnitCount = 0;
+    quint64 m_sentAccessUnitCount = 0;
+    quint64 m_sentDatagramCount = 0;
+    quint64 m_sentBytes = 0;
+    quint64 m_sendFailureCount = 0;
+    QString m_lastTransportError;
 };
 
 } // namespace
@@ -664,8 +784,41 @@ WebcamPlugin::WebcamPlugin(QObject* parent) :
 
         if (m_studentDisplay)
         {
+            const quint64 rawDatagrams = m_receiver.rawDatagramCount();
+            const quint64 validDatagrams = m_receiver.validDatagramCount();
+            const quint64 completedFrames = m_receiver.completedFrameCount();
+            QString diagnosis;
+            if (rawDatagrams == 0)
+            {
+                diagnosis = tr("NESSUN pacchetto UDP multicast arriva al PC. Verificare scheda LAN selezionata, multicast/IGMP sullo switch e firewall.");
+            }
+            else if (validDatagrams == 0)
+            {
+                diagnosis = tr("I pacchetti UDP arrivano ma non superano autenticazione/protocollo. Verificare chiave e sessione inviate dal controllo Veyon.");
+            }
+            else if (completedFrames == 0)
+            {
+                diagnosis = tr("Pacchetti autenticati presenti ma nessun frame completo: probabile perdita di frammenti UDP o percorso multicast instabile.");
+            }
+            else if (m_receiver.completedKeyFrameCount() == 0)
+            {
+                diagnosis = tr("Frame completi ricevuti ma nessun keyframe H.264: il decoder attende un punto di ripristino.");
+            }
+            else
+            {
+                diagnosis = tr("Frame completi e keyframe ricevuti, ma nessuna immagine decodificata: controllare i messaggi di errore H.264.");
+            }
+
             static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
-                tr("Nessun fotogramma completo da 10 secondi. Datagrammi validi: %1; fotogrammi completati: %2. Riavvio ricevitore…").arg(m_receiver.validDatagramCount()).arg(m_receiver.completedFrameCount()));
+                tr("Flusso webcam non decodificato da 10 secondi. %1\nUDP ricevuti: %2 | autenticati: %3 | rifiutati: %4 | sessione errata: %5\nFrame completi: %6 | keyframe: %7 | frame incompleti/scaduti: %8\nRiavvio ricevitore…")
+                    .arg(diagnosis)
+                    .arg(rawDatagrams)
+                    .arg(validDatagrams)
+                    .arg(m_receiver.rejectedDatagramCount())
+                    .arg(m_receiver.sessionMismatchCount())
+                    .arg(completedFrames)
+                    .arg(m_receiver.completedKeyFrameCount())
+                    .arg(m_receiver.expiredFrameCount()));
         }
 
         QString decoderError;
@@ -788,7 +941,7 @@ bool WebcamPlugin::sendReceiverStart(const ComputerControlInterfaceList& interfa
 
     m_audioSender.stop();
 
-    const QNetworkInterface lanInterface = selectMulticastLanInterface();
+    const QNetworkInterface lanInterface = selectMulticastLanInterface(QHostAddress(QString::fromLatin1(WebcamMulticastGroup)));
     if (!lanInterface.isValid())
     {
         qWarning() << "Veyon Plus webcam: no active multicast-capable LAN interface found";
@@ -1048,7 +1201,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             return true;
         }
 
-        const QNetworkInterface lanInterface = selectMulticastLanInterface();
+        const QNetworkInterface lanInterface = selectMulticastLanInterface(groupAddress);
         if (!lanInterface.isValid())
         {
             qWarning() << "Veyon Plus webcam: student has no active multicast-capable LAN interface";

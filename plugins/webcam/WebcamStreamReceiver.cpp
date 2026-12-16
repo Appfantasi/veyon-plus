@@ -61,12 +61,24 @@ bool WebcamStreamReceiver::start(const QHostAddress& groupAddress,
         return false;
     }
 
+    qInfo().noquote() << "Veyon Plus webcam multicast receiver joined:"
+                      << m_groupAddress.toString() << ":" << port
+                      << "interface" << m_networkInterface.name()
+                      << m_networkInterface.humanReadableName()
+                      << "index" << m_networkInterface.index()
+                      << "local port" << m_socket.localPort();
+
     m_frames.clear();
     m_hasCompletedFrame = false;
     m_lastCompletedSequence = 0;
     m_lastCompletedTimestampUsec = 0;
+    m_rawDatagramCount = 0;
     m_validDatagramCount = 0;
+    m_rejectedDatagramCount = 0;
+    m_sessionMismatchCount = 0;
+    m_expiredFrameCount = 0;
     m_completedFrameCount = 0;
+    m_completedKeyFrameCount = 0;
     m_clock.start();
     m_expiryTimer.start();
     return true;
@@ -115,8 +127,10 @@ void WebcamStreamReceiver::readPendingDatagrams()
     while (m_socket.hasPendingDatagrams())
     {
         const qint64 pendingSize = m_socket.pendingDatagramSize();
+        ++m_rawDatagramCount;
         if (pendingSize <= 0 || pendingSize > WebcamStreamProtocol::MaxDatagramSize)
         {
+            ++m_rejectedDatagramCount;
             m_socket.receiveDatagram();
             continue;
         }
@@ -127,11 +141,22 @@ void WebcamStreamReceiver::readPendingDatagrams()
 
         if (!datagram.isValid() ||
             !WebcamStreamProtocol::parseDatagram(
-                datagram.data(), m_authenticationKey, &header, &payload) ||
-            header.sessionId != m_sessionId ||
-            header.packetCount > MaxPacketsPerFrame ||
+                datagram.data(), m_authenticationKey, &header, &payload))
+        {
+            ++m_rejectedDatagramCount;
+            continue;
+        }
+
+        if (header.sessionId != m_sessionId)
+        {
+            ++m_sessionMismatchCount;
+            continue;
+        }
+
+        if (header.packetCount > MaxPacketsPerFrame ||
             (header.flags & ~WebcamStreamProtocol::Flag::KeyFrame) != 0)
         {
+            ++m_rejectedDatagramCount;
             continue;
         }
 
@@ -164,6 +189,7 @@ void WebcamStreamReceiver::readPendingDatagrams()
                     }
                 }
                 m_frames.erase(oldest);
+                ++m_expiredFrameCount;
             }
 
             FrameBuffer frame;
@@ -181,6 +207,7 @@ void WebcamStreamReceiver::readPendingDatagrams()
             frame.flags != header.flags)
         {
             m_frames.erase(it);
+            ++m_rejectedDatagramCount;
             continue;
         }
 
@@ -192,6 +219,7 @@ void WebcamStreamReceiver::readPendingDatagrams()
         if (frame.totalBytes + payload.size() > MaxFrameSize)
         {
             m_frames.erase(it);
+            ++m_expiredFrameCount;
             continue;
         }
 
@@ -218,6 +246,10 @@ void WebcamStreamReceiver::readPendingDatagrams()
             m_lastCompletedSequence = completedSequence;
             m_lastCompletedTimestampUsec = timestamp;
             ++m_completedFrameCount;
+            if (keyFrame)
+            {
+                ++m_completedKeyFrameCount;
+            }
 
             // A later frame may complete before an earlier one when UDP packets
             // are reordered. Discard any older incomplete frame instead of
@@ -252,6 +284,7 @@ void WebcamStreamReceiver::discardExpiredFrames()
     {
         if (nowMs - it->lastUpdateMs > FrameTimeoutMs)
         {
+            ++m_expiredFrameCount;
             it = m_frames.erase(it);
         }
         else

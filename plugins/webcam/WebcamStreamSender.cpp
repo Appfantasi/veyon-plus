@@ -49,10 +49,19 @@ bool WebcamStreamSender::start(const QHostAddress& groupAddress,
     if (m_networkInterface.isValid())
     {
         m_socket.setMulticastInterface(m_networkInterface);
+        const QNetworkInterface appliedInterface = m_socket.multicastInterface();
         qInfo().noquote() << "Veyon Plus webcam multicast sender interface:"
                           << m_networkInterface.name()
                           << m_networkInterface.humanReadableName()
-                          << "index" << m_networkInterface.index();
+                          << "index" << m_networkInterface.index()
+                          << "socket interface index" << appliedInterface.index();
+        if (appliedInterface.isValid() &&
+            appliedInterface.index() != m_networkInterface.index())
+        {
+            Q_EMIT senderError(tr("Windows ha selezionato una scheda diversa per il multicast UDP."));
+            m_socket.close();
+            return false;
+        }
     }
     else
     {
@@ -126,6 +135,7 @@ bool WebcamStreamSender::sendAccessUnit(const QByteArray& accessUnit, bool keyFr
         return false;
     }
 
+    qsizetype totalBytesSent = 0;
     for (const QByteArray& datagram : packets)
     {
         const qint64 written = m_socket.writeDatagram(datagram, m_groupAddress, m_port);
@@ -134,8 +144,10 @@ bool WebcamStreamSender::sendAccessUnit(const QByteArray& accessUnit, bool keyFr
             Q_EMIT senderError(tr("Errore di invio multicast UDP: %1").arg(m_socket.errorString()));
             return false;
         }
+        totalBytesSent += written;
         Q_EMIT datagramSent(written);
     }
 
+    Q_EMIT accessUnitSent(totalBytesSent, packets.size());
     return true;
 }

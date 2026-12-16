@@ -25,8 +25,13 @@ public:
     void stop();
     bool isRunning() const;
     QUuid sessionId() const { return m_sessionId; }
+    quint64 rawDatagramCount() const { return m_rawDatagramCount; }
     quint64 validDatagramCount() const { return m_validDatagramCount; }
+    quint64 rejectedDatagramCount() const { return m_rejectedDatagramCount; }
+    quint64 sessionMismatchCount() const { return m_sessionMismatchCount; }
+    quint64 expiredFrameCount() const { return m_expiredFrameCount; }
     quint64 completedFrameCount() const { return m_completedFrameCount; }
+    quint64 completedKeyFrameCount() const { return m_completedKeyFrameCount; }
 
 Q_SIGNALS:
     void accessUnitReceived(const QByteArray& accessUnit,
@@ -66,6 +71,11 @@ private:
     bool m_hasCompletedFrame = false;
     quint32 m_lastCompletedSequence = 0;
     quint64 m_lastCompletedTimestampUsec = 0;
+    quint64 m_rawDatagramCount = 0;
     quint64 m_validDatagramCount = 0;
+    quint64 m_rejectedDatagramCount = 0;
+    quint64 m_sessionMismatchCount = 0;
+    quint64 m_expiredFrameCount = 0;
     quint64 m_completedFrameCount = 0;
+    quint64 m_completedKeyFrameCount = 0;
 };

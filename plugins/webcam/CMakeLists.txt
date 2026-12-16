@@ -33,3 +33,6 @@ target_link_libraries(webcam PRIVATE
     PkgConfig::FFMPEG
     PkgConfig::OPUS
 )
+
+# Use the Windows route table to choose the real LAN adapter for multicast.
+target_link_libraries(webcam PRIVATE iphlpapi)

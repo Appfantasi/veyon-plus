@@ -28,6 +28,7 @@ public:
 Q_SIGNALS:
     void senderError(const QString& message);
     void datagramSent(qsizetype bytes);
+    void accessUnitSent(qsizetype bytes, qsizetype datagrams);
 
 private:
     static constexpr qsizetype MaxFrameSize = 8 * 1024 * 1024;

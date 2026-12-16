@@ -58,6 +58,19 @@ private Q_SLOTS:
         QVERIFY(!groups.acceptInvitation(id, "student-1"));
     }
 
+    void administratorCanRemoveMemberButNotOwner()
+    {
+        ChatPolicy policy;
+        ChatGroupStore groups(&policy);
+        const QString id = groups.createGroup("owner", "Classe");
+        QVERIFY(groups.inviteMember(id, "owner", "student-1"));
+        QVERIFY(groups.acceptInvitation(id, "student-1"));
+        QVERIFY(!groups.removeMemberByAdministrator(id, "owner"));
+        QVERIFY(groups.removeMemberByAdministrator(id, "student-1"));
+        QVERIFY(!groups.isMember(id, "student-1"));
+        QVERIFY(!groups.removeMemberByAdministrator(id, "student-1"));
+    }
+
     void appliesPrivateChatPolicyToEveryGroupRecipient()
     {
         ChatPolicy policy;

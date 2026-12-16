@@ -9,6 +9,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QComboBox;
 class QLabel;
+class QComboBox;
 
 class MainWindow final : public QMainWindow
 {
@@ -46,5 +47,7 @@ private:
     QLineEdit* m_pairFirst = nullptr;
     QLineEdit* m_pairSecond = nullptr;
     QLineEdit* m_blockUser = nullptr;
+    QComboBox* m_adminGroup = nullptr;
+    QComboBox* m_adminGroupMember = nullptr;
     QLabel* m_identity = nullptr;
 };

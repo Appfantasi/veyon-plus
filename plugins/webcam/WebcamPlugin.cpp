@@ -1,12 +1,3 @@
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <winsock2.h>
-#include <iphlpapi.h>
-#include <netioapi.h>
-#endif
-
 #include "WebcamPlugin.h"
 #include "WebcamH264Encoder.h"
 #include "WebcamOpusEncoder.h"
@@ -60,81 +51,34 @@ constexpr int AudioSampleRate = 48000;
 constexpr int AudioSamplesPerPacket = 960;
 
 
-bool isUsableMulticastInterface(const QNetworkInterface& candidate)
+QNetworkInterface selectMulticastLanInterface()
 {
-    if (!candidate.isValid())
-    {
-        return false;
-    }
-
-    const auto flags = candidate.flags();
-    if (!flags.testFlag(QNetworkInterface::IsUp) ||
-        !flags.testFlag(QNetworkInterface::IsRunning) ||
-        !flags.testFlag(QNetworkInterface::CanMulticast) ||
-        flags.testFlag(QNetworkInterface::IsLoopBack))
-    {
-        return false;
-    }
-
-    for (const QNetworkAddressEntry& address : candidate.addressEntries())
-    {
-        if (address.ip().protocol() == QAbstractSocket::IPv4Protocol &&
-            !address.ip().isLoopback() && !address.ip().isNull())
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-QNetworkInterface selectMulticastLanInterface(const QHostAddress& multicastGroup)
-{
-#ifdef _WIN32
-    // Ask the Windows IPv4 routing table which adapter it would use for this
-    // multicast destination. Scoring Ethernet/Wi-Fi names alone can select a
-    // Hyper-V, VPN, dock or other virtual adapter on school PCs.
-    if (multicastGroup.protocol() == QAbstractSocket::IPv4Protocol)
-    {
-        SOCKADDR_IN destination{};
-        destination.sin_family = AF_INET;
-        destination.sin_addr.s_addr = htonl(multicastGroup.toIPv4Address());
-
-        DWORD bestInterfaceIndex = 0;
-        const DWORD routeResult = GetBestInterfaceEx(
-            reinterpret_cast<sockaddr*>(&destination), &bestInterfaceIndex);
-        if (routeResult == NO_ERROR)
-        {
-            const QNetworkInterface routeInterface =
-                QNetworkInterface::interfaceFromIndex(static_cast<int>(bestInterfaceIndex));
-            if (isUsableMulticastInterface(routeInterface))
-            {
-                qInfo().noquote() << "Veyon Plus webcam multicast route selected:"
-                                  << routeInterface.name()
-                                  << routeInterface.humanReadableName()
-                                  << "index" << routeInterface.index()
-                                  << "group" << multicastGroup.toString();
-                return routeInterface;
-            }
-
-            qWarning() << "Veyon Plus webcam: Windows route points to an unusable multicast interface"
-                       << bestInterfaceIndex;
-        }
-        else
-        {
-            qWarning() << "Veyon Plus webcam: GetBestInterfaceEx failed with code"
-                       << routeResult << "; using interface fallback";
-        }
-    }
-#endif
-
     const auto interfaces = QNetworkInterface::allInterfaces();
     QNetworkInterface bestInterface;
     int bestScore = -1;
 
     for (const QNetworkInterface& candidate : interfaces)
     {
-        if (!isUsableMulticastInterface(candidate))
+        const auto flags = candidate.flags();
+        if (!flags.testFlag(QNetworkInterface::IsUp) ||
+            !flags.testFlag(QNetworkInterface::IsRunning) ||
+            !flags.testFlag(QNetworkInterface::CanMulticast) ||
+            flags.testFlag(QNetworkInterface::IsLoopBack))
+        {
+            continue;
+        }
+
+        bool hasUsableIpv4 = false;
+        for (const QNetworkAddressEntry& address : candidate.addressEntries())
+        {
+            if (address.ip().protocol() == QAbstractSocket::IPv4Protocol &&
+                !address.ip().isLoopback() && !address.ip().isNull())
+            {
+                hasUsableIpv4 = true;
+                break;
+            }
+        }
+        if (!hasUsableIpv4)
         {
             continue;
         }
@@ -162,10 +106,14 @@ QNetworkInterface selectMulticastLanInterface(const QHostAddress& multicastGroup
 
     if (bestInterface.isValid())
     {
-        qInfo().noquote() << "Veyon Plus webcam multicast fallback interface:"
+        qInfo().noquote() << "Veyon Plus webcam multicast interface selected:"
                           << bestInterface.name()
                           << bestInterface.humanReadableName()
                           << "index" << bestInterface.index();
+    }
+    else
+    {
+        qWarning() << "Veyon Plus webcam: no active multicast-capable IPv4 interface found";
     }
     return bestInterface;
 }
@@ -941,7 +889,7 @@ bool WebcamPlugin::sendReceiverStart(const ComputerControlInterfaceList& interfa
 
     m_audioSender.stop();
 
-    const QNetworkInterface lanInterface = selectMulticastLanInterface(QHostAddress(QString::fromLatin1(WebcamMulticastGroup)));
+    const QNetworkInterface lanInterface = selectMulticastLanInterface();
     if (!lanInterface.isValid())
     {
         qWarning() << "Veyon Plus webcam: no active multicast-capable LAN interface found";
@@ -1201,7 +1149,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             return true;
         }
 
-        const QNetworkInterface lanInterface = selectMulticastLanInterface(groupAddress);
+        const QNetworkInterface lanInterface = selectMulticastLanInterface();
         if (!lanInterface.isValid())
         {
             qWarning() << "Veyon Plus webcam: student has no active multicast-capable LAN interface";

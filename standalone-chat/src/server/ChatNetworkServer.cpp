@@ -32,6 +32,15 @@ ChatNetworkServer::ChatNetworkServer(ChatPolicy* policy, QObject* parent)
     } else {
         qInfo().noquote() << "LAN Chat: database gruppi pronto:" << databasePath;
     }
+
+    const QString policyDatabase = dataDir + QStringLiteral("/lan-chat-policy.sqlite");
+    if (m_policyStore.openDatabase(policyDatabase) && m_policyStore.load(m_policy)) {
+        m_policyStoreReady = true;
+        qInfo().noquote() << "LAN Chat: policy persistente pronta:" << policyDatabase;
+    } else {
+        qCritical().noquote() << "LAN Chat: caricamento policy persistente non riuscito:"
+                              << m_policyStore.databaseError() << "| percorso:" << policyDatabase;
+    }
 }
 
 void ChatNetworkServer::setAuthenticator(Authenticator authenticator)
@@ -53,6 +62,11 @@ bool ChatNetworkServer::start(const QHostAddress& address, quint16 port)
     if (!m_groups.databaseReady()) {
         qCritical().noquote() << "LAN Chat: avvio rifiutato: database gruppi non disponibile:"
                               << m_groups.databaseError();
+        return false;
+    }
+    if (!m_policyStoreReady) {
+        qCritical().noquote() << "LAN Chat: avvio rifiutato: database policy non disponibile:"
+                              << m_policyStore.databaseError();
         return false;
     }
     if (!m_authenticator) {
@@ -251,26 +265,47 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
                               {QStringLiteral("detail"), detail}});
         };
         if (!m_administrators.value(socket, false)) { reply(false, QStringLiteral("teacher_only")); return; }
+        const auto persistPolicyChange = [this](const QJsonObject& previous) {
+            if (m_policyStore.save(*m_policy)) return true;
+            QString ignored;
+            m_policy->fromJson(previous, &ignored);
+            return false;
+        };
         if (type == QStringLiteral("admin_policy_set")) {
             const QString mode = object.value(QStringLiteral("mode")).toString();
+            if (mode != QStringLiteral("free") && mode != QStringLiteral("controlled")
+                && mode != QStringLiteral("blocked")) {
+                reply(false, QStringLiteral("invalid_mode")); return;
+            }
+            const QJsonObject previous = m_policy->toJson();
             if (mode == QStringLiteral("free")) m_policy->setMode(ChatPolicy::Mode::Free);
             else if (mode == QStringLiteral("controlled")) m_policy->setMode(ChatPolicy::Mode::Controlled);
-            else if (mode == QStringLiteral("blocked")) m_policy->setMode(ChatPolicy::Mode::Blocked);
-            else { reply(false, QStringLiteral("invalid_mode")); return; }
+            else m_policy->setMode(ChatPolicy::Mode::Blocked);
+            if (!persistPolicyChange(previous)) {
+                reply(false, QStringLiteral("policy_persistence_failed")); return;
+            }
             reply(true, QStringLiteral("mode_updated"));
         } else if (type == QStringLiteral("admin_pair_allow") || type == QStringLiteral("admin_pair_revoke") || type == QStringLiteral("admin_pair_deny")) {
             const QString first = object.value(QStringLiteral("first_user_id")).toString().trimmed();
             const QString second = object.value(QStringLiteral("second_user_id")).toString().trimmed();
             if (first.isEmpty() || second.isEmpty() || first == second) { reply(false, QStringLiteral("invalid_pair")); return; }
+            const QJsonObject previous = m_policy->toJson();
             if (type == QStringLiteral("admin_pair_allow")) m_policy->allowPair(first, second);
             else if (type == QStringLiteral("admin_pair_deny")) m_policy->denyPair(first, second);
             else m_policy->revokePair(first, second);
+            if (!persistPolicyChange(previous)) {
+                reply(false, QStringLiteral("policy_persistence_failed")); return;
+            }
             reply(true, QStringLiteral("pair_updated"));
         } else if (type == QStringLiteral("admin_user_block") || type == QStringLiteral("admin_user_unblock")) {
             const QString userId = object.value(QStringLiteral("user_id")).toString().trimmed();
             if (userId.isEmpty()) { reply(false, QStringLiteral("invalid_user")); return; }
+            const QJsonObject previous = m_policy->toJson();
             if (type == QStringLiteral("admin_user_block")) m_policy->blockUser(userId);
             else m_policy->unblockUser(userId);
+            if (!persistPolicyChange(previous)) {
+                reply(false, QStringLiteral("policy_persistence_failed")); return;
+            }
             reply(true, QStringLiteral("user_updated"));
         } else if (type == QStringLiteral("admin_groups_list")) {
             QJsonArray groups;
@@ -306,7 +341,14 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
                                         {QStringLiteral("group_id"), groupId}});
             }
         } else if (type == QStringLiteral("admin_groups_set")) {
+            if (!object.value(QStringLiteral("enabled")).isBool()) {
+                reply(false, QStringLiteral("invalid_enabled_value")); return;
+            }
+            const QJsonObject previous = m_policy->toJson();
             m_policy->setGroupsEnabled(object.value(QStringLiteral("enabled")).toBool());
+            if (!persistPolicyChange(previous)) {
+                reply(false, QStringLiteral("policy_persistence_failed")); return;
+            }
             reply(true, QStringLiteral("groups_updated"));
         } else { reply(false, QStringLiteral("unsupported_admin_command")); }
         return;

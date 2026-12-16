@@ -1,6 +1,7 @@
 #include "WebcamStreamSender.h"
 
 #include <QAbstractSocket>
+#include <QDebug>
 
 WebcamStreamSender::WebcamStreamSender(QObject* parent) :
     QObject(parent),
@@ -26,6 +27,19 @@ bool WebcamStreamSender::start(const QHostAddress& groupAddress,
         return false;
     }
 
+    // QUdpSocket applies setMulticastInterface() only after the socket has
+    // entered BoundState. Previously this was called on an unbound socket and
+    // silently had no effect, allowing Windows to choose another adapter
+    // (VPN/Wi-Fi/virtual NIC) instead of the selected school LAN interface.
+    if (!m_socket.bind(QHostAddress::AnyIPv4, 0,
+                       QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint))
+    {
+        Q_EMIT senderError(tr("Impossibile inizializzare il socket UDP multicast: %1")
+                               .arg(m_socket.errorString()));
+        m_socket.close();
+        return false;
+    }
+
     m_groupAddress = groupAddress;
     m_port = port;
     m_sessionId = sessionId;
@@ -35,6 +49,14 @@ bool WebcamStreamSender::start(const QHostAddress& groupAddress,
     if (m_networkInterface.isValid())
     {
         m_socket.setMulticastInterface(m_networkInterface);
+        qInfo().noquote() << "Veyon Plus webcam multicast sender interface:"
+                          << m_networkInterface.name()
+                          << m_networkInterface.humanReadableName()
+                          << "index" << m_networkInterface.index();
+    }
+    else
+    {
+        qWarning() << "Veyon Plus webcam multicast sender using OS default interface";
     }
 
     // Keep multicast traffic on the local network segment.
@@ -51,6 +73,10 @@ void WebcamStreamSender::stop()
 {
     m_running = false;
     m_clock.invalidate();
+    if (m_socket.state() != QAbstractSocket::UnconnectedState)
+    {
+        m_socket.close();
+    }
     m_groupAddress.clear();
     m_port = 0;
     m_sessionId = QUuid();

@@ -77,6 +77,31 @@ private Q_SLOTS:
         QCOMPARE(router.routeStudentMessage("student-2", "student-3",
                                              "msg-1", "Ciao"), ChatRouter::Result::RecipientOffline);
     }
+
+    void onlineRosterIsSortedAndTracksSessions()
+    {
+        ChatRouter router;
+        router.registerSession("student-10", [](const ChatMessage&) {});
+        router.registerSession("student-2", [](const ChatMessage&) {});
+        router.registerSession("Teacher", [](const ChatMessage&) {});
+
+        QCOMPARE(router.onlineUserIds(),
+                 QStringList({QString("student-10"), QString("student-2"), QString("Teacher")}));
+
+        router.unregisterSession("student-2");
+        QCOMPARE(router.onlineUserIds(),
+                 QStringList({QString("student-10"), QString("Teacher")}));
+    }
+
+    void ignoresInvalidOnlineSessions()
+    {
+        ChatRouter router;
+        router.registerSession("", [](const ChatMessage&) {});
+        router.registerSession("   ", [](const ChatMessage&) {});
+        router.registerSession("student-1", ChatRouter::Delivery{});
+
+        QVERIFY(router.onlineUserIds().isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(ChatRouterTest)

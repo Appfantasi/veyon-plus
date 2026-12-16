@@ -2,6 +2,8 @@
 #include "server/ChatPolicyStore.h"
 
 #include <QTemporaryDir>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QtTest>
 
 class ChatPolicyStoreTest final : public QObject

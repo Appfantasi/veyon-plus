@@ -45,9 +45,11 @@ jobs:
 
       - name: Prepare Windows x64 package
         run: |
-          mkdir -p dist/lan-chat-windows-x64/client dist/lan-chat-windows-x64/server
+          mkdir -p dist/lan-chat-windows-x64/client dist/lan-chat-windows-x64/server/tools
           cp build/lan-chat/lan-chat-client.exe dist/lan-chat-windows-x64/client/
           cp build/lan-chat/lan-chat-server.exe dist/lan-chat-windows-x64/server/
+          cp standalone-chat/scripts/New-LanChatCertificates.ps1 dist/lan-chat-windows-x64/server/tools/
+          cp standalone-chat/README.md dist/lan-chat-windows-x64/README.md
           windeployqt --release --compiler-runtime --sql --no-translations --dir dist/lan-chat-windows-x64/client dist/lan-chat-windows-x64/client/lan-chat-client.exe
           windeployqt --release --compiler-runtime --sql --no-translations --dir dist/lan-chat-windows-x64/server dist/lan-chat-windows-x64/server/lan-chat-server.exe
 

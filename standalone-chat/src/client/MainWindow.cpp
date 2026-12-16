@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QJsonArray>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -88,6 +89,27 @@ MainWindow::MainWindow(QWidget* parent)
             if (!members.isEmpty())
                 appendStatus(tr("Membri del gruppo: %1").arg(members.join(QStringLiteral(", "))));
         }
+    });
+    connect(&m_client, &ChatClient::administratorGroupsReceived, this, [this](const QJsonArray& groups) {
+        if (!m_adminGroup || !m_adminGroupMember) return;
+        m_adminGroup->clear();
+        m_adminGroupMember->clear();
+        for (const QJsonValue& value : groups) {
+            const QJsonObject group = value.toObject();
+            const QString id = group.value(QStringLiteral("group_id")).toString();
+            const QString name = group.value(QStringLiteral("name")).toString();
+            const QString owner = group.value(QStringLiteral("owner_id")).toString();
+            QStringList members;
+            for (const QJsonValue& member : group.value(QStringLiteral("members")).toArray()) members.append(member.toString());
+            m_adminGroup->addItem(QStringLiteral("%1 (%2) — %3").arg(name, id.left(8), owner), id);
+            m_adminGroup->setItemData(m_adminGroup->count()-1, members, Qt::UserRole+1);
+        }
+        if (m_adminGroup->count()) m_adminGroup->setCurrentIndex(0);
+        appendStatus(tr("Elenco gruppi aggiornato: %1 gruppi.").arg(groups.size()));
+    });
+    connect(&m_client, &ChatClient::groupRemovedByAdministrator, this, [this](const QString& id) {
+        if (m_group) { const int index=m_group->findData(id); if(index>=0)m_group->removeItem(index); }
+        if (m_adminGroup) { const int index=m_adminGroup->findData(id); if(index>=0)m_adminGroup->removeItem(index); }
     });
     connect(&m_client, &ChatClient::presenceUpdated, this, [this](const QStringList& users) {
         refreshRoster(users);
@@ -290,6 +312,40 @@ QWidget* MainWindow::createAdminPanel()
                                   {{QStringLiteral("enabled"), enabled}});
     });
 
+    auto* moderation = new QGroupBox(tr("Moderazione dei gruppi degli studenti"));
+    auto* moderationLayout = new QGridLayout(moderation);
+    m_adminGroup = new QComboBox;
+    m_adminGroupMember = new QComboBox;
+    auto* refreshGroups = new QPushButton(tr("Aggiorna elenco gruppi"));
+    auto* removeMember = new QPushButton(tr("Rimuovi studente dal gruppo"));
+    auto* deleteGroup = new QPushButton(tr("Elimina gruppo"));
+    moderationLayout->addWidget(m_adminGroup,0,0,1,2);
+    moderationLayout->addWidget(refreshGroups,0,2);
+    moderationLayout->addWidget(m_adminGroupMember,1,0,1,2);
+    moderationLayout->addWidget(removeMember,1,2);
+    moderationLayout->addWidget(deleteGroup,2,0,1,3);
+    layout->addWidget(moderation);
+    connect(refreshGroups,&QPushButton::clicked,this,[this]{m_client.sendAdminCommand(QStringLiteral("admin_groups_list"));});
+    connect(m_adminGroup,&QComboBox::currentIndexChanged,this,[this](int index){
+        if(!m_adminGroupMember)return;
+        m_adminGroupMember->clear();
+        if(index<0)return;
+        const QStringList members=m_adminGroup->itemData(index,Qt::UserRole+1).toStringList();
+        for(const QString& id:members)m_adminGroupMember->addItem(id,id);
+    });
+    connect(removeMember,&QPushButton::clicked,this,[this]{
+        const QString group=m_adminGroup->currentData().toString();
+        const QString member=m_adminGroupMember->currentData().toString();
+        if(group.isEmpty()||member.isEmpty()){QMessageBox::information(this,tr("Selezione mancante"),tr("Selezionare gruppo e studente."));return;}
+        if(QMessageBox::question(this,tr("Rimuovi studente"),tr("Rimuovere %1 dal gruppo selezionato?").arg(member))==QMessageBox::Yes)
+            m_client.sendAdminCommand(QStringLiteral("admin_group_member_remove"),{{QStringLiteral("group_id"),group},{QStringLiteral("member_id"),member}});
+    });
+    connect(deleteGroup,&QPushButton::clicked,this,[this]{
+        const QString group=m_adminGroup->currentData().toString();
+        if(group.isEmpty())return;
+        if(QMessageBox::question(this,tr("Elimina gruppo"),tr("Eliminare il gruppo selezionato per tutti gli studenti?"))==QMessageBox::Yes)
+            m_client.sendAdminCommand(QStringLiteral("admin_group_delete"),{{QStringLiteral("group_id"),group}});
+    });
     auto* pairGroup = new QGroupBox(tr("Autorizzazione coppie di studenti"));
     auto* pairLayout = new QGridLayout(pairGroup);
     m_pairFirst = new QLineEdit;

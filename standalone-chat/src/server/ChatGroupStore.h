@@ -3,6 +3,7 @@
 #include "common/ChatPolicy.h"
 
 #include <QHash>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QSet>

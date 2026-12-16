@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Build, test and package LAN Chat client preview (Windows x64)
+    name: Build, test and package LAN Chat Windows x64
     runs-on: windows-latest
     defaults:
       run:
@@ -43,16 +43,18 @@ jobs:
       - name: Test
         run: ctest --test-dir build/lan-chat --output-on-failure
 
-      - name: Prepare Windows client preview
+      - name: Prepare Windows x64 package
         run: |
-          mkdir -p dist/lan-chat-client-preview
-          cp build/lan-chat/lan-chat-client.exe dist/lan-chat-client-preview/
-          windeployqt --release --compiler-runtime --sql --dir dist/lan-chat-client-preview dist/lan-chat-client-preview/lan-chat-client.exe
+          mkdir -p dist/lan-chat-windows-x64/client dist/lan-chat-windows-x64/server
+          cp build/lan-chat/lan-chat-client.exe dist/lan-chat-windows-x64/client/
+          cp build/lan-chat/lan-chat-server.exe dist/lan-chat-windows-x64/server/
+          windeployqt --release --compiler-runtime --sql --no-translations --dir dist/lan-chat-windows-x64/client dist/lan-chat-windows-x64/client/lan-chat-client.exe
+          windeployqt --release --compiler-runtime --sql --no-translations --dir dist/lan-chat-windows-x64/server dist/lan-chat-windows-x64/server/lan-chat-server.exe
 
-      - name: Upload Windows x64 client preview
+      - name: Upload Windows x64 package
         uses: actions/upload-artifact@v4
         with:
-          name: lan-chat-client-preview-windows-x64
-          path: dist/lan-chat-client-preview/
+          name: lan-chat-windows-x64-preview
+          path: dist/lan-chat-windows-x64/
           if-no-files-found: error
           retention-days: 30

@@ -35,6 +35,11 @@ add_executable(lan-chat-client WIN32
 )
 target_link_libraries(lan-chat-client PRIVATE lanchat-core Qt6::Widgets)
 
+add_executable(lan-chat-server
+    src/server/main.cpp
+)
+target_link_libraries(lan-chat-server PRIVATE lanchat-core Qt6::Core Qt6::Network)
+
 option(LANCHAT_BUILD_TESTS "Build LAN Chat unit tests" ON)
 if(LANCHAT_BUILD_TESTS)
     enable_testing()

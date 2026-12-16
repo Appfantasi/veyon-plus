@@ -1,69 +1,64 @@
 # LAN Chat (standalone)
 
-Standalone Windows x64 LAN messaging application extracted conceptually from the Veyon Plus chat feature.
+Applicazione di messaggistica LAN autonoma, separata dalla chat integrata in Veyon Plus. Il codice in questa cartella non dipende da header, librerie, plugin o servizi Veyon.
 
-This directory is intentionally independent of Veyon: it must build without Veyon headers, libraries, plugins, services, or runtime.
+## Obiettivi
 
-## Product goals
+- Un server e account docente/studenti per il laboratorio.
+- Chat privata studente-studente, docente-studente e gruppi.
+- Regole di comunicazione applicate dal server, non dai client.
+- Windows x64; dopo l'installazione il traffico chat resta nella LAN e non richiede Internet.
+- TLS obbligatorio: nessun fallback in chiaro e nessuna disattivazione della verifica del certificato sul client.
 
-- One teacher account and at least 28 student accounts in the initial classroom profile.
-- Student-to-student private conversations (for example PC 2 ↔ PC 3).
-- Teacher-to-student and teacher-to-class conversations.
-- Optional student group conversations.
-- Teacher-controlled communication policy enforced by the server.
-- One server implementation that can run either on the teacher PC or on a dedicated PC.
-- Windows x64 client and server; no Internet connection required after installation.
+## Componenti attuali
 
-## Server deployment modes
+- `lan-chat-client`: interfaccia desktop per collegarsi al server.
+- `lan-chat-server`: processo server autonomo, in ascolto su IPv4, porta predefinita TCP/TLS 38473.
+- `ChatAccountStore`: account SQLite con password memorizzate come derivati PBKDF2-HMAC-SHA-256 (salt casuale individuale, 310.000 iterazioni); le password non sono salvate in chiaro.
+- `ChatGroupStore`: gruppi, membri e inviti persistiti in SQLite.
+- `ChatPolicy` e `ChatRouter`: autorizzazione lato server, routing privato e modalità free/controlled/blocked.
+- Test automatici per policy, routing, gruppi e account.
 
-1. **Teacher-hosted:** the teacher application starts the server locally. The server is available while that PC and application are running.
-2. **Dedicated server:** the same server executable runs on a separate always-on PC. Teacher and student applications connect as clients.
+## Preparazione account sul PC server
 
-The protocol and database are identical in both modes. Moving the server must not require changing client code.
+Aprire un terminale nella cartella che contiene `lan-chat-server.exe).
 
-## Initial build direction
+Creare l'account docente:
 
-- C++ and Qt 6 Widgets / Network / SQL.
-- TCP transport with TLS; certificate provisioning and trust must be part of setup, not silently bypassed.
-- SQLite for classroom configuration, accounts, policy and optional message history.
-- JSON messages with explicit protocol version and bounded message sizes.
-- Server-authoritative authorization: clients cannot grant themselves permissions.
+```powershell
+.\lan-chat-server.exe --add-account docente --role teacher
+```
 
-## Source extraction map
+Creare gli account studenti (ripetere per ogni studente):
 
-The current Veyon Plus implementation is in `plugins/chat/`:
+```powershell
+.\lan-chat-server.exe --add-account studente01 --role student
+```
 
-- `ChatMasterDialog.*`: teacher conversation window and compact unread indicator.
-- `ChatStudentDialog.*`: student conversation window and compact unread indicator.
-- `ChatPlugin.*`: current Veyon FeatureMessage transport and UI lifecycle.
+La password viene richiesta due volte senza mostrarla a schermo e deve avere almeno 12 caratteri. Gli account vengono conservati nel database locale dell'applicazione. La creazione account è un'operazione locale sul PC server: non esiste un comando remoto per auto-promuoversi docente.
 
-The two dialog implementations are useful UI references, but `ChatPlugin` is coupled to Veyon's `FeatureProviderInterface`, `FeatureMessage`, `VeyonWorkerInterface`, and `ComputerControlInterface`. Those dependencies must be replaced with standalone client/server services. The existing transport currently handles teacher↔student messaging; student↔student routing and the teacher policy engine are new work.
+## Avvio server TLS
 
-## Implemented foundation
+Il server richiede un certificato PEM e la relativa chiave privata RSA PEM:
 
-- `ChatPolicy`: free, controlled and blocked student-chat modes; symmetric pair authorization; explicit pair denial; individual blocks.
-- `ChatMessage`: versioned JSON message representation with required fields and a 4096-character body limit.
-- `ChatRouter`: in-memory online-session registry and private-message delivery. It uses the authenticated session identity supplied by the server, not a sender ID supplied by the client, and checks the policy before delivery.
-- `ChatNetworkServer`: initial TLS listener, bounded JSON framing, authenticated sessions, private-message routing and server-enforced teacher-only policy commands. Account verification is supplied through an authenticator callback; persistent accounts and server provisioning are not yet included.
-- `lan-chat-client`: first Windows desktop client with TLS CA-certificate validation, login, private-message composer and a teacher tab for free/controlled/blocked mode, pair authorization/revocation and individual blocking. The client is an initial interface and is not yet a deployable classroom package.
-- Automated tests cover policy decisions, authorized delivery, denied delivery, offline recipients, invalid messages and session removal.
+```powershell
+.\lan-chat-server.exe --certificate C:\LANChat\server.crt --private-key C:\LANChat\server.key --port 38473
+```
 
-The standalone code depends only on Qt 6 and has no Veyon dependency. The current CI compiles the client and server core and runs policy/router unit tests; it does not yet verify a live multi-PC TLS session.
+Il certificato deve essere emesso da una CA attendibile dai client e contenere nel SAN il nome DNS o l'indirizzo IP usato dai PC per collegarsi. Distribuire ai client soltanto il certificato CA pubblico da usare come autorità fidata; non copiare mai la chiave privata del server sui PC studenti. Proteggere la cartella che contiene la chiave privata con permessi Windows riservati all'amministratore del PC server.
 
-## Development stages
+Il server si lega a tutte le interfacce IPv4. L'indirizzo da inserire nei client è l'IP LAN o il nome DNS del PC che ospita il server; non viene fissato nel programma perché può cambiare con DHCP. Consentire TCP 38473 nel firewall Windows soltanto sulla rete privata scolastica.
 
-1. **Completed foundation:** standalone policy, message model and in-process routing core with unit tests.
-2. **Initial TLS server implemented:** add persistent account provisioning, password hashing/verification, certificate setup and client connection tests.
-3. **Initial desktop client and teacher policy panel implemented:** TLS-verified client, private-message composer and server-authorized policy commands.
-4. Add server launcher, certificate generation/trust provisioning, persistent account database and secure password hashing.
-5. Complete presence/roster, teacher-student chat, group-chat controls, audit log and reconnect handling.
-6. Add TCP/TLS integration tests, package Windows x64 installers and validate with multiple Windows clients before classroom deployment.
+## Dati e limiti della versione corrente
 
-## Security and privacy
+I database vengono creati nella cartella dati applicativa Windows dell'account che esegue il server. Account e gruppi sono in database SQLite distinti. Le password sono protette con PBKDF2, ma la persistenza delle impostazioni della policy amministrativa e delle regole pair/user è ancora da completare: al riavvio il motore policy riparte dai valori predefiniti. Anche la procedura automatica di generazione e distribuzione CA/certificati e il test TLS reale fra PC Windows devono ancora essere completati.
 
-- Authenticate every client; do not trust a displayed computer name as identity.
-- Enforce every permission on the server for both message send and delivery.
-- Keep an auditable record of administrative policy changes.
-- Make message-history retention and any teacher access to message contents explicit, configurable school policies.
-- Never describe HMAC alone as encryption. Use TLS for transport confidentiality and integrity.
-- Do not expose password credentials over an unencrypted connection. TLS and certificate trust must be implemented before real account login is enabled.
+La CI compila client e server, esegue i test unitari e prepara un pacchetto di anteprima Windows x64. Il superamento della CI non equivale a una prova in rete con più PC: prima dell'uso in laboratorio occorre completare la configurazione dei certificati e validare login, chat, gruppi e autorizzazioni su più macchine.
+
+## Sicurezza
+
+- Autenticare ogni client; non considerare il nome visualizzato del PC come identità.
+- Applicare i permessi sul server sia all'invio sia alla consegna.
+- Usare TLS con verifica del certificato; non ignorare gli errori TLS.
+- Non distribuire mai la chiave privata del server ai client.
+- Rendere esplicite le regole scolastiche su conservazione e accesso ai messaggi.

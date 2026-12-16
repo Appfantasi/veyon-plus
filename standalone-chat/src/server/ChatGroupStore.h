@@ -31,6 +31,8 @@ public:
     [[nodiscard]] bool contains(const QString& groupId) const;
     [[nodiscard]] bool isMember(const QString& groupId, const QString& userId) const;
     [[nodiscard]] QStringList memberIds(const QString& groupId) const;
+    [[nodiscard]] QList<Group> allGroups() const;
+    [[nodiscard]] bool removeMemberByAdministrator(const QString& groupId, const QString& memberId);
     [[nodiscard]] QStringList groupIdsForUser(const QString& userId) const;
     [[nodiscard]] QStringList eligibleRecipients(const QString& groupId,
                                                  const QString& authenticatedSenderId) const;

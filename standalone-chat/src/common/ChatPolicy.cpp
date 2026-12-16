@@ -2,6 +2,7 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QStringList>
 #include <algorithm>
 
 void ChatPolicy::setMode(Mode mode) noexcept

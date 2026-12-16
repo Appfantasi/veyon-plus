@@ -14,11 +14,23 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 }
 $OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
 
-$opensslCommand = Get-Command openssl -ErrorAction SilentlyContinue
-if (-not $opensslCommand) {
-    throw "OpenSSL non trovato nel PATH. Installare OpenSSL 1.1.1 o successivo e riaprire PowerShell."
+$bundledOpenSsl = Join-Path $PSScriptRoot "openssl\openssl.exe"
+if (Test-Path -LiteralPath $bundledOpenSsl) {
+    $script:OpenSslPath = $bundledOpenSsl
+    $bundledConfig = Join-Path $PSScriptRoot "openssl\openssl.cnf"
+    if (Test-Path -LiteralPath $bundledConfig) {
+        $env:OPENSSL_CONF = $bundledConfig
+    }
+    $opensslRuntime = Join-Path $PSScriptRoot "openssl"
+    $serverRuntime = Split-Path -Parent $PSScriptRoot
+    $env:PATH = "$opensslRuntime;$serverRuntime;$env:PATH"
+} else {
+    $opensslCommand = Get-Command openssl -ErrorAction SilentlyContinue
+    if (-not $opensslCommand) {
+        throw "OpenSSL non trovato. Usare il pacchetto LAN Chat completo oppure installare OpenSSL e aggiungerlo al PATH."
+    }
+    $script:OpenSslPath = if ($opensslCommand.Source) { $opensslCommand.Source } else { $opensslCommand.Path }
 }
-$script:OpenSslPath = if ($opensslCommand.Source) { $opensslCommand.Source } else { $opensslCommand.Path }
 
 function Invoke-OpenSsl {
     param([Parameter(Mandatory = $true)][string[]]$Arguments)

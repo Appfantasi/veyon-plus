@@ -232,6 +232,39 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
             if (type == QStringLiteral("admin_user_block")) m_policy->blockUser(userId);
             else m_policy->unblockUser(userId);
             reply(true, QStringLiteral("user_updated"));
+        } else if (type == QStringLiteral("admin_groups_list")) {
+            QJsonArray groups;
+            for (const auto& group : m_groups.allGroups()) {
+                QJsonArray members;
+                for (const QString& member : m_groups.memberIds(group.id)) members.append(member);
+                groups.append(QJsonObject{{QStringLiteral("group_id"), group.id},
+                    {QStringLiteral("name"), group.name}, {QStringLiteral("owner_id"), group.ownerId},
+                    {QStringLiteral("members"), members}});
+            }
+            sendJson(socket, {{QStringLiteral("type"), QStringLiteral("admin_groups_snapshot")},
+                              {QStringLiteral("groups"), groups}});
+            reply(true, QStringLiteral("groups_listed"));
+        } else if (type == QStringLiteral("admin_group_member_remove")) {
+            const QString groupId = object.value(QStringLiteral("group_id")).toString().trimmed();
+            const QString memberId = object.value(QStringLiteral("member_id")).toString().trimmed();
+            const bool ok = m_groups.removeMemberByAdministrator(groupId, memberId);
+            reply(ok, ok ? QStringLiteral("group_member_removed") : QStringLiteral("group_member_remove_denied"));
+            if (ok) {
+                for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it) {
+                    if (it.value() == memberId) sendJson(it.key(), {{QStringLiteral("type"), QStringLiteral("group_removed_from_user")},
+                        {QStringLiteral("group_id"), groupId}});
+                }
+            }
+        } else if (type == QStringLiteral("admin_group_delete")) {
+            const QString groupId = object.value(QStringLiteral("group_id")).toString().trimmed();
+            const QString owner = m_groups.ownerId(groupId);
+            const bool ok = !owner.isEmpty() && m_groups.deleteGroup(groupId, owner);
+            reply(ok, ok ? QStringLiteral("group_deleted_by_teacher") : QStringLiteral("group_delete_denied"));
+            if (ok) {
+                for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it)
+                    sendJson(it.key(), {{QStringLiteral("type"), QStringLiteral("group_removed_from_user")},
+                                        {QStringLiteral("group_id"), groupId}});
+            }
         } else if (type == QStringLiteral("admin_groups_set")) {
             m_policy->setGroupsEnabled(object.value(QStringLiteral("enabled")).toBool());
             reply(true, QStringLiteral("groups_updated"));

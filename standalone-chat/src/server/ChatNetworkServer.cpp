@@ -10,15 +10,27 @@
 #include <QJsonObject>
 #include <QSslKey>
 #include <QSslSocket>
+#include <QDebug>
 
 ChatNetworkServer::ChatNetworkServer(ChatPolicy* policy, QObject* parent)
     : QTcpServer(parent), m_policy(policy), m_groups(policy)
 {
     m_router.setPolicy(m_policy);
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (!dataDir.isEmpty()) {
-        QDir().mkpath(dataDir);
-        m_groups.openDatabase(dataDir + QStringLiteral("/lan-chat-groups.sqlite"));
+    if (dataDir.isEmpty()) {
+        qCritical().noquote() << "LAN Chat: impossibile determinare la cartella dati dell'applicazione.";
+        return;
+    }
+    if (!QDir().mkpath(dataDir)) {
+        qCritical().noquote() << "LAN Chat: impossibile creare la cartella dati:" << dataDir;
+        return;
+    }
+    const QString databasePath = dataDir + QStringLiteral("/lan-chat-groups.sqlite");
+    if (!m_groups.openDatabase(databasePath)) {
+        qCritical().noquote() << "LAN Chat: apertura database SQLite non riuscita:"
+                              << m_groups.databaseError() << "| percorso:" << databasePath;
+    } else {
+        qInfo().noquote() << "LAN Chat: database gruppi pronto:" << databasePath;
     }
 }
 
@@ -34,11 +46,33 @@ void ChatNetworkServer::setTlsConfiguration(const QSslConfiguration& configurati
 
 bool ChatNetworkServer::start(const QHostAddress& address, quint16 port)
 {
-    if (!m_policy || !m_groups.databaseReady() || !m_authenticator || m_tlsConfiguration.localCertificate().isNull()
-        || m_tlsConfiguration.privateKey().isNull()) {
+    if (!m_policy) {
+        qCritical() << "LAN Chat: avvio rifiutato: ChatPolicy non configurata.";
         return false;
     }
-    return listen(address, port);
+    if (!m_groups.databaseReady()) {
+        qCritical().noquote() << "LAN Chat: avvio rifiutato: database gruppi non disponibile:"
+                              << m_groups.databaseError();
+        return false;
+    }
+    if (!m_authenticator) {
+        qCritical() << "LAN Chat: avvio rifiutato: autenticatore account non configurato.";
+        return false;
+    }
+    if (m_tlsConfiguration.localCertificate().isNull()
+        || m_tlsConfiguration.privateKey().isNull()) {
+        qCritical() << "LAN Chat: avvio rifiutato: certificato TLS o chiave privata mancanti.";
+        return false;
+    }
+    if (!listen(address, port)) {
+        qCritical().noquote() << "LAN Chat: impossibile aprire il listener:"
+                              << errorString() << "| indirizzo:" << address.toString()
+                              << "| porta:" << port;
+        return false;
+    }
+    qInfo().noquote() << "LAN Chat: listener TLS attivo su" << serverAddress().toString()
+                      << ":" << serverPort();
+    return true;
 }
 
 void ChatNetworkServer::stop()
@@ -180,7 +214,6 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
                           {QStringLiteral("user_id"), userId},
                           {QStringLiteral("role"), auth.administrator ? QStringLiteral("teacher") : QStringLiteral("student")}});
 
-        // Send the joining client a complete roster, then notify existing clients.
         QJsonArray onlineUsers;
         for (const QString& onlineId : m_router.onlineUserIds()) {
             onlineUsers.append(onlineId);

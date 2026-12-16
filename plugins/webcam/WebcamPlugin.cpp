@@ -453,7 +453,7 @@ private:
         }
         m_sessionStarted = true;
 
-        const int frameRate = qMax(1, qRound(selectedFormat.maxFrameRate()));
+        const int frameRate = qMin(30, qMax(1, qRound(selectedFormat.maxFrameRate())));
         m_cameraFrameCount = 0;
         m_encodedAccessUnitCount = 0;
         m_sentAccessUnitCount = 0;

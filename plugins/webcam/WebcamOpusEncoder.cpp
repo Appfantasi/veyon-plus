@@ -11,7 +11,7 @@ constexpr int Channels = 1;
 constexpr int SamplesPerPacket = 960; // 20 ms at 48 kHz
 constexpr int PcmBytesPerPacket = SamplesPerPacket * Channels * int(sizeof(opus_int16));
 constexpr int MaximumOpusPacketSize = 4000;
-constexpr int TargetBitrate = 64000;
+constexpr int TargetBitrate = 128000;
 }
 
 WebcamOpusEncoder::WebcamOpusEncoder(QObject* parent) :

@@ -68,6 +68,10 @@ bool WebcamStreamReceiver::start(const QHostAddress& groupAddress,
                       << "index" << m_networkInterface.index()
                       << "local port" << m_socket.localPort();
 
+    // key frames arrive as bursts of hundreds of datagrams which overflow the
+    // small default buffer and corrupt the video
+    m_socket.setSocketOption(QAbstractSocket::ReceiveBufferSizeSocketOption, 8 * 1024 * 1024);
+
     m_frames.clear();
     m_hasCompletedFrame = false;
     m_lastCompletedSequence = 0;

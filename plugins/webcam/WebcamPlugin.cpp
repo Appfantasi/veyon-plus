@@ -490,7 +490,7 @@ private:
         const QString resolutionText = QStringLiteral("%1×%2")
             .arg(requestedResolution.width()).arg(requestedResolution.height());
         m_status->setText(audioEnabled
-            ? tr("Webcam %1 a %2 fps, H.264 CRF 18 e audio Opus mono 48 kHz/64 kbit/s su multicast UDP.")
+            ? tr("Webcam %1 a %2 fps, H.264 CRF 18 e audio Opus mono 48 kHz/128 kbit/s su multicast UDP.")
                   .arg(resolutionText).arg(frameRate)
             : tr("Webcam attiva: %1 a %2 fps, H.264 CRF 18 senza limite fisso di bitrate, multicast UDP.")
                   .arg(resolutionText).arg(frameRate));

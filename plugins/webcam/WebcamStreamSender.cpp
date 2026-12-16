@@ -70,6 +70,7 @@ bool WebcamStreamSender::start(const QHostAddress& groupAddress,
     // Keep multicast traffic on the local network segment.
     m_socket.setSocketOption(QAbstractSocket::MulticastTtlOption, 1);
     m_socket.setSocketOption(QAbstractSocket::MulticastLoopbackOption, 0);
+    m_socket.setSocketOption(QAbstractSocket::SendBufferSizeSocketOption, 4 * 1024 * 1024);
 
     m_frameSequence = 0;
     m_clock.start();

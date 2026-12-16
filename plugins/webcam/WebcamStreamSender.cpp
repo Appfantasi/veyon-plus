@@ -58,9 +58,8 @@ bool WebcamStreamSender::start(const QHostAddress& groupAddress,
         if (appliedInterface.isValid() &&
             appliedInterface.index() != m_networkInterface.index())
         {
-            Q_EMIT senderError(tr("Windows ha selezionato una scheda diversa per il multicast UDP."));
-            m_socket.close();
-            return false;
+            qWarning() << "Veyon Plus webcam: socket reports a different multicast interface index"
+                       << appliedInterface.index() << "requested" << m_networkInterface.index();
         }
     }
     else

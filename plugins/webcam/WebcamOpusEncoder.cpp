@@ -11,7 +11,7 @@ constexpr int Channels = 1;
 constexpr int SamplesPerPacket = 960; // 20 ms at 48 kHz
 constexpr int PcmBytesPerPacket = SamplesPerPacket * Channels * int(sizeof(opus_int16));
 constexpr int MaximumOpusPacketSize = 4000;
-constexpr int TargetBitrate = 24000;
+constexpr int TargetBitrate = 64000;
 }
 
 WebcamOpusEncoder::WebcamOpusEncoder(QObject* parent) :
@@ -44,13 +44,14 @@ bool WebcamOpusEncoder::start(QString* errorMessage)
     }
 
     const int bitrateResult = opus_encoder_ctl(m_encoder, OPUS_SET_BITRATE(TargetBitrate));
-    const int complexityResult = opus_encoder_ctl(m_encoder, OPUS_SET_COMPLEXITY(5));
+    const int complexityResult = opus_encoder_ctl(m_encoder, OPUS_SET_COMPLEXITY(8));
+    const int vbrResult = opus_encoder_ctl(m_encoder, OPUS_SET_VBR(1));
     const int fecResult = opus_encoder_ctl(m_encoder, OPUS_SET_INBAND_FEC(1));
     const int lossResult = opus_encoder_ctl(m_encoder, OPUS_SET_PACKET_LOSS_PERC(5));
     opus_encoder_ctl(m_encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
 
     if (bitrateResult != OPUS_OK || complexityResult != OPUS_OK ||
-        fecResult != OPUS_OK || lossResult != OPUS_OK)
+        vbrResult != OPUS_OK || fecResult != OPUS_OK || lossResult != OPUS_OK)
     {
         const QString message = tr("Configurazione del codificatore Opus non riuscita.");
         if (errorMessage)

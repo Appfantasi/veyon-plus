@@ -419,8 +419,10 @@ private:
         }
         m_sessionStarted = true;
 
+        const int frameRate = qMax(1, qRound(selectedFormat.maxFrameRate()));
         QString encoderError;
-        if (!m_encoder.start(requestedResolution.width(), requestedResolution.height(), &encoderError))
+        if (!m_encoder.start(requestedResolution.width(), requestedResolution.height(),
+                             frameRate, &encoderError))
         {
             m_status->setText(encoderError);
             stopAudioCapture();
@@ -446,8 +448,10 @@ private:
         const QString resolutionText = QStringLiteral("%1×%2")
             .arg(requestedResolution.width()).arg(requestedResolution.height());
         m_status->setText(audioEnabled
-            ? tr("Webcam %1 H.264 e audio Opus 48 kHz attivi su multicast UDP.").arg(resolutionText)
-            : tr("Webcam attiva: %1, H.264 a 6 Mbit/s, multicast UDP.").arg(resolutionText));
+            ? tr("Webcam %1 a %2 fps, H.264 CRF 18 e audio Opus mono 48 kHz/64 kbit/s su multicast UDP.")
+                  .arg(resolutionText).arg(frameRate)
+            : tr("Webcam attiva: %1 a %2 fps, H.264 CRF 18 senza limite fisso di bitrate, multicast UDP.")
+                  .arg(resolutionText).arg(frameRate));
     }
 
     void stopSession()

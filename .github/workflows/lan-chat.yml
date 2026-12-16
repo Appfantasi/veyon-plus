@@ -23,22 +23,27 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Validate PowerShell TLS helper syntax
+      - name: Validate PowerShell helper syntax
         shell: pwsh
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path 'standalone-chat/scripts/New-LanChatCertificates.ps1'),
-            [ref]$tokens,
-            [ref]$errors
-          ) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.ToString() }
-            exit 1
+          $files = @(
+            'standalone-chat/scripts/New-LanChatCertificates.ps1',
+            'standalone-chat/scripts/Add-LanChatAccount.ps1',
+            'standalone-chat/scripts/Start-LanChatServer.ps1'
+          )
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $file), [ref]$tokens, [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.ToString() }
+              exit 1
+            }
           }
 
-      - name: Set up MSYS2 UCRT64 and Qt 6
+      - name: Set up MSYS2 UCRT64, Qt 6, OpenSSL and NSIS
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -48,6 +53,8 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-nsis
 
       - name: Configure
         run: cmake -S standalone-chat -B build/lan-chat -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -60,18 +67,40 @@ jobs:
 
       - name: Prepare Windows x64 package
         run: |
-          mkdir -p dist/lan-chat-windows-x64/client dist/lan-chat-windows-x64/server/tools
+          mkdir -p dist/lan-chat-windows-x64/client
+          mkdir -p dist/lan-chat-windows-x64/server/tools/openssl
           cp build/lan-chat/lan-chat-client.exe dist/lan-chat-windows-x64/client/
           cp build/lan-chat/lan-chat-server.exe dist/lan-chat-windows-x64/server/
           cp standalone-chat/scripts/New-LanChatCertificates.ps1 dist/lan-chat-windows-x64/server/tools/
+          cp standalone-chat/scripts/Add-LanChatAccount.ps1 dist/lan-chat-windows-x64/server/tools/
+          cp standalone-chat/scripts/Start-LanChatServer.ps1 dist/lan-chat-windows-x64/server/tools/
+          cp standalone-chat/installer/openssl.cnf dist/lan-chat-windows-x64/server/tools/openssl/
+          cp /ucrt64/bin/openssl.exe dist/lan-chat-windows-x64/server/tools/openssl/
+          cp /ucrt64/bin/libcrypto-4-x64.dll dist/lan-chat-windows-x64/server/tools/openssl/
+          cp /ucrt64/bin/libssl-4-x64.dll dist/lan-chat-windows-x64/server/tools/openssl/
           cp standalone-chat/README.md dist/lan-chat-windows-x64/README.md
           windeployqt --release --compiler-runtime --sql --no-translations --dir dist/lan-chat-windows-x64/client dist/lan-chat-windows-x64/client/lan-chat-client.exe
           windeployqt --release --compiler-runtime --sql --no-translations --dir dist/lan-chat-windows-x64/server dist/lan-chat-windows-x64/server/lan-chat-server.exe
+          dist/lan-chat-windows-x64/server/tools/openssl/openssl.exe version
 
-      - name: Upload Windows x64 package
+      - name: Build NSIS Windows installer
+        run: |
+          STAGING_DIR="$(cygpath -aw "$PWD/dist/lan-chat-windows-x64")"
+          /ucrt64/bin/makensis.exe "/DSTAGING_DIR=$STAGING_DIR" standalone-chat/installer/LANChat.nsi
+          test -s dist/LANChat-Setup-x64.exe
+
+      - name: Upload Windows x64 portable package
         uses: actions/upload-artifact@v4
         with:
           name: lan-chat-windows-x64-preview
           path: dist/lan-chat-windows-x64/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Windows x64 installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: LANChat-Setup-x64
+          path: dist/LANChat-Setup-x64.exe
           if-no-files-found: error
           retention-days: 30

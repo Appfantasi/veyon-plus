@@ -2,6 +2,7 @@
 #include "server/ChatGroupStore.h"
 
 #include <QtTest>
+#include <QTemporaryDir>
 
 class ChatGroupStoreTest final : public QObject
 {
@@ -69,6 +70,33 @@ private Q_SLOTS:
         QVERIFY(groups.removeMemberByAdministrator(id, "student-1"));
         QVERIFY(!groups.isMember(id, "student-1"));
         QVERIFY(!groups.removeMemberByAdministrator(id, "student-1"));
+    }
+
+    void persistsGroupsMembersAndInvitationsAcrossRestart()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("groups.sqlite"));
+        ChatPolicy policy;
+        QString groupId;
+        {
+            ChatGroupStore groups(&policy);
+            QVERIFY(groups.openDatabase(path));
+            groupId = groups.createGroup("owner", "Persistent class");
+            QVERIFY(!groupId.isEmpty());
+            QVERIFY(groups.inviteMember(groupId, "owner", "student-pending"));
+            QVERIFY(groups.inviteMember(groupId, "owner", "student-member"));
+            QVERIFY(groups.acceptInvitation(groupId, "student-member"));
+        }
+        {
+            ChatGroupStore groups(&policy);
+            QVERIFY(groups.openDatabase(path));
+            QVERIFY(groups.contains(groupId));
+            QVERIFY(groups.isMember(groupId, "owner"));
+            QVERIFY(groups.isMember(groupId, "student-member"));
+            QVERIFY(!groups.isMember(groupId, "student-pending"));
+            QCOMPARE(groups.pendingInvitationsForUser("student-pending"), QStringList({groupId}));
+        }
     }
 
     void appliesPrivateChatPolicyToEveryGroupRecipient()

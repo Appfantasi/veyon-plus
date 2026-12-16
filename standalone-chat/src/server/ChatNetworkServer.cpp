@@ -4,6 +4,8 @@
 #include "ChatGroupStore.h"
 
 #include <QJsonArray>
+#include <QStandardPaths>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSslKey>
@@ -13,6 +15,11 @@ ChatNetworkServer::ChatNetworkServer(ChatPolicy* policy, QObject* parent)
     : QTcpServer(parent), m_policy(policy), m_groups(policy)
 {
     m_router.setPolicy(m_policy);
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (!dataDir.isEmpty()) {
+        QDir().mkpath(dataDir);
+        m_groups.openDatabase(dataDir + QStringLiteral("/lan-chat-groups.sqlite"));
+    }
 }
 
 void ChatNetworkServer::setAuthenticator(Authenticator authenticator)
@@ -27,7 +34,7 @@ void ChatNetworkServer::setTlsConfiguration(const QSslConfiguration& configurati
 
 bool ChatNetworkServer::start(const QHostAddress& address, quint16 port)
 {
-    if (!m_policy || !m_authenticator || m_tlsConfiguration.localCertificate().isNull()
+    if (!m_policy || !m_groups.databaseReady() || !m_authenticator || m_tlsConfiguration.localCertificate().isNull()
         || m_tlsConfiguration.privateKey().isNull()) {
         return false;
     }

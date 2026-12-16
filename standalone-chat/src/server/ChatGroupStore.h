@@ -19,7 +19,15 @@ public:
     };
 
     explicit ChatGroupStore(const ChatPolicy* policy = nullptr);
+    ~ChatGroupStore();
+    ChatGroupStore(const ChatGroupStore&) = delete;
+    ChatGroupStore& operator=(const ChatGroupStore&) = delete;
+
     void setPolicy(const ChatPolicy* policy) noexcept;
+    [[nodiscard]] bool openDatabase(const QString& filePath);
+    [[nodiscard]] bool databaseReady() const noexcept;
+    [[nodiscard]] QString databaseError() const;
+
     [[nodiscard]] QString createGroup(const QString& ownerId, const QString& name);
     [[nodiscard]] bool inviteMember(const QString& groupId, const QString& requesterId,
                                    const QString& memberId);
@@ -39,7 +47,14 @@ public:
                                                  const QString& authenticatedSenderId) const;
 
 private:
+    [[nodiscard]] bool persist();
+    [[nodiscard]] bool load();
+    void setDatabaseError(const QString& error);
+
     const ChatPolicy* m_policy = nullptr;
     QHash<QString, Group> m_groups;
     QHash<QString, QSet<QString>> m_pendingInvitations;
+    QString m_connectionName;
+    QString m_databaseError;
+    bool m_databaseReady = false;
 };

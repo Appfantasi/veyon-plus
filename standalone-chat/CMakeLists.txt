@@ -7,7 +7,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Widgets Sql)
 
 add_library(lanchat-core
     src/common/ChatPolicy.cpp
@@ -23,7 +23,7 @@ add_library(lanchat-core
     src/client/ChatClient.cpp
     src/client/ChatClient.h
 )
-target_link_libraries(lanchat-core PUBLIC Qt6::Core Qt6::Network)
+target_link_libraries(lanchat-core PUBLIC Qt6::Core Qt6::Network Qt6::Sql)
 target_include_directories(lanchat-core PUBLIC src)
 
 add_executable(lan-chat-client WIN32

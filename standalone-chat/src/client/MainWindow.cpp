@@ -43,6 +43,7 @@ MainWindow::MainWindow(QWidget* parent)
         if (admin) {
             auto* tabs = qobject_cast<QTabWidget*>(m_pages->widget(1));
             if (tabs && tabs->count() == 1) tabs->addTab(createAdminPanel(), tr("Amministrazione docente"));
+            m_client.sendAdminCommand(QStringLiteral("admin_groups_list"));
         }
         appendStatus(tr("Accesso effettuato."));
     });
@@ -125,6 +126,9 @@ MainWindow::MainWindow(QWidget* parent)
     connect(&m_client, &ChatClient::operationCompleted, this,
             [this](const QString& operation, bool ok, const QString& detail) {
         appendStatus(tr("%1: %2 (%3)").arg(operation, ok ? tr("OK") : tr("Rifiutato"), detail));
+        if (ok && (operation == QStringLiteral("admin_group_member_remove")
+                   || operation == QStringLiteral("admin_group_delete")))
+            m_client.sendAdminCommand(QStringLiteral("admin_groups_list"));
     });
     connect(&m_client, &ChatClient::connectionError, this,
             [this](const QString& error) { appendStatus(tr("Errore: %1").arg(error)); });
@@ -326,7 +330,7 @@ QWidget* MainWindow::createAdminPanel()
     moderationLayout->addWidget(deleteGroup,2,0,1,3);
     layout->addWidget(moderation);
     connect(refreshGroups,&QPushButton::clicked,this,[this]{m_client.sendAdminCommand(QStringLiteral("admin_groups_list"));});
-    connect(m_adminGroup,&QComboBox::currentIndexChanged,this,[this](int index){
+    connect(m_adminGroup,qOverload<int>(&QComboBox::currentIndexChanged),this,[this](int index){
         if(!m_adminGroupMember)return;
         m_adminGroupMember->clear();
         if(index<0)return;

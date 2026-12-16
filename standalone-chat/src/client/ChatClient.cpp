@@ -86,6 +86,45 @@ void ChatClient::sendPrivateMessage(const QString& recipientId, const QString& b
               {QStringLiteral("body"), body}});
 }
 
+void ChatClient::createGroup(const QString& name)
+{
+    if (!isConnected() || name.trimmed().isEmpty()) return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("group_create")},
+              {QStringLiteral("name"), name.trimmed()}});
+}
+
+void ChatClient::inviteGroupMember(const QString& groupId, const QString& memberId)
+{
+    if (!isConnected() || groupId.trimmed().isEmpty() || memberId.trimmed().isEmpty()) return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("group_invite")},
+              {QStringLiteral("group_id"), groupId.trimmed()},
+              {QStringLiteral("member_id"), memberId.trimmed()}});
+}
+
+void ChatClient::leaveGroup(const QString& groupId)
+{
+    if (!isConnected() || groupId.trimmed().isEmpty()) return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("group_leave")},
+              {QStringLiteral("group_id"), groupId.trimmed()}});
+}
+
+void ChatClient::deleteGroup(const QString& groupId)
+{
+    if (!isConnected() || groupId.trimmed().isEmpty()) return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("group_delete")},
+              {QStringLiteral("group_id"), groupId.trimmed()}});
+}
+
+void ChatClient::sendGroupMessage(const QString& groupId, const QString& body)
+{
+    if (!isConnected() || groupId.trimmed().isEmpty() || body.trimmed().isEmpty()
+        || body.size() > 4096) return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("group_message")},
+              {QStringLiteral("group_id"), groupId.trimmed()},
+              {QStringLiteral("message_id"), QUuid::createUuid().toString(QUuid::WithoutBraces)},
+              {QStringLiteral("body"), body}});
+}
+
 void ChatClient::sendAdminCommand(const QString& command, const QJsonObject& payload)
 {
     if (!isConnected() || !m_administrator)
@@ -170,6 +209,25 @@ void ChatClient::readFrames()
             emit operationCompleted(QStringLiteral("message"),
                                     obj.value(QStringLiteral("status")).toString() == QStringLiteral("delivered"),
                                     obj.value(QStringLiteral("status")).toString());
+        } else if (type == QStringLiteral("group_result")) {
+            QStringList members;
+            const QJsonArray values = obj.value(QStringLiteral("members")).toArray();
+            for (const QJsonValue& value : values) {
+                const QString id = value.toString().trimmed();
+                if (!id.isEmpty() && !members.contains(id)) members.append(id);
+            }
+            emit groupOperationCompleted(obj.value(QStringLiteral("operation")).toString(),
+                                         obj.value(QStringLiteral("ok")).toBool(),
+                                         obj.value(QStringLiteral("detail")).toString(),
+                                         obj.value(QStringLiteral("group_id")).toString(),
+                                         members);
+        } else if (type == QStringLiteral("group_message")) {
+            emit groupMessageReceived(obj.value(QStringLiteral("group_id")).toString(),
+                                      obj.value(QStringLiteral("sender_id")).toString(),
+                                      obj.value(QStringLiteral("body")).toString());
+        } else if (type == QStringLiteral("group_invitation")) {
+            emit groupInvitationReceived(obj.value(QStringLiteral("group_id")).toString(),
+                                         obj.value(QStringLiteral("owner_id")).toString());
         } else if (type == QStringLiteral("admin_result")) {
             emit operationCompleted(obj.value(QStringLiteral("operation")).toString(),
                                     obj.value(QStringLiteral("ok")).toBool(),

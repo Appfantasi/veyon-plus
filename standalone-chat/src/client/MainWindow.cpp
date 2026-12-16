@@ -21,7 +21,7 @@ MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {
     setWindowTitle(tr("LAN Chat - Comunicazione di classe"));
-    resize(900, 620);
+    resize(980, 700);
     m_pages = new QStackedWidget(this);
     m_pages->addWidget(createLoginPage());
     m_pages->addWidget(createChatPage());
@@ -47,9 +47,41 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(&m_client, &ChatClient::messageReceived, this,
             [this](const QString& sender, const QString& body) {
-        appendStatus(tr("%1: %2").arg(sender, body));
+        appendStatus(tr("[Privata] %1: %2").arg(sender, body));
     });
-    connect(&m_client, &ChatClient::presenceUpdated, this, &MainWindow::refreshRoster);
+    connect(&m_client, &ChatClient::groupMessageReceived, this,
+            [this](const QString& groupId, const QString& sender, const QString& body) {
+        appendStatus(tr("[Gruppo %1] %2: %3").arg(groupId.left(8), sender, body));
+    });
+    connect(&m_client, &ChatClient::groupInvitationReceived, this,
+            [this](const QString& groupId, const QString& ownerId) {
+        addGroupToList(groupId);
+        appendStatus(tr("Invito al gruppo %1 da %2: sei stato aggiunto al gruppo.").arg(groupId, ownerId));
+    });
+    connect(&m_client, &ChatClient::groupOperationCompleted, this,
+            [this](const QString& operation, bool ok, const QString& detail,
+                   const QString& groupId, const QStringList& members) {
+        appendStatus(tr("%1: %2 (%3)").arg(operation, ok ? tr("OK") : tr("Rifiutato"), detail));
+        if (ok && !groupId.isEmpty()) {
+            if (operation == QStringLiteral("group_create") || operation == QStringLiteral("group_invite"))
+                addGroupToList(groupId);
+            if (operation == QStringLiteral("group_leave") || operation == QStringLiteral("group_delete"))
+                m_group->removeItem(m_group->findData(groupId));
+            if (!members.isEmpty())
+                appendStatus(tr("Membri del gruppo: %1").arg(members.join(QStringLiteral(", "))));
+        }
+    });
+    connect(&m_client, &ChatClient::presenceUpdated, this, [this](const QStringList& users) {
+        refreshRoster(users);
+        if (!m_groupMember) return;
+        const QString previous = m_groupMember->currentData().toString();
+        m_groupMember->clear();
+        for (const QString& id : users) {
+            if (id != m_client.userId()) m_groupMember->addItem(id, id);
+        }
+        const int index = m_groupMember->findData(previous);
+        if (index >= 0) m_groupMember->setCurrentIndex(index);
+    });
     connect(&m_client, &ChatClient::operationCompleted, this,
             [this](const QString& operation, bool ok, const QString& detail) {
         appendStatus(tr("%1: %2 (%3)").arg(operation, ok ? tr("OK") : tr("Rifiutato"), detail));
@@ -108,23 +140,20 @@ QWidget* MainWindow::createChatPage()
     auto* layout = new QVBoxLayout(page);
     m_identity = new QLabel;
     layout->addWidget(m_identity);
-    m_transcript = new QPlainTextEdit;
-    m_transcript->setReadOnly(true);
-    layout->addWidget(m_transcript, 1);
-    auto* compose = new QHBoxLayout;
+
+    auto* privateGroup = new QGroupBox(tr("Chat privata"));
+    auto* privateLayout = new QHBoxLayout(privateGroup);
     m_recipient = new QComboBox;
     m_recipient->setMinimumWidth(180);
-    m_recipient->setPlaceholderText(tr("Seleziona uno studente online"));
+    m_recipient->setPlaceholderText(tr("Studente online"));
     m_message = new QLineEdit;
     m_message->setPlaceholderText(tr("Scrivi un messaggio privato..."));
-    auto* send = new QPushButton(tr("Invia"));
-    compose->addWidget(m_recipient);
-    compose->addWidget(m_message, 1);
-    compose->addWidget(send);
-    layout->addLayout(compose);
-    auto* disconnect = new QPushButton(tr("Disconnetti"));
-    layout->addWidget(disconnect);
-    connect(send, &QPushButton::clicked, this, [this] {
+    auto* sendPrivate = new QPushButton(tr("Invia"));
+    privateLayout->addWidget(m_recipient);
+    privateLayout->addWidget(m_message, 1);
+    privateLayout->addWidget(sendPrivate);
+    layout->addWidget(privateGroup);
+    connect(sendPrivate, &QPushButton::clicked, this, [this] {
         const QString recipientId = m_recipient->currentData().toString();
         if (recipientId.isEmpty() || m_message->text().trimmed().isEmpty()) {
             QMessageBox::information(this, tr("Destinatario mancante"), tr("Selezionare uno studente online e scrivere un messaggio."));
@@ -134,7 +163,79 @@ QWidget* MainWindow::createChatPage()
         appendStatus(tr("Io → %1: %2").arg(recipientId, m_message->text()));
         m_message->clear();
     });
-    connect(m_message, &QLineEdit::returnPressed, send, &QPushButton::click);
+    connect(m_message, &QLineEdit::returnPressed, sendPrivate, &QPushButton::click);
+
+    auto* groupBox = new QGroupBox(tr("Chat di gruppo"));
+    auto* groupLayout = new QGridLayout(groupBox);
+    m_groupName = new QLineEdit;
+    m_groupName->setPlaceholderText(tr("Nome del nuovo gruppo"));
+    auto* create = new QPushButton(tr("Crea gruppo"));
+    m_group = new QComboBox;
+    m_group->setMinimumWidth(220);
+    m_group->setPlaceholderText(tr("Seleziona un gruppo"));
+    m_groupMember = new QComboBox;
+    m_groupMember->setMinimumWidth(180);
+    auto* invite = new QPushButton(tr("Invita studente"));
+    auto* leave = new QPushButton(tr("Esci dal gruppo"));
+    auto* remove = new QPushButton(tr("Elimina gruppo"));
+    m_groupMessage = new QLineEdit;
+    m_groupMessage->setPlaceholderText(tr("Scrivi al gruppo selezionato..."));
+    auto* sendGroup = new QPushButton(tr("Invia al gruppo"));
+    groupLayout->addWidget(m_groupName, 0, 0, 1, 2);
+    groupLayout->addWidget(create, 0, 2);
+    groupLayout->addWidget(m_group, 1, 0, 1, 2);
+    groupLayout->addWidget(m_groupMember, 2, 0, 1, 2);
+    groupLayout->addWidget(invite, 2, 2);
+    groupLayout->addWidget(m_groupMessage, 3, 0, 1, 2);
+    groupLayout->addWidget(sendGroup, 3, 2);
+    groupLayout->addWidget(leave, 4, 0);
+    groupLayout->addWidget(remove, 4, 1);
+    layout->addWidget(groupBox);
+
+    connect(create, &QPushButton::clicked, this, [this] {
+        if (m_groupName->text().trimmed().isEmpty()) {
+            QMessageBox::information(this, tr("Nome mancante"), tr("Inserire il nome del gruppo."));
+            return;
+        }
+        m_client.createGroup(m_groupName->text());
+        m_groupName->clear();
+    });
+    connect(invite, &QPushButton::clicked, this, [this] {
+        const QString groupId = m_group->currentData().toString();
+        const QString memberId = m_groupMember->currentData().toString();
+        if (groupId.isEmpty() || memberId.isEmpty()) {
+            QMessageBox::information(this, tr("Dati mancanti"), tr("Selezionare un gruppo e uno studente online."));
+            return;
+        }
+        m_client.inviteGroupMember(groupId, memberId);
+    });
+    connect(leave, &QPushButton::clicked, this, [this] {
+        const QString id = m_group->currentData().toString();
+        if (!id.isEmpty()) m_client.leaveGroup(id);
+    });
+    connect(remove, &QPushButton::clicked, this, [this] {
+        const QString id = m_group->currentData().toString();
+        if (!id.isEmpty() && QMessageBox::question(this, tr("Elimina gruppo"),
+             tr("Eliminare definitivamente il gruppo selezionato?")) == QMessageBox::Yes)
+            m_client.deleteGroup(id);
+    });
+    connect(sendGroup, &QPushButton::clicked, this, [this] {
+        const QString id = m_group->currentData().toString();
+        if (id.isEmpty() || m_groupMessage->text().trimmed().isEmpty()) {
+            QMessageBox::information(this, tr("Dati mancanti"), tr("Selezionare un gruppo e scrivere un messaggio."));
+            return;
+        }
+        m_client.sendGroupMessage(id, m_groupMessage->text());
+        appendStatus(tr("[Io → gruppo %1] %2").arg(id.left(8), m_groupMessage->text()));
+        m_groupMessage->clear();
+    });
+    connect(m_groupMessage, &QLineEdit::returnPressed, sendGroup, &QPushButton::click);
+
+    m_transcript = new QPlainTextEdit;
+    m_transcript->setReadOnly(true);
+    layout->addWidget(m_transcript, 1);
+    auto* disconnect = new QPushButton(tr("Disconnetti"));
+    layout->addWidget(disconnect);
     connect(disconnect, &QPushButton::clicked, this, [this] {
         m_client.disconnectFromServer();
         m_pages->setCurrentIndex(0);
@@ -261,9 +362,15 @@ void MainWindow::refreshRoster(const QStringList& onlineUsers)
     }
     const int index = m_recipient->findData(previous);
     if (index >= 0) m_recipient->setCurrentIndex(index);
-    if (m_recipient->count() == 0) {
+    if (m_recipient->count() == 0)
         m_recipient->setToolTip(tr("Nessun altro utente online"));
-    } else {
+    else
         m_recipient->setToolTip(tr("Seleziona un utente online"));
-    }
+}
+
+void MainWindow::addGroupToList(const QString& groupId)
+{
+    if (!m_group || groupId.trimmed().isEmpty() || m_group->findData(groupId) >= 0) return;
+    m_group->addItem(tr("Gruppo %1").arg(groupId.left(8)), groupId);
+    m_group->setCurrentIndex(m_group->count() - 1);
 }

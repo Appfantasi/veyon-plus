@@ -15,6 +15,11 @@ public:
     void connectToServer(const QString& host, quint16 port, const QString& caCertificatePath);
     void login(const QString& username, const QString& password);
     void sendPrivateMessage(const QString& recipientId, const QString& body);
+    void createGroup(const QString& name);
+    void inviteGroupMember(const QString& groupId, const QString& memberId);
+    void leaveGroup(const QString& groupId);
+    void deleteGroup(const QString& groupId);
+    void sendGroupMessage(const QString& groupId, const QString& body);
     void sendAdminCommand(const QString& command, const QJsonObject& payload = {});
     void disconnectFromServer();
     [[nodiscard]] bool isConnected() const noexcept;
@@ -26,6 +31,10 @@ signals:
     void connected();
     void loginCompleted(bool ok, const QString& userId, bool administrator, const QString& error);
     void messageReceived(const QString& senderId, const QString& body);
+    void groupMessageReceived(const QString& groupId, const QString& senderId, const QString& body);
+    void groupInvitationReceived(const QString& groupId, const QString& ownerId);
+    void groupOperationCompleted(const QString& operation, bool ok, const QString& detail,
+                                 const QString& groupId, const QStringList& members);
     void presenceUpdated(const QStringList& onlineUsers);
     void operationCompleted(const QString& operation, bool ok, const QString& detail);
     void connectionError(const QString& error);

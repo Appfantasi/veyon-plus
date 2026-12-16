@@ -26,6 +26,7 @@ private:
     void authorizePair(bool allow);
     void denyPair();
     void refreshRoster(const QStringList& onlineUsers);
+    void addGroupToList(const QString& groupId);
 
     ChatClient m_client;
     QStackedWidget* m_pages = nullptr;
@@ -37,6 +38,10 @@ private:
     QComboBox* m_recipient = nullptr;
     QLineEdit* m_message = nullptr;
     QPlainTextEdit* m_transcript = nullptr;
+    QComboBox* m_group = nullptr;
+    QLineEdit* m_groupName = nullptr;
+    QComboBox* m_groupMember = nullptr;
+    QLineEdit* m_groupMessage = nullptr;
     QComboBox* m_mode = nullptr;
     QLineEdit* m_pairFirst = nullptr;
     QLineEdit* m_pairSecond = nullptr;

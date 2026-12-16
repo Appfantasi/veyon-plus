@@ -16,8 +16,9 @@ Applicazione di messaggistica LAN autonoma, separata dalla chat integrata in Vey
 - `lan-chat-server`: processo server autonomo, in ascolto su IPv4, porta predefinita TCP/TLS 38473.
 - `ChatAccountStore`: account SQLite con password memorizzate come derivati PBKDF2-HMAC-SHA-256 (salt casuale individuale, 310.000 iterazioni); le password non sono salvate in chiaro.
 - `ChatGroupStore`: gruppi, membri e inviti persistiti in SQLite.
+- `ChatPolicyStore`: modalità libera/controllata/bloccata, autorizzazioni e divieti tra coppie, blocchi utenti e abilitazione gruppi persistiti in SQLite. Le modifiche amministrative vengono salvate in modo transazionale.
 - `ChatPolicy` e `ChatRouter`: autorizzazione lato server, routing privato e modalità free/controlled/blocked.
-- Test automatici per policy, routing, gruppi e account.
+- Test automatici per policy, persistenza policy, routing, gruppi e account.
 
 ## Preparazione account sul PC server
 
@@ -51,7 +52,7 @@ Il server si lega a tutte le interfacce IPv4. L'indirizzo da inserire nei client
 
 ## Dati e limiti della versione corrente
 
-I database vengono creati nella cartella dati applicativa Windows dell'account che esegue il server. Account e gruppi sono in database SQLite distinti. Le password sono protette con PBKDF2, ma la persistenza delle impostazioni della policy amministrativa e delle regole pair/user è ancora da completare: al riavvio il motore policy riparte dai valori predefiniti. Anche la procedura automatica di generazione e distribuzione CA/certificati e il test TLS reale fra PC Windows devono ancora essere completati.
+I database vengono creati nella cartella dati applicativa Windows dell'account che esegue il server. Account, gruppi e policy sono conservati in database SQLite distinti. Le password sono protette con PBKDF2. Se il database della policy è corrotto o non accessibile, il server non si avvia: non sovrascrive automaticamente le regole esistenti con valori predefiniti. Anche la procedura automatica di generazione e distribuzione CA/certificati e il test TLS reale fra PC Windows devono ancora essere completati.
 
 La CI compila client e server, esegue i test unitari e prepara un pacchetto di anteprima Windows x64. Il superamento della CI non equivale a una prova in rete con più PC: prima dell'uso in laboratorio occorre completare la configurazione dei certificati e validare login, chat, gruppi e autorizzazioni su più macchine.
 

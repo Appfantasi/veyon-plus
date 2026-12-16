@@ -40,52 +40,41 @@ La password viene richiesta due volte senza mostrarla a schermo e deve avere alm
 
 ## Generazione della CA e dei certificati TLS (Windows 11)
 
-Nel pacchetto è incluso `New-LanChatCertificates.ps1`. La procedura usa OpenSSL 1.1.1 o successivo e crea una CA locale, un certificato server con SAN DNS/IP e la chiave RSA del server.
+Nel pacchetto Windows x64 lo script si trova in `server/tools/New-LanChatCertificates.ps1`. La procedura usa OpenSSL 1.1.1 o successivo e crea una CA locale, un certificato server con SAN DNS/IP e la chiave RSA del server.
 
-Aprire PowerShell sul PC docente e lanciare:
-
-```powershell
-.\New-LanChatCertificates.ps1 -OutputDirectory "C:\LANChat\certificates"
-```
-
-Se il PC è nel dominio `info2012.local`, lo script aggiunge automaticamente sia il nome del computer sia il nome DNS completo. Per un PC non appartenente al dominio, è possibile specificarli manualmente:
+Aprire PowerShell nella cartella principale del pacchetto estratto ed eseguire:
 
 ```powershell
-.\New-LanChatCertificates.ps1 -DnsName "PC-DOCENTE","PC-DOCENTE.info2012.local" -OutputDirectory "C:\LANChat\certificates"
+.\server\tools\New-LanChatCertificates.ps1 -OutputDirectory "C:\LANChat\certificates"
 ```
 
-Usare il nome DNS del PC docente nei client, non un IP DHCP che può cambiare. L'opzione `-IpAddress` è facoltativa e va usata soltanto per indirizzi IPv4 stabili. Per rigenerare il solo certificato e la chiave server mantenendo la stessa CA, specificare `-Force`.
+Se il PC docente è nel dominio `info2012.local`, lo script aggiunge automaticamente sia il nome del computer sia il nome DNS completo. Per un PC non appartenente al dominio, è possibile specificarli manualmente:
 
-La chiave privata della CA è protetta da passphrase e resta in `privateca`. La chiave privata del server resta in `privateserver` ed è senza passphrase per consentire l'avvio non interattivo; lo script limita i permessi NTFS a utente corrente, amministratori e SYSTEM. Se il server viene eseguito con un account Windows diverso, concedere a quell'account l'accesso in lettura alla chiave server.
+```powershell
+.\server\tools\New-LanChatCertificates.ps1 -DnsName "PC-DOCENTE","PC-DOCENTE.info2012.local" -OutputDirectory "C:\LANChat\certificates"
+```
+
+Usare nei client il nome DNS del PC docente, preferibilmente il nome completo del dominio, non un IP DHCP che può cambiare. L'opzione `-IpAddress` è facoltativa e va usata soltanto per indirizzi IPv4 stabili. Per rigenerare il solo certificato e la chiave server mantenendo la stessa CA, specificare `-Force`.
+
+La chiave privata della CA è protetta da passphrase e resta in `private/ca`. La chiave privata del server resta in `private/server` ed è senza passphrase per consentire l'avvio non interattivo; lo script limita i permessi NTFS delle cartelle private a utente corrente, amministratori e SYSTEM. Se il server viene eseguito con un account Windows diverso, concedere a quell'account l'accesso in lettura alla chiave server.
 
 **Sui PC studenti copiare soltanto** `lan-chat-ca.crt` e selezionarlo nel campo del certificato CA del client. Non distribuire mai la cartella `private` né la chiave privata CA/server.
 
 ## Avvio server TLS
 
-Dopo la generazione dei certificati, avviare il server con:
+Dopo la generazione dei certificati, dal PC docente avviare il server con:
 
 ```powershell
 .\lan-chat-server.exe --certificate "C:\LANChat\certificates\lan-chat-server.crt" --private-key "C:\LANChat\certificates\private\server\lan-chat-server.key.pem" --port 38473
 ```
+
+Il server si lega a tutte le interfacce IPv4. L'indirizzo da inserire nei client è il nome DNS del PC che ospita il server; non viene fissato nel programma perché l'indirizzo IP può cambiare con DHCP. Verificare che il nome DNS risolva verso l'indirizzo LAN corrente.
 
 Consentire la porta soltanto nel profilo di rete scolastico appropriato, ad esempio:
 
 ```powershell
 New-NetFirewallRule -DisplayName "LAN Chat TLS 38473" -Direction Inbound -Protocol TCP -LocalPort 38473 -Action Allow -Profile Domain,Private
 ```
-
-Verificare che il nome DNS inserito nel client risolva verso l'indirizzo LAN corrente del PC docente.
-
-
-Il server richiede un certificato PEM e la relativa chiave privata RSA PEM:
-
-```powershell
-.\lan-chat-server.exe --certificate C:\LANChat\server.crt --private-key C:\LANChat\server.key --port 38473
-```
-
-Il certificato deve essere emesso da una CA attendibile dai client e contenere nel SAN il nome DNS o l'indirizzo IP usato dai PC per collegarsi. Distribuire ai client soltanto il certificato CA pubblico da usare come autorità fidata; non copiare mai la chiave privata del server sui PC studenti. Proteggere la cartella che contiene la chiave privata con permessi Windows riservati all'amministratore del PC server.
-
-Il server si lega a tutte le interfacce IPv4. L'indirizzo da inserire nei client è l'IP LAN o il nome DNS del PC che ospita il server; non viene fissato nel programma perché può cambiare con DHCP. Consentire TCP 38473 nel firewall Windows soltanto sulla rete privata scolastica.
 
 ## Dati e limiti della versione corrente
 

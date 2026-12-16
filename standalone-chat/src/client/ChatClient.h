@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QSslSocket>
 #include <QByteArray>
 #include <QString>
@@ -41,6 +42,8 @@ signals:
                                  const QString& groupId, const QStringList& members);
     void presenceUpdated(const QStringList& onlineUsers);
     void operationCompleted(const QString& operation, bool ok, const QString& detail);
+    void administratorGroupsReceived(const QJsonArray& groups);
+    void groupRemovedByAdministrator(const QString& groupId);
     void connectionError(const QString& error);
 
 private:

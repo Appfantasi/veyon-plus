@@ -41,8 +41,50 @@ bool ChatGroupStore::inviteMember(const QString& groupId, const QString& request
         || m_policy->isUserBlocked(member)) {
         return false;
     }
-    it->members.insert(member);
+    if (it->members.contains(member) || m_pendingInvitations[groupId].contains(member))
+        return false;
+    m_pendingInvitations[groupId].insert(member);
     return true;
+}
+
+bool ChatGroupStore::acceptInvitation(const QString& groupId, const QString& userId)
+{
+    auto it = m_groups.find(groupId);
+    auto pending = m_pendingInvitations.find(groupId);
+    if (!m_policy || !m_policy->groupsEnabled() || it == m_groups.end()
+        || pending == m_pendingInvitations.end() || userId.trimmed().isEmpty()
+        || !pending->contains(userId) || m_policy->isUserBlocked(userId)) {
+        return false;
+    }
+    pending->remove(userId);
+    if (pending->isEmpty()) m_pendingInvitations.erase(pending);
+    it->members.insert(userId);
+    return true;
+}
+
+bool ChatGroupStore::declineInvitation(const QString& groupId, const QString& userId)
+{
+    auto pending = m_pendingInvitations.find(groupId);
+    if (pending == m_pendingInvitations.end() || !pending->remove(userId))
+        return false;
+    if (pending->isEmpty()) m_pendingInvitations.erase(pending);
+    return true;
+}
+
+QStringList ChatGroupStore::pendingInvitationsForUser(const QString& userId) const
+{
+    QStringList ids;
+    for (auto it = m_pendingInvitations.cbegin(); it != m_pendingInvitations.cend(); ++it) {
+        if (it->contains(userId) && m_groups.contains(it.key())) ids.append(it.key());
+    }
+    ids.sort();
+    return ids;
+}
+
+QString ChatGroupStore::ownerId(const QString& groupId) const
+{
+    const auto it = m_groups.constFind(groupId);
+    return it == m_groups.cend() ? QString() : it->ownerId;
 }
 
 bool ChatGroupStore::leaveGroup(const QString& groupId, const QString& userId)
@@ -62,6 +104,7 @@ bool ChatGroupStore::deleteGroup(const QString& groupId, const QString& requeste
     if (it == m_groups.cend() || it->ownerId != requesterId) {
         return false;
     }
+    m_pendingInvitations.remove(groupId);
     m_groups.remove(groupId);
     return true;
 }

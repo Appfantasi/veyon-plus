@@ -180,6 +180,18 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
         }
         sendJson(socket, {{QStringLiteral("type"), QStringLiteral("presence_snapshot")},
                           {QStringLiteral("online_users"), onlineUsers}});
+        QJsonArray groupIds;
+        for (const QString& id : m_groups.groupIdsForUser(userId)) groupIds.append(id);
+        sendJson(socket, {{QStringLiteral("type"), QStringLiteral("group_snapshot")},
+                          {QStringLiteral("group_ids"), groupIds}});
+        QJsonArray pendingInvitations;
+        for (const QString& id : m_groups.pendingInvitationsForUser(userId)) {
+            pendingInvitations.append(QJsonObject{
+                {QStringLiteral("group_id"), id},
+                {QStringLiteral("owner_id"), m_groups.ownerId(id)}});
+        }
+        sendJson(socket, {{QStringLiteral("type"), QStringLiteral("pending_group_invitations")},
+                          {QStringLiteral("invitations"), pendingInvitations}});
         const QJsonObject joined{{QStringLiteral("type"), QStringLiteral("presence_changed")},
                                  {QStringLiteral("user_id"), userId},
                                  {QStringLiteral("online"), true}};
@@ -231,6 +243,8 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
         || type == QStringLiteral("group_invite")
         || type == QStringLiteral("group_leave")
         || type == QStringLiteral("group_delete")
+        || type == QStringLiteral("group_invite_accept")
+        || type == QStringLiteral("group_invite_decline")
         || type == QStringLiteral("group_message")) {
         const QString userId = m_sessions.value(socket);
         const QString groupId = object.value(QStringLiteral("group_id")).toString().trimmed();
@@ -274,6 +288,29 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
                     }
                 }
             }
+            return;
+        }
+
+        if (type == QStringLiteral("group_invite_accept")) {
+            const bool ok = m_groups.acceptInvitation(groupId, userId);
+            reply(ok, ok ? QStringLiteral("invitation_accepted") : QStringLiteral("invitation_invalid"),
+                  groupId, m_groups.memberIds(groupId));
+            if (ok) {
+                for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it) {
+                    if (it.value() == m_groups.ownerId(groupId)) {
+                        sendJson(it.key(), {{QStringLiteral("type"), QStringLiteral("group_member_added")},
+                                            {QStringLiteral("group_id"), groupId},
+                                            {QStringLiteral("member_id"), userId}});
+                    }
+                }
+            }
+            return;
+        }
+
+        if (type == QStringLiteral("group_invite_decline")) {
+            const bool ok = m_groups.declineInvitation(groupId, userId);
+            reply(ok, ok ? QStringLiteral("invitation_declined") : QStringLiteral("invitation_invalid"),
+                  groupId);
             return;
         }
 

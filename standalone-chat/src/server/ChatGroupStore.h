@@ -22,6 +22,10 @@ public:
     [[nodiscard]] QString createGroup(const QString& ownerId, const QString& name);
     [[nodiscard]] bool inviteMember(const QString& groupId, const QString& requesterId,
                                    const QString& memberId);
+    [[nodiscard]] bool acceptInvitation(const QString& groupId, const QString& userId);
+    [[nodiscard]] bool declineInvitation(const QString& groupId, const QString& userId);
+    [[nodiscard]] QStringList pendingInvitationsForUser(const QString& userId) const;
+    [[nodiscard]] QString ownerId(const QString& groupId) const;
     [[nodiscard]] bool leaveGroup(const QString& groupId, const QString& userId);
     [[nodiscard]] bool deleteGroup(const QString& groupId, const QString& requesterId);
     [[nodiscard]] bool contains(const QString& groupId) const;
@@ -34,4 +38,5 @@ public:
 private:
     const ChatPolicy* m_policy = nullptr;
     QHash<QString, Group> m_groups;
+    QHash<QString, QSet<QString>> m_pendingInvitations;
 };

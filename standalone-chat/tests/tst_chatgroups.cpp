@@ -37,10 +37,25 @@ private Q_SLOTS:
         const QString id = groups.createGroup("student-1", "Gruppo");
         QVERIFY(groups.inviteMember(id, "student-1", "student-2"));
         QVERIFY(!groups.inviteMember(id, "student-2", "student-3"));
+        QVERIFY(!groups.isMember(id, "student-2"));
+        QCOMPARE(groups.pendingInvitationsForUser("student-2"), QStringList({id}));
+        QVERIFY(groups.acceptInvitation(id, "student-2"));
         QVERIFY(groups.isMember(id, "student-2"));
         QVERIFY(groups.leaveGroup(id, "student-2"));
         QVERIFY(!groups.isMember(id, "student-2"));
         QVERIFY(!groups.leaveGroup(id, "student-1"));
+    }
+
+    void invitationsCanBeDeclinedAndCannotBeAcceptedByAnotherUser()
+    {
+        ChatPolicy policy;
+        ChatGroupStore groups(&policy);
+        const QString id = groups.createGroup("owner", "Classe");
+        QVERIFY(groups.inviteMember(id, "owner", "student-1"));
+        QVERIFY(!groups.acceptInvitation(id, "student-2"));
+        QVERIFY(groups.declineInvitation(id, "student-1"));
+        QVERIFY(groups.pendingInvitationsForUser("student-1").isEmpty());
+        QVERIFY(!groups.acceptInvitation(id, "student-1"));
     }
 
     void appliesPrivateChatPolicyToEveryGroupRecipient()
@@ -50,6 +65,8 @@ private Q_SLOTS:
         const QString id = groups.createGroup("student-1", "Gruppo");
         QVERIFY(groups.inviteMember(id, "student-1", "student-2"));
         QVERIFY(groups.inviteMember(id, "student-1", "student-3"));
+        QVERIFY(groups.acceptInvitation(id, "student-2"));
+        QVERIFY(groups.acceptInvitation(id, "student-3"));
         policy.setMode(ChatPolicy::Mode::Controlled);
         policy.allowPair("student-1", "student-2");
         QCOMPARE(groups.eligibleRecipients(id, "student-1"),

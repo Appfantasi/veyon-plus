@@ -101,6 +101,20 @@ void ChatClient::inviteGroupMember(const QString& groupId, const QString& member
               {QStringLiteral("member_id"), memberId.trimmed()}});
 }
 
+void ChatClient::acceptGroupInvitation(const QString& groupId)
+{
+    if (!isConnected() || groupId.trimmed().isEmpty()) return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("group_invite_accept")},
+              {QStringLiteral("group_id"), groupId.trimmed()}});
+}
+
+void ChatClient::declineGroupInvitation(const QString& groupId)
+{
+    if (!isConnected() || groupId.trimmed().isEmpty()) return;
+    sendJson({{QStringLiteral("type"), QStringLiteral("group_invite_decline")},
+              {QStringLiteral("group_id"), groupId.trimmed()}});
+}
+
 void ChatClient::leaveGroup(const QString& groupId)
 {
     if (!isConnected() || groupId.trimmed().isEmpty()) return;
@@ -209,6 +223,24 @@ void ChatClient::readFrames()
             emit operationCompleted(QStringLiteral("message"),
                                     obj.value(QStringLiteral("status")).toString() == QStringLiteral("delivered"),
                                     obj.value(QStringLiteral("status")).toString());
+        } else if (type == QStringLiteral("group_snapshot")) {
+            QStringList ids;
+            const QJsonArray values = obj.value(QStringLiteral("group_ids")).toArray();
+            for (const QJsonValue& value : values) {
+                const QString id = value.toString().trimmed();
+                if (!id.isEmpty() && !ids.contains(id)) ids.append(id);
+            }
+            emit groupSnapshotReceived(ids);
+        } else if (type == QStringLiteral("pending_group_invitations")) {
+            const QJsonArray values = obj.value(QStringLiteral("invitations")).toArray();
+            for (const QJsonValue& value : values) {
+                const QJsonObject invitation = value.toObject();
+                emit groupInvitationReceived(invitation.value(QStringLiteral("group_id")).toString(),
+                                             invitation.value(QStringLiteral("owner_id")).toString());
+            }
+        } else if (type == QStringLiteral("group_member_added")) {
+            emit groupMemberAdded(obj.value(QStringLiteral("group_id")).toString(),
+                                  obj.value(QStringLiteral("member_id")).toString());
         } else if (type == QStringLiteral("group_result")) {
             QStringList members;
             const QJsonArray values = obj.value(QStringLiteral("members")).toArray();

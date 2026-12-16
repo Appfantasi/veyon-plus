@@ -55,15 +55,33 @@ MainWindow::MainWindow(QWidget* parent)
     });
     connect(&m_client, &ChatClient::groupInvitationReceived, this,
             [this](const QString& groupId, const QString& ownerId) {
-        addGroupToList(groupId);
-        appendStatus(tr("Invito al gruppo %1 da %2: sei stato aggiunto al gruppo.").arg(groupId, ownerId));
+        const auto answer = QMessageBox::question(
+            this, tr("Invito a un gruppo"),
+            tr("%1 ti invita al gruppo %2. Vuoi accettare?").arg(ownerId, groupId.left(8)),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        if (answer == QMessageBox::Yes)
+            m_client.acceptGroupInvitation(groupId);
+        else
+            m_client.declineGroupInvitation(groupId);
+    });
+    connect(&m_client, &ChatClient::groupSnapshotReceived, this,
+            [this](const QStringList& ids) {
+        if (!m_group) return;
+        m_group->clear();
+        for (const QString& id : ids) addGroupToList(id);
+        appendStatus(tr("Elenco gruppi sincronizzato (%1).").arg(ids.size()));
+    });
+    connect(&m_client, &ChatClient::groupMemberAdded, this,
+            [this](const QString& groupId, const QString& memberId) {
+        appendStatus(tr("%1 è entrato nel gruppo %2.").arg(memberId, groupId.left(8)));
     });
     connect(&m_client, &ChatClient::groupOperationCompleted, this,
             [this](const QString& operation, bool ok, const QString& detail,
                    const QString& groupId, const QStringList& members) {
         appendStatus(tr("%1: %2 (%3)").arg(operation, ok ? tr("OK") : tr("Rifiutato"), detail));
         if (ok && !groupId.isEmpty()) {
-            if (operation == QStringLiteral("group_create") || operation == QStringLiteral("group_invite"))
+            if (operation == QStringLiteral("group_create")
+                || operation == QStringLiteral("group_invite_accept"))
                 addGroupToList(groupId);
             if (operation == QStringLiteral("group_leave") || operation == QStringLiteral("group_delete"))
                 m_group->removeItem(m_group->findData(groupId));

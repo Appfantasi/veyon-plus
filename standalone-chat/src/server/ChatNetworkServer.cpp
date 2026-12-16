@@ -1,6 +1,7 @@
 #include "ChatNetworkServer.h"
 
 #include "common/ChatMessage.h"
+#include "ChatGroupStore.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -9,7 +10,7 @@
 #include <QSslSocket>
 
 ChatNetworkServer::ChatNetworkServer(ChatPolicy* policy, QObject* parent)
-    : QTcpServer(parent), m_policy(policy)
+    : QTcpServer(parent), m_policy(policy), m_groups(policy)
 {
     m_router.setPolicy(m_policy);
 }
@@ -223,6 +224,98 @@ void ChatNetworkServer::handleFrame(QSslSocket* socket, const QByteArray& frame)
             m_policy->setGroupsEnabled(object.value(QStringLiteral("enabled")).toBool());
             reply(true, QStringLiteral("groups_updated"));
         } else { reply(false, QStringLiteral("unsupported_admin_command")); }
+        return;
+    }
+
+    if (type == QStringLiteral("group_create")
+        || type == QStringLiteral("group_invite")
+        || type == QStringLiteral("group_leave")
+        || type == QStringLiteral("group_delete")
+        || type == QStringLiteral("group_message")) {
+        const QString userId = m_sessions.value(socket);
+        const QString groupId = object.value(QStringLiteral("group_id")).toString().trimmed();
+        const auto reply = [this, socket, type](bool ok, const QString& detail,
+                                                 const QString& id = QString(),
+                                                 const QStringList& members = {}) {
+            QJsonArray memberArray;
+            for (const QString& member : members) memberArray.append(member);
+            sendJson(socket, {{QStringLiteral("type"), QStringLiteral("group_result")},
+                              {QStringLiteral("operation"), type},
+                              {QStringLiteral("ok"), ok},
+                              {QStringLiteral("detail"), detail},
+                              {QStringLiteral("group_id"), id},
+                              {QStringLiteral("members"), memberArray}});
+        };
+
+        if (!m_policy->groupsEnabled()) {
+            reply(false, QStringLiteral("groups_disabled"), groupId);
+            return;
+        }
+
+        if (type == QStringLiteral("group_create")) {
+            const QString id = m_groups.createGroup(
+                userId, object.value(QStringLiteral("name")).toString());
+            if (id.isEmpty()) reply(false, QStringLiteral("invalid_group"), id);
+            else reply(true, QStringLiteral("group_created"), id, m_groups.memberIds(id));
+            return;
+        }
+
+        if (type == QStringLiteral("group_invite")) {
+            const QString member = object.value(QStringLiteral("member_id")).toString().trimmed();
+            const bool ok = m_groups.inviteMember(groupId, userId, member);
+            reply(ok, ok ? QStringLiteral("member_invited") : QStringLiteral("invite_denied"),
+                  groupId, m_groups.memberIds(groupId));
+            if (ok) {
+                for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it) {
+                    if (it.value() == member) {
+                        sendJson(it.key(), {{QStringLiteral("type"), QStringLiteral("group_invitation")},
+                                            {QStringLiteral("group_id"), groupId},
+                                            {QStringLiteral("owner_id"), userId}});
+                    }
+                }
+            }
+            return;
+        }
+
+        if (type == QStringLiteral("group_leave")) {
+            const bool ok = m_groups.leaveGroup(groupId, userId);
+            reply(ok, ok ? QStringLiteral("left_group") : QStringLiteral("leave_denied"),
+                  groupId, m_groups.memberIds(groupId));
+            return;
+        }
+
+        if (type == QStringLiteral("group_delete")) {
+            const bool ok = m_groups.deleteGroup(groupId, userId);
+            reply(ok, ok ? QStringLiteral("group_deleted") : QStringLiteral("delete_denied"),
+                  groupId);
+            return;
+        }
+
+        const QString messageId = object.value(QStringLiteral("message_id")).toString();
+        const QString body = object.value(QStringLiteral("body")).toString();
+        if (messageId.trimmed().isEmpty() || body.trimmed().isEmpty()
+            || body.size() > ChatMessage::MaxBodyLength
+            || !m_groups.isMember(groupId, userId)) {
+            reply(false, QStringLiteral("invalid_or_not_member"), groupId);
+            return;
+        }
+
+        const QStringList recipients = m_groups.eligibleRecipients(groupId, userId);
+        int delivered = 0;
+        for (const QString& recipient : recipients) {
+            for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it) {
+                if (it.value() == recipient) {
+                    sendJson(it.key(), {{QStringLiteral("type"), QStringLiteral("group_message")},
+                                        {QStringLiteral("group_id"), groupId},
+                                        {QStringLiteral("message_id"), messageId},
+                                        {QStringLiteral("sender_id"), userId},
+                                        {QStringLiteral("body"), body}});
+                    ++delivered;
+                    break;
+                }
+            }
+        }
+        reply(true, QStringLiteral("group_message_accepted:%1").arg(delivered), groupId);
         return;
     }
 

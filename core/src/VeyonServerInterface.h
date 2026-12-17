@@ -32,11 +32,11 @@ public:
 		return {};
 	}
 
+virtual int vncServerBasePort() const = 0;
+
+	virtual void setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval) = 0;
+
 Q_SIGNALS:
 	// Emitted when a remote client connection is closed; the pointer is only an identity token.
 	void clientConnectionClosed(QObject* connection);
-
-	virtual int vncServerBasePort() const = 0;
-
-	virtual void setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval) = 0;
 };

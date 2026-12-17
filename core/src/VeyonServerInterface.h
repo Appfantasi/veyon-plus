@@ -25,6 +25,17 @@ public:
 	virtual FeatureWorkerManager& featureWorkerManager() = 0;
 	virtual bool sendFeatureMessageReply(const MessageContext& context, const FeatureMessage& reply) = 0;
 
+	// Returns the authenticated remote user only after both authentication and access control succeeded.
+	virtual QString authenticatedClientUser(const MessageContext& context) const
+	{
+		Q_UNUSED(context)
+		return {};
+	}
+
+Q_SIGNALS:
+	// Emitted when a remote client connection is closed; the pointer is only an identity token.
+	void clientConnectionClosed(QObject* connection);
+
 	virtual int vncServerBasePort() const = 0;
 
 	virtual void setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval) = 0;

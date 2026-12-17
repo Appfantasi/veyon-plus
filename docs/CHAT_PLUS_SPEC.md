@@ -195,3 +195,23 @@ Implement a narrow protocol proof in the chat plugin before building the full UI
 - Disconnect clears the associated queue; reconnect requires a fresh authenticated registration.
 
 This replaces the earlier open question about whether an asynchronous Master return path exists: **the callback and reply API are present; the remaining work is correct routing, identity, queue lifecycle and tests.**
+
+
+## Identity and connection-lifecycle audit — additional constraints
+
+The following source details were checked after the asynchronous Master path was confirmed:
+
+- `VeyonCore::initSession()` assigns the default session ID to the Service component. For non-Service components, a session ID is read from `VEYON_SESSION_ID` or the platform's current session only when multi-session mode is enabled; otherwise it is also the default ID.
+- `FeatureWorkerManager::startUnmanagedSessionWorker()` obtains the current login name through `PlatformUserFunctions::queryCurrentUserProperty(LoginName)` and launches the worker in the active desktop. That login name is used to launch the process, but it is not automatically attached to worker-originated `FeatureMessage` objects.
+- The worker's local TCP token authenticates the worker process to the local Service. It does not, by itself, prove a display name or a classroom identity supplied inside a chat payload.
+- `FeatureWorkerManager` indexes workers by `Feature::Uid`, not by a chat-specific student ID. The chat plugin must not assume that this map is already a per-student registry.
+
+### Connection cleanup limitation
+
+- `VncProxyServer` emits `connectionClosed(VncProxyConnection*)`, and `ComputerControlServer` currently connects that signal only to its tray-tooltip update.
+- The generic plugin API does not expose that close signal. `MessageContext` uses `QPointer` for its socket and connection, so a plugin may use guarded socket references and prune expired queue entries when callbacks run, but it must not retain a raw `MessageContext` or raw socket pointer as a durable identity.
+- Before a persistent queue is added, expose a narrow, supported server-side connection lifecycle/identity API (or implement an equally safe guarded-reference strategy). The API must identify the authenticated Master principal and the specific client connection; IP address alone is not a sufficient ownership key.
+
+### Consequence for the first C++ change
+
+The first implementation change should be a small core/server API addition that exposes authenticated Master connection identity and close lifecycle to feature plugins. Then the chat plugin can maintain per-connection bounded queues and discard them on disconnect. The student Worker registration must bind to a trusted session/login identity established by the Service, not a student-provided argument. Until this contract exists, implementing the UI or a message broadcast would create a routing/security defect.

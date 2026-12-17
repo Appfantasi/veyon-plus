@@ -38,6 +38,7 @@ public:
 	void discardPendingSessionWorkerMessages(Feature::Uid featureUid);
 
 	bool isWorkerRunning(Feature::Uid featureUid);
+	QString authenticatedSessionUser(Feature::Uid featureUid);
 
 private:
 	void acceptConnection();
@@ -66,6 +67,7 @@ private:
 		QPointer<QProcess> process;
 		QList<FeatureMessage> pendingMessages;
 		QByteArray token = CryptoCore::generateChallenge().toBase64();
+		QString sessionUserName;
 		bool authenticated = false;
 	};
 

@@ -870,8 +870,18 @@ void WebcamPlugin::playAudioPcm(const QByteArray& pcm)
         }
     }
 
+    const qsizetype bytesPerSecond = AudioSampleRate * m_audioOutputChannels * int(sizeof(qint16));
+    const qsizetype queued = m_audioSink->bufferSize() - m_audioSink->bytesFree();
+
+    // start of playback or underrun: queue 80 ms of silence first so that
+    // jitter in the network or on the busy main thread does not cause dropouts
+    if (queued <= 0)
+    {
+        m_audioOutputDevice->write(QByteArray(bytesPerSecond * 80 / 1000, char(0)));
+    }
+
     // Keep playback latency bounded; do not build an ever-growing queue.
-    if (m_audioSink->bytesFree() >= output.size())
+    if (queued < bytesPerSecond * 300 / 1000 && m_audioSink->bytesFree() >= output.size())
     {
         m_audioOutputDevice->write(output);
     }
@@ -1202,7 +1212,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
                 {
                     m_audioOutputChannels = outputFormat.channelCount();
                     m_audioSink = new QAudioSink(outputDevice, outputFormat, this);
-                    m_audioSink->setBufferSize(AudioSampleRate * m_audioOutputChannels * 2 / 10);
+                    m_audioSink->setBufferSize(AudioSampleRate * m_audioOutputChannels * 2 / 2); // 500 ms
                     m_audioOutputDevice = m_audioSink->start();
                     if (!m_audioOutputDevice)
                     {

@@ -29,7 +29,7 @@ bool WebcamOpusEncoder::start(QString* errorMessage)
     stop();
 
     int error = OPUS_OK;
-    m_encoder = opus_encoder_create(SampleRate, Channels, OPUS_APPLICATION_VOIP, &error);
+    m_encoder = opus_encoder_create(SampleRate, Channels, OPUS_APPLICATION_AUDIO, &error);
     if (!m_encoder || error != OPUS_OK)
     {
         const QString message = tr("Impossibile inizializzare il codificatore Opus: %1")

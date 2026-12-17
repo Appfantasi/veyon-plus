@@ -132,6 +132,8 @@ bool FeatureWorkerManager::startUnmanagedSessionWorker(Feature::Uid featureUid)
 		return false;
 	}
 
+	worker.sessionUserName = currentUser;
+
 	const auto ret = VeyonCore::platform().coreFunctions().runProgramAsUser(VeyonCore::filesystem().workerFilePath(), {featureUid.toString()},
 																			currentUser,
 																			VeyonCore::platform().coreFunctions().activeDesktopName(),
@@ -321,6 +323,20 @@ bool FeatureWorkerManager::isWorkerRunning(Feature::Uid featureUid)
 {
 	QMutexLocker locker(&m_workersMutex);
 	return m_workers.contains(featureUid);
+}
+
+
+
+QString FeatureWorkerManager::authenticatedSessionUser(Feature::Uid featureUid)
+{
+	QMutexLocker locker(&m_workersMutex);
+	const auto it = m_workers.constFind(featureUid);
+	if (it == m_workers.constEnd() || it->authenticated == false || it->socket.isNull())
+	{
+		return {};
+	}
+
+	return it->sessionUserName;
 }
 
 

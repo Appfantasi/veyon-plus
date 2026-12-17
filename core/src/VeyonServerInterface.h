@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <QString>
+
 #include "VeyonCore.h"
 
 class FeatureMessage;
@@ -32,7 +34,7 @@ public:
 		return {};
 	}
 
-virtual int vncServerBasePort() const = 0;
+	virtual int vncServerBasePort() const = 0;
 
 	virtual void setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval) = 0;
 

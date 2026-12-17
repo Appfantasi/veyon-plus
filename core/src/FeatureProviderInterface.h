@@ -166,6 +166,16 @@ public:
 		return false;
 	}
 
+	// The username is resolved by the service from the authenticated session worker,
+	// never taken from message arguments supplied by the worker.
+	virtual bool handleFeatureMessageFromWorker(VeyonServerInterface& server,
+												const QString& authenticatedSessionUser,
+												const FeatureMessage& message)
+	{
+		Q_UNUSED(authenticatedSessionUser)
+		return handleFeatureMessageFromWorker(server, message);
+	}
+
 	/*!
 	 * \brief Send asynchronous messages (e.g. notifications or state updates) to client
 	 */

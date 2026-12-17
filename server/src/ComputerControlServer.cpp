@@ -43,7 +43,10 @@ ComputerControlServer::ComputerControlServer(QObject* parent) :
 
 	connect(&m_vncProxyServer, &VncProxyServer::connectionSynchronized,
 			this, &ComputerControlServer::sendAsyncFeatureMessages, Qt::DirectConnection);
-	connect(&m_vncProxyServer, &VncProxyServer::connectionClosed, this, &ComputerControlServer::updateTrayIconToolTip);
+	connect(&m_vncProxyServer, &VncProxyServer::connectionClosed, this, [this](VncProxyConnection* connection) {
+		Q_EMIT clientConnectionClosed(connection);
+		updateTrayIconToolTip();
+	});
 }
 
 
@@ -129,6 +132,27 @@ bool ComputerControlServer::sendFeatureMessageReply(const MessageContext& contex
 	}
 
 	return false;
+}
+
+
+
+QString ComputerControlServer::authenticatedClientUser(const MessageContext& context) const
+{
+	auto client = qobject_cast<ComputerControlClient*>(context.connection());
+	if (client == nullptr)
+	{
+		return {};
+	}
+
+	const auto serverClient = client->serverClient();
+	if (serverClient->authState() != VncServerClient::AuthState::Successful ||
+		serverClient->accessControlState() != VncServerClient::AccessControlState::Successful ||
+		serverClient->protocolState() != VncServerProtocol::State::Running)
+	{
+		return {};
+	}
+
+	return serverClient->username();
 }
 
 

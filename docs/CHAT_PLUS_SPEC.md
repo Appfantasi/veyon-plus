@@ -165,3 +165,33 @@ Do not start by building the student UI. First trace the Server's request dispat
 4. acknowledgement/receipt without duplicate delivery.
 
 Only after all four paths are confirmed should the chat message model, server-side authorization store and persistent student window be implemented.
+
+
+## Architecture investigation — Master delivery path confirmed
+
+Further inspection of `server/src/ComputerControlServer.cpp`, `server/src/ComputerControlServer.h`, `core/src/VeyonServerInterface.h` and `core/src/MessageContext.h` confirms the asynchronous return path:
+
+1. The Master sends an RFB feature message. `ComputerControlServer::handleFeatureMessage()` constructs `MessageContext{socket, client}` and dispatches the request to `FeatureManager`.
+2. The Server can reply to that request with `sendFeatureMessageReply(context, reply)`. The context holds guarded pointers (`QPointer`) to the I/O device and connection; it must not be retained as a long-lived raw request context.
+3. Independently, `ComputerControlServer` connects `VncProxyServer::connectionSynchronized` to `sendAsyncFeatureMessages()`. That callback constructs `MessageContext{connection->proxyClientSocket()}` and invokes `FeatureManager::sendAsyncFeatureMessages()`.
+4. The plugin API explicitly provides `sendAsyncFeatureMessages(server, messageContext)`. Thus the Master-side delivery mechanism for queued chat events exists: a plugin can select queued events for the current client socket and call `server.sendFeatureMessageReply(messageContext, event)`.
+5. On the student machine, `VeyonWorkerInterface::sendFeatureMessageReply(reply)` is the worker-side response API. The Server's `FeatureWorkerManager::processConnection()` dispatches worker-originated messages to `handleFeatureMessageFromWorker(server, message)`.
+
+### Required implementation safeguards
+
+- Use the `MessageContext` supplied to each callback only for that callback; do not save it for later.
+- Key pending teacher-side events by the current authenticated Master connection/socket, and remove that connection's queue/state when the connection closes. Verify the exact close lifecycle and socket identity before implementing the queue.
+- Do not broadcast a student-originated private message to every Master connection. Route it only to the teacher session/connection that owns the classroom conversation.
+- The worker's local TCP connection is authenticated by the per-worker token, but the chat plugin must still obtain the student's Windows session identity from trusted Server/session APIs rather than from message arguments.
+- The current evidence confirms the message plumbing, not the complete student identity mapping, classroom membership model, queue lifecycle, or end-to-end reliability. Those remain explicit implementation tasks.
+
+### Updated next coding step
+
+Implement a narrow protocol proof in the chat plugin before building the full UI:
+- Master request starts/registers the chat session and reaches the student session Worker.
+- Worker sends a test event with `sendFeatureMessageReply()`.
+- Server receives it in `handleFeatureMessageFromWorker()`, validates the active session and queues it for the intended Master connection.
+- `sendAsyncFeatureMessages()` drains that queue through the callback's `MessageContext`.
+- Disconnect clears the associated queue; reconnect requires a fresh authenticated registration.
+
+This replaces the earlier open question about whether an asynchronous Master return path exists: **the callback and reply API are present; the remaining work is correct routing, identity, queue lifecycle and tests.**

@@ -238,9 +238,13 @@ void FeatureManager::handleFeatureMessageFromWorker(VeyonServerInterface& server
 		return;
 	}
 
+	// Resolve the sender from the service-owned worker record. Never trust a username
+	// supplied as a FeatureMessage argument.
+	const auto authenticatedUser = server.featureWorkerManager().authenticatedSessionUser(message.featureUid());
+
 	for (const auto& featureInterface : std::as_const(m_featurePluginInterfaces))
 	{
-		featureInterface->handleFeatureMessageFromWorker(server, message);
+		featureInterface->handleFeatureMessageFromWorker(server, authenticatedUser, message);
 	}
 }
 

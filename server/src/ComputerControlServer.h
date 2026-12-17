@@ -46,6 +46,7 @@ public:
 	bool handleFeatureMessage(ComputerControlClient* client);
 
 	bool sendFeatureMessageReply(const MessageContext& context, const FeatureMessage& reply) override;
+	QString authenticatedClientUser(const MessageContext& context) const override;
 
 	FeatureWorkerManager& featureWorkerManager() override
 	{

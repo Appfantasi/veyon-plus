@@ -123,3 +123,45 @@ All commands must be validated and authorized by the server before forwarding to
 16. Oversized, malformed, HTML/script and excessive-rate messages are rejected or safely rendered.
 17. On student logoff, session UI and credentials are cleaned up.
 18. All 28 student clients can participate without cross-conversation message leakage.
+
+
+## Architecture investigation — confirmed repository APIs (17 December 2026)
+
+The following facts were verified in the current branch source; they are the starting point for implementation, not a claim that chat has been implemented.
+
+### Worker-to-server path
+
+1. The session worker sends a `FeatureMessage` through `FeatureWorkerManagerConnection::sendMessage()` over its authenticated local TCP connection.
+2. `FeatureWorkerManager::processConnection()` accepts only messages belonging to a registered worker whose authentication token was validated. Non-negative command messages are passed to `FeatureManager::handleFeatureMessageFromWorker()`.
+3. `FeatureManager` dispatches the message to each plugin's `handleFeatureMessageFromWorker(VeyonServerInterface&, const FeatureMessage&)`.
+4. The plugin can therefore receive student-side UI actions on the Server side through a supported extension point.
+
+Relevant verified files:
+- `worker/src/FeatureWorkerManagerConnection.cpp`
+- `core/src/FeatureWorkerManager.cpp`
+- `core/src/FeatureManager.cpp`
+- `core/src/FeatureProviderInterface.h`
+
+### Server-to-worker path
+
+- A server plugin can use `server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message)` to start/forward to the worker in the logged-on interactive session.
+- The worker receives the command through `FeatureWorkerManagerConnection::receiveMessage()`, which dispatches it to `FeatureManager::handleFeatureMessage(VeyonWorkerInterface&, ...)`.
+- `VeyonWorkerInterface` also exposes `sendFeatureMessageReply(const FeatureMessage&)`, the worker-side response API.
+
+### Master/server response path — design constraint
+
+- `VeyonServerInterface` exposes `sendFeatureMessageReply(const MessageContext&, const FeatureMessage&)`; the reply is associated with a client request context.
+- `FeatureProviderInterface::sendAsyncFeatureMessages(server, messageContext)` is an explicit hook for asynchronous/state updates on a client request.
+- A message arriving from a session worker does **not** itself provide the original Master `MessageContext`. Therefore the chat implementation must not assume it can directly reply to the Master from `handleFeatureMessageFromWorker()` using a nonexistent context.
+- Before implementing delivery to the teacher, inspect the Server's client request/poll lifecycle and determine how an authenticated Master connection can receive queued asynchronous chat events. A robust first design is likely server-side per-client/per-session queues drained through the existing asynchronous feature-message reply hook, but this must be validated against the actual Server implementation and connection lifecycle before coding.
+- Preserve sender identity from the authenticated worker/session and bind queued messages to the correct Master connection; do not accept a student-supplied identity field as authoritative.
+
+### Implementation decision for the next coding step
+
+Do not start by building the student UI. First trace the Server's request dispatch and the exact `MessageContext` lifetime, then write a small protocol-path test or minimal proof-of-concept that demonstrates:
+1. Master → Server → session Worker;
+2. session Worker → Server plugin handler;
+3. Server queued event → the correct authenticated Master connection;
+4. acknowledgement/receipt without duplicate delivery.
+
+Only after all four paths are confirmed should the chat message model, server-side authorization store and persistent student window be implemented.

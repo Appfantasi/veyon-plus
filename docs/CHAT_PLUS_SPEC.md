@@ -2,35 +2,54 @@
 
 ## Goal
 
-Replace the one-way TextMessage dialog with a bidirectional classroom chat while preserving the existing behavior: a student's chat window is created/shown when the teacher starts a conversation or sends the first message.
+Replace the one-way TextMessage dialog with a bidirectional, always-available classroom communication system. Preserve compatibility with the existing TextMessage feature while introducing independent conversations, student-initiated help requests, groups and teacher-controlled permissions.
 
-## Required user-visible behavior
+## Student window lifecycle and UX
 
-### Teacher
+The student chat window is persistent and available without waiting for a teacher message.
+
+- Start the chat client automatically in the logged-on student's interactive Windows session when the Veyon session worker starts.
+- Show a normal resizable Windows top-level window with standard minimize, maximize/restore and close controls.
+- Minimize keeps the chat client connected and the window available from the taskbar.
+- Close hides the window to the notification area; it does not terminate the communication component. A tray/menu command reopens it.
+- A new incoming message or teacher call can restore/show the window and notify the student.
+- The student can always initiate a private help request to the teacher, subject to teacher policy. This is separate from student-to-student permissions.
+- Provide a visible "Chiedi aiuto al docente" / "Scrivi al docente" action and an unread-message indicator.
+- The window must not be forced always-on-top. Notifications should not steal keyboard focus while the student is typing in another application.
+- On logoff, close the session UI and discard session-bound credentials. On next logon, recreate the client and restore only authorized pending conversation state.
+- If the chat backend is temporarily disconnected, show offline/reconnecting state and queue only a small bounded number of messages; never claim a message was delivered before acknowledgement.
+
+## Teacher
+
 - Start a private conversation with one selected student.
 - Start a group conversation with a selected set of students.
 - See active conversations, participants, sender identity, timestamps and delivery/read state.
 - Reply to any student in a private teacher-student conversation.
+- Receive student-initiated help requests in a prioritized inbox, with the originating PC/user and time.
 - Enable/disable student-to-student messaging globally.
 - Allow or deny individual directed pairs (A -> B); support symmetric pair rules as an optional convenience.
 - Create/manage student groups and revoke a participant immediately.
 - Pause/resume student messaging globally or per conversation.
 - Close a conversation and optionally clear its visible history.
 - Receive messages from students even when student-to-student chat is disabled.
+- Configure whether students may initiate help requests, and optionally pause new requests during tests/lessons while preserving teacher emergency announcements.
 
-### Student
-- The chat window opens on the first teacher message or when the teacher starts a chat for that student; it is not required to remain permanently open.
+## Student
+
+- Chat window is available from logon, even before the teacher sends anything.
+- Start a private help conversation with the teacher at any time when enabled.
 - Reply to the teacher in the same conversation.
 - Start a private chat with another student only when policy permits it.
 - Participate in teacher-created group conversations.
 - See sender identity, timestamps and message status.
 - Receive a clear denial/disabled notice when policy blocks a send.
-- Reopen a closed window when a new authorized message arrives.
+- A hidden/closed window is restored on a subsequent authorized incoming message.
+- Minimize/maximize/restore/close behave like ordinary Windows windows; closing hides to tray rather than stopping the chat session.
 
 ## Security and policy requirements
 
 - The authoritative policy is enforced on the server/service side, never only in the Master UI.
-- The teacher is always allowed to contact students and receive student-to-teacher messages.
+- The teacher is always allowed to contact students and receive student-to-teacher messages, unless the administrator explicitly disables student help requests.
 - Student-to-student sends require: global student chat enabled, sender and recipient online/authenticated, conversation membership valid, and directed-pair/group policy allowing the send.
 - Every message carries a conversation ID, message ID, authenticated sender identity, timestamp and message type.
 - Do not trust a student-supplied display name; resolve identity from the authenticated Veyon connection/session.
@@ -38,12 +57,15 @@ Replace the one-way TextMessage dialog with a bidirectional classroom chat while
 - Do not expose chat payloads or credentials in logs.
 - Keep queues bounded; expire stale undelivered messages and report delivery failures.
 - A disconnected client must not bypass a later policy revocation when it reconnects.
+- Closing or hiding the UI must not disable server-side policy enforcement or message delivery.
 
 ## Protocol operations
 
 Implement versioned chat commands for:
+- RegisterSession / UnregisterSession / PresenceUpdate
 - StartConversation / JoinConversation / LeaveConversation / CloseConversation
 - SendMessage / MessageReceived / DeliveryReceipt / ReadReceipt
+- CreateHelpRequest / AcknowledgeHelpRequest / ResolveHelpRequest
 - SetGlobalPolicy / SetPairPolicy / SetGroupPolicy / RevokeMembership
 - PauseConversation / ResumeConversation
 - RequestConversationState / ConversationState
@@ -54,21 +76,28 @@ All commands must be validated and authorized by the server before forwarding to
 ## UI requirements
 
 ### Master
-- Dedicated Chat panel with conversation list and message transcript.
+
+- Dedicated Chat panel with conversation list, help-request inbox and message transcript.
 - New private chat and group chat actions based on selected computers.
 - Student permission matrix (sender rows, recipient columns) and global enable/disable switch.
 - Per-conversation pause, close and participant management.
-- Delivery/read indicators and clear offline/error states.
+- Delivery/read indicators, presence and clear offline/error states.
+- Teacher can answer a help request directly from its notification/inbox item.
 
 ### Student
-- Reusable non-modal chat window with transcript, input field and send action.
-- Window is shown on authorized incoming conversation/message.
-- A closed window is shown again on a subsequent authorized incoming message.
+
+- Persistent non-modal window in the logged-on interactive session.
+- Standard Windows minimize, maximize/restore and close controls; close hides to tray.
+- Conversation list, transcript, text input and send action.
+- Prominent help-request/private-teacher conversation entry.
+- New authorized incoming messages show a notification and may restore the window without stealing focus unnecessarily.
 - No arbitrary file links or rich HTML; plain text only.
 
 ## Implementation constraints
 
 - Integrate as a native Veyon plugin built against the exact Veyon Plus core version.
+- Use the existing Veyon Service/Server/Worker session architecture; UI must run in the interactive student session, not in Session 0.
+- Keep communication and policy logic alive independently of whether the student window is visible.
 - Preserve the existing TextMessage feature UID/behavior for legacy one-way text notifications, or provide a compatibility path while migrating.
 - Do not introduce a separate LAN chat executable or external cloud dependency.
 - Keep Windows x64 as the required build target.
@@ -76,16 +105,21 @@ All commands must be validated and authorized by the server before forwarding to
 
 ## Acceptance tests
 
-1. Teacher sends first message to a student: student chat window opens and can reply.
-2. Student reply appears in the correct teacher conversation.
-3. Teacher can initiate a private conversation with any selected student.
-4. Student A can message B only when the server-side policy allows A -> B.
-5. A denied pair remains blocked even if the student UI is manipulated or reconnects.
-6. Teacher can revoke an active pair/group permission and subsequent sends are rejected.
-7. Global pause blocks all student-to-student sends but preserves teacher-student communication.
-8. Group messages reach only current group members.
-9. Offline recipient produces a delivery failure or bounded queued state; no silent success.
-10. Reconnected Master receives pending messages/receipts without duplicating messages.
-11. Sender identity is derived from authenticated session, not client-supplied nickname.
-12. Oversized, malformed, HTML/script and excessive-rate messages are rejected or safely rendered.
-13. All 28 student clients can participate without cross-conversation message leakage.
+1. At student logon the chat client becomes available without a teacher message.
+2. Student can minimize and restore the window; connection remains active.
+3. Closing the window hides it to tray; a new authorized message restores/notifies it.
+4. Student can initiate a help request and teacher receives it with correct authenticated identity and PC.
+5. Teacher replies and student receives it in the same conversation.
+6. Teacher sends first message to a student: the chat window/notification appears and student can reply.
+7. Teacher can initiate a private conversation with any selected student.
+8. Student A can message B only when the server-side policy allows A -> B.
+9. A denied pair remains blocked even if the student UI is manipulated or reconnects.
+10. Teacher can revoke an active pair/group permission and subsequent sends are rejected.
+11. Global pause blocks all student-to-student sends but preserves teacher-student communication.
+12. Group messages reach only current group members.
+13. Offline recipient produces a delivery failure or bounded queued state; no silent success.
+14. Reconnected Master receives pending messages/receipts without duplicating messages.
+15. Sender identity is derived from authenticated session, not client-supplied nickname.
+16. Oversized, malformed, HTML/script and excessive-rate messages are rejected or safely rendered.
+17. On student logoff, session UI and credentials are cleaned up.
+18. All 28 student clients can participate without cross-conversation message leakage.

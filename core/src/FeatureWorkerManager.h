@@ -6,6 +6,7 @@
 #include <QPointer>
 #include <QProcess>
 #include <QRecursiveMutex>
+#include <QString>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>

@@ -2,6 +2,7 @@
 
 #include <QAbstractSocket>
 #include <QDebug>
+#include <QElapsedTimer>
 
 WebcamStreamSender::WebcamStreamSender(QObject* parent) :
     QObject(parent),
@@ -136,6 +137,9 @@ bool WebcamStreamSender::sendAccessUnit(const QByteArray& accessUnit, bool keyFr
     }
 
     qsizetype totalBytesSent = 0;
+    qsizetype sentPackets = 0;
+    QElapsedTimer pacing;
+    pacing.start();
     for (const QByteArray& datagram : packets)
     {
         const qint64 written = m_socket.writeDatagram(datagram, m_groupAddress, m_port);
@@ -145,6 +149,16 @@ bool WebcamStreamSender::sendAccessUnit(const QByteArray& accessUnit, bool keyFr
             return false;
         }
         totalBytesSent += written;
+
+        // avoid bursts: at most 16 datagrams per millisecond (~150 Mbit/s).
+        // Busy-wait as sleeping is far too coarse on Windows
+        if (++sentPackets % 16 == 0)
+        {
+            const qint64 dueUsec = sentPackets * 1000 / 16;
+            while (pacing.nsecsElapsed() / 1000 < dueUsec)
+            {
+            }
+        }
         Q_EMIT datagramSent(written);
     }
 

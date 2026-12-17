@@ -76,8 +76,10 @@ bool WebcamH264Encoder::start(int width, int height, int framesPerSecond, QStrin
     // CRF controls visual quality instead of imposing a fixed bitrate ceiling.
     // The encoder can use more LAN bandwidth when motion or scene detail requires it.
     m_context->bit_rate = 0;
-    m_context->rc_max_rate = 0;
-    m_context->rc_buffer_size = 0;
+    // one lost datagram discards the whole frame, so keep frames (and especially
+    // key frames) small enough to get through switches and receive buffers
+    m_context->rc_max_rate = 10'000'000;
+    m_context->rc_buffer_size = 2'000'000;
     m_context->gop_size = qMax(1, m_framesPerSecond / 2);
     m_context->max_b_frames = 0;
     m_context->thread_count = 0;

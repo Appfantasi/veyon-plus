@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <QString>
+
 #include "ComputerControlInterface.h"
 #include "EnumHelper.h"
 #include "Feature.h"

@@ -99,16 +99,27 @@ jobs:
               # MSYS2 QCA CMake exports absolute /mingw64 paths. This CI image
               # uses the equivalent MinGW sysroot under /usr/x86_64-w64-mingw32.
               # Relocate those exported paths before loading the package config.
+              echo "=== Qt wrapper immediately before QCA path relocation ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
               find "$SYSROOT/lib/cmake/Qca-qt6" -type f -name "*.cmake" \
                 -exec sed -i "s|/mingw64|$SYSROOT|g" {} +
+              echo "=== Qt wrapper immediately after QCA path relocation ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
               test -f "$SYSROOT/lib/libqca-qt6.dll.a"
               grep -R "/mingw64" "$SYSROOT/lib/cmake/Qca-qt6" && exit 1 || true
+              echo "=== Qt wrapper after QCA path validation ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
 
               # The optional LDAP directory plugin needs an OpenLDAP cross-library
               # package that is not available in this image's MinGW64 repository.
               # Keep the rest of Veyon enabled for this Windows x64 build.
               CMAKE_FLAGS="-DWITH_LDAP=OFF"
               export CMAKE_FLAGS
+              echo "=== Qt wrapper immediately before build script call ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
               .ci/windows/build.sh x86_64
             '
       - name: Upload Windows x64 installer

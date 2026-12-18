@@ -30,15 +30,26 @@ jobs:
           submodules: recursive
       - name: Pull public MinGW and Qt 6 build image
         run: docker pull haffmans/mingw-qt5:qt6
-      - name: Verify Windows cross-build toolchain
+      - name: Diagnose Windows cross-build toolchain
         run: |
           docker run --rm --user root haffmans/mingw-qt5:qt6 bash -lc '
-            set -eu
-            test -x /usr/x86_64-w64-mingw32/bin/qt-cmake
-            test -x /usr/x86_64-w64-mingw32/bin/x86_64-w64-mingw32-g++
-            test -d /usr/x86_64-w64-mingw32/translations
-            command -v ninja
-            command -v makensis
+            set +e
+            echo "=== OS ==="
+            cat /etc/os-release
+            echo "=== PATH ==="
+            echo "$PATH"
+            echo "=== Qt CMake candidates ==="
+            command -v qt-cmake || true
+            find /usr /opt -type f -name qt-cmake 2>/dev/null | head -20
+            echo "=== MinGW compiler candidates ==="
+            command -v x86_64-w64-mingw32-g++ || true
+            find /usr /opt -type f -name "*w64* g++" -o -name "x86_64-w64-mingw32-g++" 2>/dev/null | head -20
+            echo "=== translations candidates ==="
+            find /usr /opt -type d -name translations 2>/dev/null | head -20
+            echo "=== build tools ==="
+            command -v ninja || true
+            command -v makensis || true
+            command -v cmake || true
           '
       - name: Build Windows x64 binaries
         run: |

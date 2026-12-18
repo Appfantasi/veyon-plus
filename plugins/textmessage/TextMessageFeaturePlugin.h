@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <QMutex>
+
 #include "Feature.h"
 #include "FeatureProviderInterface.h"
 
@@ -15,7 +17,8 @@ public:
 	enum class Argument {
 		Text,
 		Icon,
-		Title
+		Title,
+		Sender
 	};
 	Q_ENUM(Argument)
 
@@ -68,8 +71,21 @@ public:
 
 private:
 	enum class FeatureCommand {
-		ShowTextMessage
+		ShowTextMessage,
+		TeacherChatMessage,
+		StudentChatMessage,
+		ChatMessageReceived
 	};
+
+	bool handleFeatureMessageFromWorker(VeyonServerInterface& server,
+										const QString& authenticatedSessionUser,
+										const FeatureMessage& message) override;
+	void sendAsyncFeatureMessages(VeyonServerInterface& server,
+								  const MessageContext& messageContext) override;
+
+	QMutex m_chatQueueMutex;
+	QList<FeatureMessage> m_pendingChatMessages;
+	static constexpr int MaximumPendingChatMessages = 128;
 
 	const Feature m_textMessageFeature;
 	const FeatureList m_features;

@@ -212,7 +212,6 @@ jobs:
               set -x
               .ci/windows/build.sh x86_64
             ')
-            '
           docker cp "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" "$CONTAINER_ID:/tmp/Interception-v1.0.1.zip"
           docker start --attach "$CONTAINER_ID"
           docker rm "$CONTAINER_ID"

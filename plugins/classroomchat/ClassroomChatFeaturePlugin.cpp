@@ -343,8 +343,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			input->setMaxLength(MaximumMessageLength);
 			input->setPlaceholderText(tr("Scrivi al docente..."));
 			auto sendButton = new QPushButton(tr("Invia"), dialog);
+			auto helpButton = new QPushButton(tr("Chiedi aiuto"), dialog);
 			inputLayout->addWidget(input, 1);
 			inputLayout->addWidget(sendButton);
+			inputLayout->addWidget(helpButton);
 			layout->addLayout(inputLayout);
 
 			m_studentDialog = dialog;
@@ -352,6 +354,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			m_studentInput = input;
 			connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 			connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
+			connect(helpButton, &QPushButton::clicked, this, [this]() {
+				if (m_studentInput)
+				{
+					m_studentInput->setText(tr("Ho bisogno di aiuto."));
+					sendStudentMessage();
+				}
+			});
 			connect(dialog, &QDialog::finished, this, [this](int) {
 				if (m_worker && m_studentConversationId.isNull() == false)
 				{

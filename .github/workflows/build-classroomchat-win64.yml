@@ -27,7 +27,11 @@ jobs:
       - name: Checkout Veyon 4.11.7 sources
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
+
+      - name: Initialize required libvncserver submodule
+        shell: pwsh
+        run: git submodule update --init 3rdparty/libvncserver
 
       - name: Install MinGW UCRT64, Qt 6 and build dependencies
         uses: msys2/setup-msys2@v2

@@ -62,7 +62,7 @@ jobs:
               git config --global --add safe.directory /workspace
 
               # Set optional feature flags before touching the Qt sysroot.
-              CMAKE_FLAGS="-DWITH_LDAP=OFF"
+              CMAKE_FLAGS="-DWITH_LDAP=OFF -DWITH_WEBAPI=OFF"
               export CMAKE_FLAGS
 
               SYSROOT=/usr/x86_64-w64-mingw32

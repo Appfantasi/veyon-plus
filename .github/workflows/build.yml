@@ -98,13 +98,16 @@ jobs:
           echo "=== Download pinned Interception SDK on runner host ==="
           curl -fsSL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip"
           echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" | sha256sum -c -
-          docker run --rm --user root \
+          # Stream the SDK archive through stdin: this avoids host/container
+          # bind-mount visibility and user-namespace permission differences.
+          cat "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" | docker run --rm --user root -i \
             -v "$GITHUB_WORKSPACE:/workspace" \
-            -v "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip:/tmp/Interception-v1.0.1.zip:ro" \
             -w /workspace \
             haffmans/mingw-qt5:qt6 \
             bash -lc '
               set -e
+              cat > /tmp/Interception-v1.0.1.zip
+              test -s /tmp/Interception-v1.0.1.zip
               git config --global --add safe.directory /workspace
 
               # Set optional feature flags before touching the Qt sysroot.

@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+// Winsock2 must precede any Windows header (including those pulled in by Qt).
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 #include <QHostAddress>
 #include <QRegularExpression>
 #include <QTcpSocket>

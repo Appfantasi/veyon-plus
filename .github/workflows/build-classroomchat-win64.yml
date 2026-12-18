@@ -37,6 +37,10 @@ jobs:
         shell: pwsh
         run: git submodule update --init 3rdparty/kldap
 
+      - name: Initialize required UltraVNC submodule
+        shell: pwsh
+        run: git submodule update --init 3rdparty/ultravnc
+
       - name: Install MinGW UCRT64, Qt 6 and build dependencies
         uses: msys2/setup-msys2@v2
         with:

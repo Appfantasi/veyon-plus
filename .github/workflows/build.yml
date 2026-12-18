@@ -17,8 +17,24 @@ jobs:
     container: veyon/ci.linux.${{matrix.dist}}
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: recursive
+      - name: Fetch submodules with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule sync --recursive
+          for attempt in 1 2 3 4 5; do
+            echo "Submodule fetch attempt $attempt/5"
+            if GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule update --init --recursive; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 15))
+              echo "Submodule fetch failed; retrying in ${delay}s"
+              sleep "$delay"
+            fi
+          done
+          echo "Unable to fetch all submodules after 5 attempts" >&2
+          exit 1
       - run: git config --global --add safe.directory $GITHUB_WORKSPACE
       - run: .ci/linux.${{matrix.dist}}/script.sh $GITHUB_WORKSPACE /tmp
 
@@ -26,8 +42,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: recursive
+      - name: Fetch submodules with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule sync --recursive
+          for attempt in 1 2 3 4 5; do
+            echo "Submodule fetch attempt $attempt/5"
+            if GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule update --init --recursive; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 15))
+              echo "Submodule fetch failed; retrying in ${delay}s"
+              sleep "$delay"
+            fi
+          done
+          echo "Unable to fetch all submodules after 5 attempts" >&2
+          exit 1
       - name: Pull public MinGW and Qt 6 build image
         run: docker pull haffmans/mingw-qt5:qt6
       - name: Diagnose Windows cross-build toolchain

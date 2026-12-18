@@ -63,6 +63,20 @@ jobs:
             mingw-w64-ucrt-x86_64-cyrus-sasl
             mingw-w64-ucrt-x86_64-pkgconf
 
+      - name: Build static Interception library
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/.ci-tmp/interception/include" "$PWD/.ci-tmp/interception/lib"
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.h -o .ci-tmp/interception/include/interception.h
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.c -o .ci-tmp/interception/interception.c
+          test -s .ci-tmp/interception/include/interception.h
+          test -s .ci-tmp/interception/interception.c
+          gcc -DINTERCEPTION_STATIC -I"$PWD/.ci-tmp/interception/include" -c .ci-tmp/interception/interception.c -o .ci-tmp/interception/interception.o
+          ar rcs .ci-tmp/interception/lib/libinterception.a .ci-tmp/interception/interception.o
+          test -s .ci-tmp/interception/lib/libinterception.a
+          ar t .ci-tmp/interception/lib/libinterception.a
+
       - name: Configure Veyon and Classroom Chat
         shell: msys2 {0}
         run: |
@@ -76,7 +90,10 @@ jobs:
             -DWITH_TESTS=OFF \
             -DWITH_PCH=OFF \
             -DWITH_UNITY_BUILD=OFF \
-            -DWITH_LTO=OFF
+            -DWITH_LTO=OFF \
+            -DINTERCEPTION_LIBRARY:FILEPATH="$PWD/.ci-tmp/interception/lib/libinterception.a" \
+            -DCMAKE_C_FLAGS="-I$PWD/.ci-tmp/interception/include" \
+            -DCMAKE_CXX_FLAGS="-I$PWD/.ci-tmp/interception/include"
 
       - name: Build Classroom Chat DLL
         shell: msys2 {0}

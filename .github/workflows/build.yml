@@ -105,7 +105,11 @@ jobs:
             -w /workspace \
             haffmans/mingw-qt5:qt6 \
             bash -lc '
-              set -e
+              set -Eeuo pipefail
+              trap "rc=\$?; echo CONTAINER_ERROR rc=\$rc line=\$LINENO command=\$BASH_COMMAND" ERR
+              echo "=== CONTAINER SCRIPT STARTED ==="
+              echo "=== Verify Interception archive inside container ==="
+              ls -l /tmp/Interception-v1.0.1.zip || true
               test -s /tmp/Interception-v1.0.1.zip
               git config --global --add safe.directory /workspace
 
@@ -212,9 +216,29 @@ jobs:
               set -x
               .ci/windows/build.sh x86_64
             ')
+          echo "=== Docker create result ==="
+          test -n "$CONTAINER_ID"
+          echo "Container ID: $CONTAINER_ID"
+          echo "=== Copy Interception archive into container ==="
           docker cp "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" "$CONTAINER_ID:/tmp/Interception-v1.0.1.zip"
-          docker start --attach "$CONTAINER_ID"
-          docker rm "$CONTAINER_ID"
+          echo "=== Verify copied archive by copying it back ==="
+          docker cp "$CONTAINER_ID:/tmp/Interception-v1.0.1.zip" "$GITHUB_WORKSPACE/.ci-tmp/Interception-container-copy.zip"
+          cmp "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" "$GITHUB_WORKSPACE/.ci-tmp/Interception-container-copy.zip"
+          echo "Container archive copy verified."
+          echo "=== Start Windows build container ==="
+          if docker start --attach "$CONTAINER_ID"; then
+            echo "Container build completed successfully."
+            docker rm "$CONTAINER_ID"
+          else
+            BUILD_RC=$?
+            echo "Container build failed with exit code $BUILD_RC."
+            echo "=== Container logs ==="
+            docker logs "$CONTAINER_ID" || true
+            echo "=== Container state ==="
+            docker inspect --format '{{json .State}}' "$CONTAINER_ID" || true
+            docker rm "$CONTAINER_ID" || true
+            exit "$BUILD_RC"
+          fi
       - name: Upload Windows x64 installer
         uses: actions/upload-artifact@v4
         with:

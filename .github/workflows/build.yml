@@ -120,6 +120,30 @@ jobs:
               ls -l /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake || true
               test -e /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake
 
+              # Restore the upstream Interception SDK and installer required by
+              # Veyon's Windows input-locking backend. Pin the official v1.0.1 archive.
+              INTERCEPTION_ARCHIVE=/tmp/Interception-v1.0.1.zip
+              INTERCEPTION_EXTRACT=/tmp/interception-v1.0.1
+              curl -fsSL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o "$INTERCEPTION_ARCHIVE"
+              echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $INTERCEPTION_ARCHIVE" | sha256sum -c -
+              mkdir -p "$INTERCEPTION_EXTRACT" /workspace/3rdparty/interception "$SYSROOT/include" "$SYSROOT/lib"
+              unzip -q "$INTERCEPTION_ARCHIVE" -d "$INTERCEPTION_EXTRACT"
+              INTERCEPTION_HEADER=$(find "$INTERCEPTION_EXTRACT" -type f -name interception.h -print -quit)
+              INTERCEPTION_SOURCE=$(find "$INTERCEPTION_EXTRACT" -type f -name interception.c -print -quit)
+              INTERCEPTION_INSTALLER=$(find "$INTERCEPTION_EXTRACT" -type f -iname install-interception.exe -print -quit)
+              test -n "$INTERCEPTION_HEADER"
+              test -n "$INTERCEPTION_SOURCE"
+              test -n "$INTERCEPTION_INSTALLER"
+              cp "$INTERCEPTION_HEADER" "$SYSROOT/include/interception.h"
+              x86_64-w64-mingw32-gcc -I"$(dirname "$INTERCEPTION_HEADER")" -c "$INTERCEPTION_SOURCE" -o /tmp/interception.o
+              x86_64-w64-mingw32-ar rcs "$SYSROOT/lib/libinterception.a" /tmp/interception.o
+              cp -r "$(dirname "$INTERCEPTION_INSTALLER")/." /workspace/3rdparty/interception/
+              INTERCEPTION_DLL=$(find "$INTERCEPTION_EXTRACT" -type f -path "*/x64/interception.dll" -print -quit)
+              if [ -n "$INTERCEPTION_DLL" ]; then cp "$INTERCEPTION_DLL" /workspace/3rdparty/interception/; fi
+              test -f /workspace/3rdparty/interception/install-interception.exe
+              test -f "$SYSROOT/include/interception.h"
+              test -f "$SYSROOT/lib/libinterception.a"
+
               # The optional LDAP directory plugin remains disabled for this
               # Windows x64 cross-build; Linux builds keep their default settings.
               echo "=== Final Qt wrapper check before build ==="

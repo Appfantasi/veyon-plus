@@ -71,6 +71,7 @@ public:
 	}
 
 	const FeatureList& featureList() const override;
+	QStringList sensitiveArguments(Feature::Uid featureUid) const override;
 	bool controlFeature(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
 						const ComputerControlInterfaceList& computerControlInterfaces) override;
 

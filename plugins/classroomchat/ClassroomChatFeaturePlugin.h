@@ -31,6 +31,8 @@ public:
 		OpenConversation = 1,
 		TeacherText,
 		StudentText,
+		StudentHelpRequest,
+		Initialize,
 		CloseConversation
 	};
 	Q_ENUM(Command)
@@ -81,6 +83,8 @@ public:
 							  const FeatureMessage& message) override;
 	bool handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message) override;
 	bool handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message) override;
+	void sendAsyncFeatureMessages(VeyonServerInterface& server, const MessageContext& messageContext) override;
+	bool isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const override;
 
 private:
 	static constexpr int MaximumMessageLength = 2000;
@@ -89,6 +93,7 @@ private:
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendStudentMessage();
+	void showStudentDialog();
 
 	const Feature m_chatFeature;
 	const FeatureList m_features;
@@ -107,4 +112,6 @@ private:
 
 	// A separate service instance stores the authenticated master connection for each chat session.
 	QMap<QUuid, MessageContext> m_conversationContexts;
+	QList<MessageContext> m_masterContexts;
+	QList<FeatureMessage> m_pendingHelpRequests;
 };

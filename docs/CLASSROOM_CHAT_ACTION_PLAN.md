@@ -98,7 +98,13 @@ Realizzare una messaggistica integrata con Veyon che consenta al docente di comu
 
 - [x] Confermata la compilazione Windows x64 della DLL e dell'installer standalone Classroom Chat (run GitHub Actions 50389935898, commit `df814bca7c636423ef67130906ce66a880405633`).
 - [x] Salvato questo piano nel repository.
-- [ ] Completare l'audit del codice esistente e del contesto autenticato server-side.
+- [x] Prima ricognizione del plugin esistente: sono presenti i comandi Initialize, OpenConversation, TeacherText, StudentText, StudentHelpRequest e CloseConversation.
+- [x] Verificato che il server associa gli ID delle conversazioni ai MessageContext e inoltra le risposte dello studente al contesto che ha aperto la conversazione.
+- [ ] Completare l'audit del contesto autenticato server-side e del ciclo di vita delle connessioni.
+
+### Risultato della prima ricognizione tecnica
+
+Il codice attuale implementa uno scheletro di chat docente–studente e richieste di aiuto. Non esistono ancora comandi o stato per autorizzare chat tra studenti, coppie, gruppi, sospensioni o blocchi. La ricezione dei messaggi dal worker non espone direttamente un identificatore di destinatario: prima di aggiungere il routing peer-to-peer occorre verificare come Veyon lega ogni worker/sessione al computer autenticato, così da non fidarsi di un nome o ID dichiarato dal client. Per questo motivo la chat tra studenti resterà disattivata finché il controllo server-side non sarà implementato e testato.
 - [ ] Implementare modello conversazioni e autorizzazioni lato server.
 - [ ] Implementare UI docente e gestione permessi.
 - [ ] Implementare UI studente persistente e chat tra studenti autorizzata.

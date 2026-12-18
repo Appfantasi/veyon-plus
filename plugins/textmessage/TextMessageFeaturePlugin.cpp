@@ -96,6 +96,33 @@ bool TextMessageFeaturePlugin::startFeature(VeyonMasterInterface& master, const 
 
 
 
+bool TextMessageFeaturePlugin::registerChatSubscriber(VeyonServerInterface& server,
+												 const MessageContext& messageContext)
+{
+	if (server.authenticatedClientUser(messageContext).isEmpty() || messageContext.connection() == nullptr)
+	{
+		return false;
+	}
+
+	if (m_disconnectHandlerConnected == false)
+	{
+		connect(&server, &VeyonServerInterface::clientConnectionClosed, this, [this](QObject* connection) {
+			QMutexLocker locker(&m_chatQueueMutex);
+			m_pendingChatMessages.remove(connection);
+		});
+		m_disconnectHandlerConnected = true;
+	}
+
+	QMutexLocker locker(&m_chatQueueMutex);
+	if (m_pendingChatMessages.contains(messageContext.connection()) == false)
+	{
+		m_pendingChatMessages.insert(messageContext.connection(), {});
+	}
+	return true;
+}
+
+
+
 bool TextMessageFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 													const MessageContext& messageContext,
 													const FeatureMessage& message)
@@ -104,13 +131,20 @@ bool TextMessageFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server
 
 	if (m_textMessageFeature.uid() == message.featureUid())
 	{
+		if (message.command<FeatureCommand>() == FeatureCommand::TeacherChatSubscribe)
+		{
+			registerChatSubscriber(server, messageContext);
+			return true;
+		}
+
 		if (message.command<FeatureCommand>() == FeatureCommand::TeacherChatMessage)
 		{
 			const auto teacher = server.authenticatedClientUser(messageContext);
 			const auto text = message.argument(Argument::Text).toString().trimmed();
-			if (teacher.isEmpty() || text.isEmpty() || text.size() > TextMessageSanitizer::MaxTextLength)
+			if (teacher.isEmpty() || text.isEmpty() || text.size() > TextMessageSanitizer::MaxTextLength ||
+				registerChatSubscriber(server, messageContext) == false)
 			{
-				vWarning() << "rejecting chat message from unauthenticated teacher or invalid text";
+				vWarning() << "rejecting chat message from unauthenticated teacher, invalid connection or invalid text";
 				return true;
 			}
 
@@ -158,12 +192,16 @@ bool TextMessageFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterfa
 		 .addArgument(Argument::Sender, authenticatedSessionUser);
 
 	QMutexLocker locker(&m_chatQueueMutex);
-	if (m_pendingChatMessages.size() >= MaximumPendingChatMessages)
+	for (auto it = m_pendingChatMessages.begin(); it != m_pendingChatMessages.end(); ++it)
 	{
-		vWarning() << "chat queue full; dropping oldest pending message";
-		m_pendingChatMessages.removeFirst();
+		auto& queue = it.value();
+		if (queue.size() >= MaximumPendingChatMessages)
+		{
+			vWarning() << "chat queue full for teacher connection; dropping oldest pending message";
+			queue.removeFirst();
+		}
+		queue.append(event);
 	}
-	m_pendingChatMessages.append(event);
 	return true;
 }
 
@@ -172,8 +210,9 @@ bool TextMessageFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterfa
 void TextMessageFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
 														const MessageContext& messageContext)
 {
-	// Async messages are delivered only to an authenticated Veyon Master connection.
-	if (server.authenticatedClientUser(messageContext).isEmpty())
+	// Deliver only to a connection which explicitly subscribed to the teacher chat.
+	auto recipient = messageContext.connection();
+	if (recipient == nullptr || server.authenticatedClientUser(messageContext).isEmpty())
 	{
 		return;
 	}
@@ -181,20 +220,22 @@ void TextMessageFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& se
 	FeatureMessage event;
 	{
 		QMutexLocker locker(&m_chatQueueMutex);
-		if (m_pendingChatMessages.isEmpty())
+		auto it = m_pendingChatMessages.find(recipient);
+		if (it == m_pendingChatMessages.end() || it.value().isEmpty())
 		{
 			return;
 		}
-		event = m_pendingChatMessages.first();
-		m_pendingChatMessages.removeFirst();
+		event = it.value().first();
+		it.value().removeFirst();
 	}
 
 	if (server.sendFeatureMessageReply(messageContext, event) == false)
 	{
 		QMutexLocker locker(&m_chatQueueMutex);
-		if (m_pendingChatMessages.size() < MaximumPendingChatMessages)
+		auto it = m_pendingChatMessages.find(recipient);
+		if (it != m_pendingChatMessages.end() && it.value().size() < MaximumPendingChatMessages)
 		{
-			m_pendingChatMessages.prepend(event);
+			it.value().prepend(event);
 		}
 	}
 }

@@ -68,8 +68,9 @@ jobs:
                 https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst \
                 -o "$LZO_PACKAGE"
               echo "445115c31e91486801af9493278c0eb86c6194c2644a54e92d5afac10edea630  $LZO_PACKAGE" | sha256sum -c -
-              mkdir -p /usr/x86_64-w64-mingw32
-              tar --zstd -xf "$LZO_PACKAGE" -C /usr/x86_64-w64-mingw32 --strip-components=1
+              mkdir -p /tmp/lzo-package-root /usr/x86_64-w64-mingw32
+              tar --zstd -xf "$LZO_PACKAGE" -C /tmp/lzo-package-root --strip-components=1
+              cp -a /tmp/lzo-package-root/. /usr/x86_64-w64-mingw32/
 
               # Install the Windows x64 Qt 6 QCA package required by Veyon's TLS layer.
               # Pin the archive and verify its checksum before extracting it into the target sysroot.
@@ -78,8 +79,9 @@ jobs:
                 https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst \
                 -o "$QCA_PACKAGE"
               echo "ba7fb437971f0fa6f3cdbeb835a79a07f72b70903c8df1bf80db4943e5a0a5cf  $QCA_PACKAGE" | sha256sum -c -
-              mkdir -p /usr/x86_64-w64-mingw32
-              tar --zstd -xf "$QCA_PACKAGE" -C /usr/x86_64-w64-mingw32 --strip-components=1
+              mkdir -p /tmp/qca-package-root /usr/x86_64-w64-mingw32
+              tar --zstd -xf "$QCA_PACKAGE" -C /tmp/qca-package-root --strip-components=1
+              cp -a /tmp/qca-package-root/. /usr/x86_64-w64-mingw32/
 
               test -f /usr/x86_64-w64-mingw32/lib/cmake/Qca-qt6/Qca-qt6Config.cmake
               .ci/windows/build.sh x86_64

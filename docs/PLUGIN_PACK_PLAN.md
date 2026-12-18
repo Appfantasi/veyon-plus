@@ -99,12 +99,18 @@ Ogni directory plugin contiene CMakeLists.txt e sorgenti autonomi. La discovery 
 - Disinstallazione rimuove solo la DLL del plugin installato.
 - Test funzionali docente/studente su LAN Windows 11 prima della distribuzione in laboratorio.
 
-## Fasi
+## Stato di avanzamento
 
-- Fase A: inventario API, interfacce Master/Server/Worker e pipeline x64.
-- Fase B: Classroom Chat end-to-end come plugin pilota.
+- Fase A: completata a livello di analisi delle interfacce Veyon 4.11.7 (PluginInterface, FeatureProviderInterface, FeatureMessage, MessageContext e FeatureWorkerManager).
+- Fase B: Classroom Chat — prima implementazione sorgente inserita nel ramo. Include finestra docente non modale, apertura chat sul client, invio docente-studente, risposta studente-docente instradata tramite il contesto autenticato della connessione e installer Inno Setup separato.
+- Fase B: compilazione e test runtime ancora da eseguire. Il flusso attuale apre la finestra studente quando il docente avvia la chat; la finestra sempre disponibile all'accesso e la richiesta di aiuto spontanea prima dell'apertura docente restano da implementare.
+- La pipeline Windows x64 del solo Classroom Chat è stata aggiunta, ma non è ancora stata verificata con un'esecuzione completata.
+
+## Fasi successive
+
+- Fase B1: compilare e correggere Classroom Chat; testare chat privata con un PC e con più PC selezionati; completare richiesta di aiuto spontanea.
 - Fase C: Quiz, Application Control e Monitoring Plus.
-- Fase D: File Distribution con controlli di sicurezza.
+- Fase D: File Distribution con controlli di sicurezza, riutilizzando le API di trasferimento esistenti quando appropriato.
 - Fase E: Teacher Webcam (acquisizione, trasporto, ricezione e test rete).
 - Fase F: installer separati, test d'installazione/disinstallazione e release.
 

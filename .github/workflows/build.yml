@@ -169,8 +169,8 @@ jobs:
               test -e /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake
 
               # Restore the upstream Interception SDK and installer required by
-              # Veyon's Windows input-locking backend. Keep SDK files outside the
-              # image's protected MinGW sysroot and expose them through compiler paths.
+              # Veyon Windows input-locking backend. Keep SDK files outside the
+              # protected MinGW sysroot of the image and expose them through compiler paths.
               # Use bind-mounted workspace paths: /tmp may be non-writable in rootless containers.
               INTERCEPTION_ARCHIVE=/tmp/Interception-v1.0.1.zip
               INTERCEPTION_EXTRACT=/workspace/.ci-tmp/interception-extract

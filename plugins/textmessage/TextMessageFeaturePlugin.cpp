@@ -114,9 +114,9 @@ bool TextMessageFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server
 				return true;
 			}
 
-			auto forwarded = FeatureMessage{m_textMessageFeature.uid(), FeatureCommand::TeacherChatMessage}
-								 .addArgument(Argument::Text, text)
-								 .addArgument(Argument::Sender, teacher);
+			FeatureMessage forwarded{m_textMessageFeature.uid(), FeatureCommand::TeacherChatMessage};
+			forwarded.addArgument(Argument::Text, text)
+					 .addArgument(Argument::Sender, teacher);
 			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(forwarded);
 			return true;
 		}
@@ -153,9 +153,9 @@ bool TextMessageFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterfa
 	}
 
 	// The sender name comes from the authenticated session worker record, not from the payload.
-	auto event = FeatureMessage{m_textMessageFeature.uid(), FeatureCommand::ChatMessageReceived}
-					 .addArgument(Argument::Text, text)
-					 .addArgument(Argument::Sender, authenticatedSessionUser);
+	FeatureMessage event{m_textMessageFeature.uid(), FeatureCommand::ChatMessageReceived};
+	event.addArgument(Argument::Text, text)
+		 .addArgument(Argument::Sender, authenticatedSessionUser);
 
 	QMutexLocker locker(&m_chatQueueMutex);
 	if (m_pendingChatMessages.size() >= MaximumPendingChatMessages)
@@ -185,7 +185,8 @@ void TextMessageFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& se
 		{
 			return;
 		}
-		event = m_pendingChatMessages.takeFirst();
+		event = m_pendingChatMessages.first();
+		m_pendingChatMessages.removeFirst();
 	}
 
 	if (server.sendFeatureMessageReply(messageContext, event) == false)

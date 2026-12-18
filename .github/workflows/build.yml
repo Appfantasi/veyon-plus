@@ -24,14 +24,29 @@ jobs:
 
   build-windows-x64:
     runs-on: ubuntu-latest
-    container: registry.gitlab.com/veyon/ci-mingw-w64:main
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - run: git config --global --add safe.directory $GITHUB_WORKSPACE
+      - name: Authenticate to GitLab Container Registry
+        env:
+          REGISTRY_USER: ${{ secrets.GITLAB_REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$REGISTRY_USER" ] || [ -z "$REGISTRY_TOKEN" ]; then
+            echo "Missing GitHub Actions secrets: GITLAB_REGISTRY_USER and GITLAB_REGISTRY_TOKEN (token needs read_registry)." >&2
+            exit 1
+          fi
+          printf '%s' "$REGISTRY_TOKEN" | docker login registry.gitlab.com --username "$REGISTRY_USER" --password-stdin
+      - name: Pull Windows cross-build image
+        run: docker pull registry.gitlab.com/veyon/ci-mingw-w64:main
       - name: Build Windows x64 binaries
-        run: .ci/windows/build.sh x86_64
+        run: |
+          docker run --rm \\
+            -v "$GITHUB_WORKSPACE:/workspace" \\
+            -w /workspace \\
+            registry.gitlab.com/veyon/ci-mingw-w64:main \\
+            .ci/windows/build.sh x86_64
       - name: Upload Windows x64 installer
         uses: actions/upload-artifact@v4
         with:

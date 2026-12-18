@@ -127,7 +127,10 @@ bool TextMessageFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server
 													const MessageContext& messageContext,
 													const FeatureMessage& message)
 {
-	Q_UNUSED(messageContext)
+	// A connected Veyon Master becomes a chat recipient as soon as it sends an
+	// authenticated feature request. This lets unsolicited student help requests
+	// reach the teacher even before the teacher sends the first chat message.
+	registerChatSubscriber(server, messageContext);
 
 	if (m_textMessageFeature.uid() == message.featureUid())
 	{

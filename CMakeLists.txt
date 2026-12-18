@@ -19,6 +19,7 @@ option(WITH_FUZZERS "Build LLVM fuzzer tests (implies WITH_TESTS=ON)" OFF)
 # security fixes of LibVNCServer/LibVNCClient don't depend on the libraries of the system or toolchain
 option(WITH_BUNDLED_LIBVNC "Build with bundled LibVNCServer/Client" ON)
 option(WITH_WEBAPI "Build WebAPI plugin" ON)
+option(WITH_LDAP "Build LDAP directory plugin" ON)
 
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/modules ${CMAKE_MODULE_PATH})
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")

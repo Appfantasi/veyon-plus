@@ -90,6 +90,11 @@ jobs:
               test -f "$SYSROOT/lib/libqca-qt6.dll.a"
               grep -R "/mingw64" "$SYSROOT/lib/cmake/Qca-qt6" && exit 1 || true
 
+              # The optional LDAP directory plugin needs an OpenLDAP cross-library
+              # package that is not available in this image's MinGW64 repository.
+              # Keep the rest of Veyon enabled for this Windows x64 build.
+              CMAKE_FLAGS="-DWITH_LDAP=OFF"
+              export CMAKE_FLAGS
               .ci/windows/build.sh x86_64
             '
       - name: Upload Windows x64 installer

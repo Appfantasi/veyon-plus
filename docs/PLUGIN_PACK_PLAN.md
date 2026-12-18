@@ -102,9 +102,9 @@ Ogni directory plugin contiene CMakeLists.txt e sorgenti autonomi. La discovery 
 ## Stato di avanzamento
 
 - Fase A: completata a livello di analisi delle interfacce Veyon 4.11.7 (PluginInterface, FeatureProviderInterface, FeatureMessage, MessageContext e FeatureWorkerManager).
-- Fase B: Classroom Chat — prima implementazione sorgente inserita nel ramo. Include finestra docente non modale, apertura chat sul client, invio docente-studente, risposta studente-docente instradata tramite il contesto autenticato della connessione e installer Inno Setup separato.
-- Fase B: compilazione e test runtime ancora da eseguire. Il flusso attuale apre la finestra studente quando il docente avvia la chat; la finestra sempre disponibile all'accesso e la richiesta di aiuto spontanea prima dell'apertura docente restano da implementare.
-- La pipeline Windows x64 del solo Classroom Chat è stata aggiunta, ma non è ancora stata verificata con un'esecuzione completata.
+- Fase B: Classroom Chat — prima implementazione sorgente inserita nel ramo. Include finestra docente non modale, finestra studente persistente avviata quando Veyon Master sincronizza il PC, messaggi bidirezionali e richieste di aiuto spontanee inoltrate al Master (con coda se il Master non è collegato in quel momento).
+- Fase B: installer Inno Setup separato e pipeline Windows x64 del solo Classroom Chat aggiunti.
+- Fase B: compilazione e test runtime ancora da completare; l'implementazione non va ancora distribuita sui PC del laboratorio.
 
 ## Fasi successive
 

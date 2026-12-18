@@ -21,3 +21,155 @@ jobs:
           submodules: recursive
       - run: git config --global --add safe.directory $GITHUB_WORKSPACE
       - run: .ci/linux.${{matrix.dist}}/script.sh $GITHUB_WORKSPACE /tmp
+
+  build-windows-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Pull public MinGW and Qt 6 build image
+        run: docker pull haffmans/mingw-qt5:qt6
+      - name: Diagnose Windows cross-build toolchain
+        run: |
+          docker run --rm --user root haffmans/mingw-qt5:qt6 bash -lc '
+            set +e
+            echo "=== OS ==="
+            cat /etc/os-release
+            echo "=== PATH ==="
+            echo "$PATH"
+            echo "=== Qt CMake candidates ==="
+            command -v qt-cmake || true
+            find /usr /opt -type f -name qt-cmake 2>/dev/null | head -20
+            echo "=== MinGW compiler candidates ==="
+            command -v x86_64-w64-mingw32-g++ || true
+            find /usr /opt -type f -name "x86_64-w64-mingw32-g++" 2>/dev/null | head -20
+            echo "=== translations candidates ==="
+            find /usr /opt -type d -name translations 2>/dev/null | head -20
+            echo "=== build tools ==="
+            command -v ninja || true
+            command -v makensis || true
+            command -v cmake || true
+          '
+      - name: Build Windows x64 binaries
+        run: |
+          # Prepare the bind-mounted destination on the GitHub runner host;
+          # the container's root user may be remapped and unable to mkdir there.
+          mkdir -p "$GITHUB_WORKSPACE/3rdparty/interception"
+          docker run --rm --user root \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            haffmans/mingw-qt5:qt6 \
+            bash -lc '
+              set -e
+              git config --global --add safe.directory /workspace
+
+              # Set optional feature flags before touching the Qt sysroot.
+              CMAKE_FLAGS="-DWITH_LDAP=OFF -DWITH_WEBAPI=OFF"
+              export CMAKE_FLAGS
+
+              SYSROOT=/usr/x86_64-w64-mingw32
+              mkdir -p "$SYSROOT" /tmp/lzo-package-root /tmp/qca-package-root
+
+              echo "=== Qt wrapper before package installation ==="
+              ls -la "$SYSROOT/lib/qt6/bin" || true
+              readlink -f "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+
+
+              # Download and install the pinned MinGW LZO development package.
+              LZO_PACKAGE=/tmp/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst
+              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst -o "$LZO_PACKAGE"
+              echo "445115c31e91486801af9493278c0eb86c6194c2644a54e92d5afac10edea630  $LZO_PACKAGE" | sha256sum -c -
+              tar --zstd -xf "$LZO_PACKAGE" -C /tmp/lzo-package-root --strip-components=1
+              cp -rn /tmp/lzo-package-root/. "$SYSROOT/"
+              echo "=== Qt wrapper after LZO installation ==="
+              ls -la "$SYSROOT/lib/qt6/bin" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+
+
+              # Download and install the pinned Qt 6 QCA package.
+              QCA_PACKAGE=/tmp/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst
+              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst -o "$QCA_PACKAGE"
+              echo "ba7fb437971f0fa6f3cdbeb835a79a07f72b70903c8df1bf80db4943e5a0a5cf  $QCA_PACKAGE" | sha256sum -c -
+              test -s "$QCA_PACKAGE"
+              echo "QCA archive=$QCA_PACKAGE; extraction target=/tmp/qca-package-root"
+              tar --zstd -xf "$QCA_PACKAGE" --directory=/tmp/qca-package-root --strip-components=1
+              cp -rn /tmp/qca-package-root/. "$SYSROOT/"
+              echo "=== Qt wrapper after QCA installation ==="
+              ls -la "$SYSROOT/lib/qt6/bin" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+
+
+              test -f "$SYSROOT/lib/cmake/Qca-qt6/Qca-qt6Config.cmake"
+
+              # MSYS2 QCA CMake exports absolute /mingw64 paths. This CI image
+              # uses the equivalent MinGW sysroot under /usr/x86_64-w64-mingw32.
+              # Relocate those exported paths before loading the package config.
+              echo "=== Qt wrapper immediately before QCA path relocation ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              find "$SYSROOT/lib/cmake/Qca-qt6" -type f -name "*.cmake" \
+                -exec sed -i "s|/mingw64|$SYSROOT|g" {} +
+              echo "=== Qt wrapper immediately after QCA path relocation ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+              test -f "$SYSROOT/lib/libqca-qt6.dll.a"
+              echo "=== QCA exported path check ==="
+              if grep -R -n "/mingw64" "$SYSROOT/lib/cmake/Qca-qt6"; then
+                echo "QCA CMake exports still contain /mingw64" >&2
+                exit 1
+              fi
+              echo "=== Qt wrapper immediately after QCA path check ==="
+              ls -l /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake || true
+              test -e /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake
+
+              # Restore the upstream Interception SDK and installer required by
+              # Veyon's Windows input-locking backend. Keep SDK files outside the
+              # image's protected MinGW sysroot and expose them through compiler paths.
+              INTERCEPTION_ARCHIVE=/tmp/Interception-v1.0.1.zip
+              INTERCEPTION_EXTRACT=/tmp/interception-v1.0.1
+              INTERCEPTION_PREFIX=/tmp/interception-prefix
+              echo "=== Download pinned Interception SDK ==="
+              curl -fsSL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o "$INTERCEPTION_ARCHIVE"
+              echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $INTERCEPTION_ARCHIVE" | sha256sum -c -
+              echo "=== Prepare writable Interception staging paths ==="
+              mkdir -p "$INTERCEPTION_EXTRACT"
+              mkdir -p "$INTERCEPTION_PREFIX/include"
+              mkdir -p "$INTERCEPTION_PREFIX/lib"
+              unzip -q "$INTERCEPTION_ARCHIVE" -d "$INTERCEPTION_EXTRACT"
+              INTERCEPTION_HEADER=$(find "$INTERCEPTION_EXTRACT" -type f -name interception.h -print -quit)
+              INTERCEPTION_SOURCE=$(find "$INTERCEPTION_EXTRACT" -type f -name interception.c -print -quit)
+              INTERCEPTION_INSTALLER=$(find "$INTERCEPTION_EXTRACT" -type f -iname install-interception.exe -print -quit)
+              test -n "$INTERCEPTION_HEADER"
+              test -n "$INTERCEPTION_SOURCE"
+              test -n "$INTERCEPTION_INSTALLER"
+              cp "$INTERCEPTION_HEADER" "$INTERCEPTION_PREFIX/include/interception.h"
+              x86_64-w64-mingw32-gcc -I"$INTERCEPTION_PREFIX/include" -c "$INTERCEPTION_SOURCE" -o /tmp/interception.o
+              x86_64-w64-mingw32-ar rcs "$INTERCEPTION_PREFIX/lib/libinterception.a" /tmp/interception.o
+              cp -r "$(dirname "$INTERCEPTION_INSTALLER")/." /workspace/3rdparty/interception/
+              INTERCEPTION_DLL=$(find "$INTERCEPTION_EXTRACT" -type f -path "*/x64/interception.dll" -print -quit)
+              if [ -n "$INTERCEPTION_DLL" ]; then cp "$INTERCEPTION_DLL" /workspace/3rdparty/interception/; fi
+              test -f /workspace/3rdparty/interception/install-interception.exe
+              test -f "$INTERCEPTION_PREFIX/include/interception.h"
+              test -f "$INTERCEPTION_PREFIX/lib/libinterception.a"
+              export CPATH="$INTERCEPTION_PREFIX/include${CPATH:+:$CPATH}"
+              export LIBRARY_PATH="$INTERCEPTION_PREFIX/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+              CMAKE_FLAGS="$CMAKE_FLAGS -DCMAKE_INCLUDE_PATH=$INTERCEPTION_PREFIX/include -DCMAKE_LIBRARY_PATH=$INTERCEPTION_PREFIX/lib"
+              export CMAKE_FLAGS
+
+              # The optional LDAP directory plugin remains disabled for this
+              # Windows x64 cross-build; Linux builds keep their default settings.
+              echo "=== Final Qt wrapper check before build ==="
+              ls -l /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake || true
+              test -e /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake
+              echo "=== Build script invocation ==="
+              set -x
+              .ci/windows/build.sh x86_64
+            '
+      - name: Upload Windows x64 installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: veyon-plus-windows-x64
+          path: veyon-*win*
+          if-no-files-found: error
+          retention-days: 7

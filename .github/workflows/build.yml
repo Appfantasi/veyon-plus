@@ -100,6 +100,7 @@ jobs:
           echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" | sha256sum -c -
           docker run --rm --user root \
             -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip:/tmp/Interception-v1.0.1.zip:ro" \
             -w /workspace \
             haffmans/mingw-qt5:qt6 \
             bash -lc '
@@ -169,7 +170,7 @@ jobs:
               # Veyon's Windows input-locking backend. Keep SDK files outside the
               # image's protected MinGW sysroot and expose them through compiler paths.
               # Use bind-mounted workspace paths: /tmp may be non-writable in rootless containers.
-              INTERCEPTION_ARCHIVE=/workspace/.ci-tmp/Interception-v1.0.1.zip
+              INTERCEPTION_ARCHIVE=/tmp/Interception-v1.0.1.zip
               INTERCEPTION_EXTRACT=/workspace/.ci-tmp/interception-extract
               INTERCEPTION_PREFIX=/workspace/.ci-tmp/interception-prefix
               echo "=== Verify runner-downloaded Interception SDK ==="

@@ -209,6 +209,8 @@ private Q_SLOTS:
 		QTest::newRow("DistributeFiles") << QStringLiteral("DistributeFiles") << keysOf(2, QStringLiteral("dataChunk"));
 		QTest::newRow("FileCollect") << QStringLiteral("FileCollect") << keysOf(2, QStringLiteral("dataChunk"));
 		QTest::newRow("TextMessage") << QStringLiteral("TextMessage") << QStringList{};
+		// ClassroomChat::Argument::Text (private chat contents)
+		QTest::newRow("ClassroomChat") << QStringLiteral("ClassroomChat") << keysOf(1, QStringLiteral("text"));
 	}
 
 	void sensitiveArgumentRegistrations()

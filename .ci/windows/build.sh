@@ -3,26 +3,60 @@
 set -e
 
 BASEDIR=$(pwd)
-BUILDDIR=/tmp/build-$1
+ARCH=$1
+BUILDDIR=/tmp/build-$ARCH
+
+if [ -z "$ARCH" ]; then
+  echo "Usage: $0 <architecture> [ninja-target ...]" >&2
+  exit 2
+fi
 
 $BASEDIR/.ci/common/strip-ultravnc-sources.sh
 
-rm -rf $BUILDDIR
-mkdir $BUILDDIR
-cd $BUILDDIR
+rm -rf "$BUILDDIR"
+mkdir -p "$BUILDDIR"
+cd "$BUILDDIR"
 
-PREFIX=/usr/$1-w64-mingw32
-$PREFIX/bin/qt-cmake $BASEDIR \
-	-G Ninja \
-	-DQT_TRANSLATIONS_DIR=$PREFIX/translations \
-	-DWITH_BUNDLED_LIBVNC=ON \
-	$CMAKE_FLAGS
+PREFIX=/usr/$ARCH-w64-mingw32
 
-if [ -z "$2" ] ; then
-	ninja windows-binaries
+# Qt 6 in the public CI image installs the cross-build wrapper below
+# PREFIX/lib/qt6/bin, not PREFIX/bin as in Veyon's original CI image.
+if [ -x "$PREFIX/bin/qt-cmake" ]; then
+  QT_CMAKE="$PREFIX/bin/qt-cmake"
+elif [ -x "$PREFIX/lib/qt6/bin/qt-cmake" ]; then
+  QT_CMAKE="$PREFIX/lib/qt6/bin/qt-cmake"
 else
-	ninja ${@:2}
+  echo "Could not locate Qt cross-build qt-cmake for $ARCH under $PREFIX" >&2
+  find /usr /opt -type f -name qt-cmake 2>/dev/null | head -30 >&2 || true
+  exit 1
 fi
 
-mv veyon-*win* $BASEDIR
+# The public image places target Qt translation catalogs in share/qt6.
+if [ -d "$PREFIX/translations" ]; then
+  QT_TRANSLATIONS_DIR="$PREFIX/translations"
+elif [ -d "$PREFIX/share/qt6/translations" ]; then
+  QT_TRANSLATIONS_DIR="$PREFIX/share/qt6/translations"
+elif [ -d "/usr/share/qt6/translations" ]; then
+  QT_TRANSLATIONS_DIR="/usr/share/qt6/translations"
+else
+  echo "Could not locate Qt translation catalogs for $ARCH" >&2
+  exit 1
+fi
 
+echo "Using Qt CMake: $QT_CMAKE"
+echo "Using Qt translations: $QT_TRANSLATIONS_DIR"
+echo "Using MinGW compiler: $(command -v $ARCH-w64-mingw32-g++ || true)"
+
+"$QT_CMAKE" "$BASEDIR" \
+  -G Ninja \
+  -DQT_TRANSLATIONS_DIR="$QT_TRANSLATIONS_DIR" \
+  -DWITH_BUNDLED_LIBVNC=ON \
+  $CMAKE_FLAGS
+
+if [ -z "$2" ] ; then
+  ninja windows-binaries
+else
+  ninja "$@"
+fi
+
+mv veyon-*win* "$BASEDIR"

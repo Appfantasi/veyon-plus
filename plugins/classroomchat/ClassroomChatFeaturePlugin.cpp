@@ -12,6 +12,7 @@
 #include <QVBoxLayout>
 
 #include "ClassroomChatFeaturePlugin.h"
+#include "FeatureWorkerManager.h"
 #include "ComputerControlInterface.h"
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
@@ -376,7 +377,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	const auto command = message.command<Command>();
 	if (command == Command::StudentHelpRequest)
 	{
-		FeatureMessage safeMessage = message;
+		FeatureMessage safeMessage(message);
 		safeMessage.addArgument(Argument::Text, boundedMessage(message.argument(Argument::Text).toString()));
 		bool delivered = false;
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
@@ -418,7 +419,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto context = m_conversationContexts.value(conversationId);
 		if (context.ioDevice())
 		{
-			FeatureMessage safeMessage = message;
+			FeatureMessage safeMessage(message);
 			safeMessage.addArgument(Argument::Text, boundedMessage(message.argument(Argument::Text).toString()));
 			return server.sendFeatureMessageReply(context, safeMessage);
 		}

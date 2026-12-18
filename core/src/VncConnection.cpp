@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2008-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+// winsock2.h must precede windows.h (pulled in by Qt/platform headers).
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 #include <QBitmap>
 #include <QHostAddress>
 #include <QMutexLocker>

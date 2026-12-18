@@ -86,6 +86,6 @@ target_link_libraries(windows-platform PRIVATE
 	-lsecur32
 )
 target_link_libraries(windows-platform PRIVATE Qt6::GuiPrivate)
-target_compile_definitions(windows-platform PRIVATE ULTRAVNC_VEYON_SUPPORT)
+target_compile_definitions(windows-platform PRIVATE ULTRAVNC_VEYON_SUPPORT INTERCEPTION_STATIC)
 target_compile_options(windows-platform PRIVATE "-Wno-unknown-pragmas;-flarge-source-files;-Wno-misleading-indentation;-Wno-error=unused-but-set-variable")
 set_source_files_properties(WindowsNetworkFunctions.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)

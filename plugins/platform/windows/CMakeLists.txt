@@ -67,7 +67,24 @@ target_include_directories(windows-platform PRIVATE
 	${ultravnc_DIR}
 	)
 
-target_link_libraries(windows-platform PRIVATE -lws2_32 -lwtsapi32 -lnetapi32 -luserenv -limm32 -lntdll -linterception -liphlpapi -lsetupapi -lsecur32)
+# Resolve the staged MinGW import/static library explicitly. A raw -linterception
+# bypasses CMake's CMAKE_LIBRARY_PATH and may not be found in the cross-build.
+find_library(INTERCEPTION_LIBRARY
+	NAMES interception
+	REQUIRED
+)
+target_link_libraries(windows-platform PRIVATE
+	-lws2_32
+	-lwtsapi32
+	-lnetapi32
+	-luserenv
+	-limm32
+	-lntdll
+	${INTERCEPTION_LIBRARY}
+	-liphlpapi
+	-lsetupapi
+	-lsecur32
+)
 target_link_libraries(windows-platform PRIVATE Qt6::GuiPrivate)
 target_compile_definitions(windows-platform PRIVATE ULTRAVNC_VEYON_SUPPORT)
 target_compile_options(windows-platform PRIVATE "-Wno-unknown-pragmas;-flarge-source-files;-Wno-misleading-indentation;-Wno-error=unused-but-set-variable")

@@ -1,6 +1,10 @@
 file(GLOB plugins RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
 
 foreach(plugin ${plugins})
+	if(NOT WITH_LDAP AND plugin STREQUAL "ldap")
+		message(STATUS "Skipping optional LDAP plugin (WITH_LDAP=OFF)")
+		continue()
+	endif()
 	if(IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${plugin})
 		add_subdirectory(${plugin})
 	endif()

@@ -69,7 +69,7 @@ jobs:
               curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst -o "$LZO_PACKAGE"
               echo "445115c31e91486801af9493278c0eb86c6194c2644a54e92d5afac10edea630  $LZO_PACKAGE" | sha256sum -c -
               tar --zstd -xf "$LZO_PACKAGE" -C /tmp/lzo-package-root --strip-components=1
-              cp -r /tmp/lzo-package-root/. "$SYSROOT/"
+              cp -rn /tmp/lzo-package-root/. "$SYSROOT/"
 
               # Download and install the pinned Qt 6 QCA package.
               QCA_PACKAGE=/tmp/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst
@@ -78,7 +78,7 @@ jobs:
               test -s "$QCA_PACKAGE"
               echo "QCA archive=$QCA_PACKAGE; extraction target=/tmp/qca-package-root"
               tar --zstd -xf "$QCA_PACKAGE" --directory=/tmp/qca-package-root --strip-components=1
-              cp -r /tmp/qca-package-root/. "$SYSROOT/"
+              cp -rn /tmp/qca-package-root/. "$SYSROOT/"
 
               test -f "$SYSROOT/lib/cmake/Qca-qt6/Qca-qt6Config.cmake"
 

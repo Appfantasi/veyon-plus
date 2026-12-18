@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QMutex>
 
 #include "Feature.h"
@@ -72,6 +73,7 @@ public:
 private:
 	enum class FeatureCommand {
 		ShowTextMessage,
+		TeacherChatSubscribe,
 		TeacherChatMessage,
 		StudentChatMessage,
 		ChatMessageReceived
@@ -83,8 +85,11 @@ private:
 	void sendAsyncFeatureMessages(VeyonServerInterface& server,
 								  const MessageContext& messageContext) override;
 
+	bool registerChatSubscriber(VeyonServerInterface& server, const MessageContext& messageContext);
+
 	QMutex m_chatQueueMutex;
-	QList<FeatureMessage> m_pendingChatMessages;
+	QHash<QObject*, QList<FeatureMessage>> m_pendingChatMessages;
+	bool m_disconnectHandlerConnected = false;
 	static constexpr int MaximumPendingChatMessages = 128;
 
 	const Feature m_textMessageFeature;

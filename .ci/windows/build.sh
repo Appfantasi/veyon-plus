@@ -21,9 +21,9 @@ PREFIX=/usr/$ARCH-w64-mingw32
 
 # Qt 6 in the public CI image installs the cross-build wrapper below
 # PREFIX/lib/qt6/bin, not PREFIX/bin as in Veyon's original CI image.
-if [ -f "$PREFIX/bin/qt-cmake" ]; then
+if [ -e "$PREFIX/bin/qt-cmake" ]; then
   QT_CMAKE="$PREFIX/bin/qt-cmake"
-elif [ -f "$PREFIX/lib/qt6/bin/qt-cmake" ]; then
+elif [ -e "$PREFIX/lib/qt6/bin/qt-cmake" ]; then
   QT_CMAKE="$PREFIX/lib/qt6/bin/qt-cmake"
 else
   QT_CMAKE=$(find /usr /opt \( -type f -o -type l \) -name qt-cmake 2>/dev/null | grep -m1 "/$ARCH-w64-mingw32/" || true)
@@ -31,6 +31,8 @@ fi
 
 if [ -z "$QT_CMAKE" ] || [ ! -e "$QT_CMAKE" ]; then
   echo "Could not locate Qt cross-build qt-cmake for $ARCH under $PREFIX" >&2
+  echo "Expected candidate: $PREFIX/lib/qt6/bin/qt-cmake" >&2
+  ls -la "$PREFIX/lib/qt6/bin" >&2 || true
   find /usr /opt \( -type f -o -type l \) -name qt-cmake -print 2>/dev/null | head -30 >&2 || true
   exit 1
 fi

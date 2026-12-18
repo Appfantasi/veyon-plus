@@ -140,7 +140,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterDialog = nullptr;
 		m_masterTranscript = nullptr;
 		m_masterInput = nullptr;
-		m_masterConversationId = {};
+		m_masterConversationId = QUuid{};
 		m_masterComputerInterfaces.clear();
 	});
 
@@ -284,7 +284,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 		m_studentDialog = nullptr;
 		m_studentTranscript = nullptr;
 		m_studentInput = nullptr;
-		m_studentConversationId = {};
+		m_studentConversationId = QUuid{};
 	});
 
 	appendStudentMessage(tr("Sistema"), tr("Chat disponibile. Puoi inviare un messaggio o chiedere aiuto."));
@@ -518,7 +518,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	case Command::CloseConversation:
 		if (conversationId == m_studentConversationId)
 		{
-			m_studentConversationId = {};
+			m_studentConversationId = QUuid{};
 			appendStudentMessage(tr("Sistema"), tr("Conversazione terminata. Puoi chiedere aiuto quando vuoi."));
 		}
 		return true;

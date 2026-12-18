@@ -104,13 +104,98 @@ bool TextMessageFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server
 
 	if (m_textMessageFeature.uid() == message.featureUid())
 	{
-		// forward message to worker
-		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		if (message.command<FeatureCommand>() == FeatureCommand::TeacherChatMessage)
+		{
+			const auto teacher = server.authenticatedClientUser(messageContext);
+			const auto text = message.argument(Argument::Text).toString().trimmed();
+			if (teacher.isEmpty() || text.isEmpty() || text.size() > TextMessageSanitizer::MaxTextLength)
+			{
+				vWarning() << "rejecting chat message from unauthenticated teacher or invalid text";
+				return true;
+			}
 
+			auto forwarded = FeatureMessage{m_textMessageFeature.uid(), FeatureCommand::TeacherChatMessage}
+								 .addArgument(Argument::Text, text)
+								 .addArgument(Argument::Sender, teacher);
+			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(forwarded);
+			return true;
+		}
+
+		// Preserve the legacy one-way text notification path.
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
 
 	return false;
+}
+
+
+
+
+bool TextMessageFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
+															 const QString& authenticatedSessionUser,
+															 const FeatureMessage& message)
+{
+	Q_UNUSED(server)
+
+	if (message.featureUid() != m_textMessageFeature.uid() ||
+		message.command<FeatureCommand>() != FeatureCommand::StudentChatMessage)
+	{
+		return false;
+	}
+
+	const auto text = message.argument(Argument::Text).toString().trimmed();
+	if (authenticatedSessionUser.isEmpty() || text.isEmpty() ||
+		text.size() > TextMessageSanitizer::MaxTextLength)
+	{
+		vWarning() << "rejecting chat message from unauthenticated session or invalid text";
+		return true;
+	}
+
+	// The sender name comes from the authenticated session worker record, not from the payload.
+	auto event = FeatureMessage{m_textMessageFeature.uid(), FeatureCommand::ChatMessageReceived}
+					 .addArgument(Argument::Text, text)
+					 .addArgument(Argument::Sender, authenticatedSessionUser);
+
+	QMutexLocker locker(&m_chatQueueMutex);
+	if (m_pendingChatMessages.size() >= MaximumPendingChatMessages)
+	{
+		vWarning() << "chat queue full; dropping oldest pending message";
+		m_pendingChatMessages.removeFirst();
+	}
+	m_pendingChatMessages.append(event);
+	return true;
+}
+
+
+
+void TextMessageFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
+														const MessageContext& messageContext)
+{
+	// Async messages are delivered only to an authenticated Veyon Master connection.
+	if (server.authenticatedClientUser(messageContext).isEmpty())
+	{
+		return;
+	}
+
+	FeatureMessage event;
+	{
+		QMutexLocker locker(&m_chatQueueMutex);
+		if (m_pendingChatMessages.isEmpty())
+		{
+			return;
+		}
+		event = m_pendingChatMessages.takeFirst();
+	}
+
+	if (server.sendFeatureMessageReply(messageContext, event) == false)
+	{
+		QMutexLocker locker(&m_chatQueueMutex);
+		if (m_pendingChatMessages.size() < MaximumPendingChatMessages)
+		{
+			m_pendingChatMessages.prepend(event);
+		}
+	}
 }
 
 

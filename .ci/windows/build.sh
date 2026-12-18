@@ -56,7 +56,7 @@ echo "Using MinGW compiler: $(command -v $ARCH-w64-mingw32-g++ || true)"
 if [ -z "$2" ] ; then
   ninja windows-binaries
 else
-  ninja "$@"
+  ninja "${@:2}"
 fi
 
 mv veyon-*win* "$BASEDIR"

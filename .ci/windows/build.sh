@@ -12,13 +12,35 @@ if [ -z "$ARCH" ]; then
   exit 2
 fi
 
-$BASEDIR/.ci/common/strip-ultravnc-sources.sh
-
-rm -rf "$BUILDDIR"
-mkdir -p "$BUILDDIR"
-cd "$BUILDDIR"
-
 PREFIX=/usr/$ARCH-w64-mingw32
+QT_CMAKE_CANDIDATE="$PREFIX/lib/qt6/bin/qt-cmake"
+
+echo "=== Qt wrapper at build-script entry ==="
+ls -l "$QT_CMAKE_CANDIDATE" || true
+test -e "$QT_CMAKE_CANDIDATE" || {
+  echo "Qt wrapper is already missing at build-script entry" >&2
+  exit 1
+}
+
+echo "=== Cleaning bundled UltraVNC sources ==="
+$BASEDIR/.ci/common/strip-ultravnc-sources.sh
+echo "=== Qt wrapper after UltraVNC cleanup ==="
+ls -l "$QT_CMAKE_CANDIDATE" || true
+test -e "$QT_CMAKE_CANDIDATE" || {
+  echo "UltraVNC cleanup removed or invalidated the Qt wrapper" >&2
+  exit 1
+}
+
+# Use a unique build directory; never remove a shared image path.
+BUILDDIR=$(mktemp -d "/tmp/veyon-plus-build-$ARCH.XXXXXX")
+cd "$BUILDDIR"
+echo "Build directory: $BUILDDIR"
+echo "=== Qt wrapper after build-directory creation ==="
+ls -l "$QT_CMAKE_CANDIDATE" || true
+test -e "$QT_CMAKE_CANDIDATE" || {
+  echo "Build-directory preparation removed or invalidated the Qt wrapper" >&2
+  exit 1
+}
 
 # Qt 6 in the public CI image installs the cross-build wrapper below
 # PREFIX/lib/qt6/bin, not PREFIX/bin as in Veyon's original CI image.

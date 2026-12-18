@@ -51,6 +51,8 @@ jobs:
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
             mingw-w64-ucrt-x86_64-lzo2
+            mingw-w64-ucrt-x86_64-openldap
+            mingw-w64-ucrt-x86_64-cyrus-sasl
             mingw-w64-ucrt-x86_64-pkgconf
 
       - name: Configure Veyon and Classroom Chat

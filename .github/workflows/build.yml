@@ -98,6 +98,12 @@ jobs:
           echo "=== Download pinned Interception SDK on runner host ==="
           curl -fsSL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip"
           echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" | sha256sum -c -
+          echo "=== Download Interception v1.0.1 API sources from pinned upstream tag ==="
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.h -o "$GITHUB_WORKSPACE/.ci-tmp/interception.h"
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.c -o "$GITHUB_WORKSPACE/.ci-tmp/interception.c"
+          test -s "$GITHUB_WORKSPACE/.ci-tmp/interception.h"
+          test -s "$GITHUB_WORKSPACE/.ci-tmp/interception.c"
+          sha256sum "$GITHUB_WORKSPACE/.ci-tmp/interception.h" "$GITHUB_WORKSPACE/.ci-tmp/interception.c"
           # Create the container first, copy the verified SDK archive with
           # docker cp, then start the build. This avoids bind-mount and stdin issues.
           CONTAINER_ID=$(docker create --user root \
@@ -187,14 +193,14 @@ jobs:
               mkdir -p "$INTERCEPTION_PREFIX/include"
               mkdir -p "$INTERCEPTION_PREFIX/lib"
               unzip -q "$INTERCEPTION_ARCHIVE" -d "$INTERCEPTION_EXTRACT"
-              INTERCEPTION_HEADER=$(find "$INTERCEPTION_EXTRACT" -type f -name interception.h -print -quit)
-              INTERCEPTION_SOURCE=$(find "$INTERCEPTION_EXTRACT" -type f -name interception.c -print -quit)
+              INTERCEPTION_HEADER=/tmp/interception.h
+              INTERCEPTION_SOURCE=/tmp/interception.c
               INTERCEPTION_INSTALLER=$(find "$INTERCEPTION_EXTRACT" -type f -iname install-interception.exe -print -quit)
-              test -n "$INTERCEPTION_HEADER"
-              test -n "$INTERCEPTION_SOURCE"
+              test -s "$INTERCEPTION_HEADER"
+              test -s "$INTERCEPTION_SOURCE"
               test -n "$INTERCEPTION_INSTALLER"
               cp "$INTERCEPTION_HEADER" "$INTERCEPTION_PREFIX/include/interception.h"
-              x86_64-w64-mingw32-gcc -I"$INTERCEPTION_PREFIX/include" -c "$INTERCEPTION_SOURCE" -o "$INTERCEPTION_PREFIX/interception.o"
+              x86_64-w64-mingw32-gcc -DINTERCEPTION_STATIC -I"$INTERCEPTION_PREFIX/include" -c "$INTERCEPTION_SOURCE" -o "$INTERCEPTION_PREFIX/interception.o"
               x86_64-w64-mingw32-ar rcs "$INTERCEPTION_PREFIX/lib/libinterception.a" "$INTERCEPTION_PREFIX/interception.o"
               cp -r "$(dirname "$INTERCEPTION_INSTALLER")/." /workspace/3rdparty/interception/
               INTERCEPTION_DLL=$(find "$INTERCEPTION_EXTRACT" -type f -path "*/x64/interception.dll" -print -quit)
@@ -221,6 +227,8 @@ jobs:
           echo "Container ID: $CONTAINER_ID"
           echo "=== Copy Interception archive into container ==="
           docker cp "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" "$CONTAINER_ID:/tmp/Interception-v1.0.1.zip"
+          docker cp "$GITHUB_WORKSPACE/.ci-tmp/interception.h" "$CONTAINER_ID:/tmp/interception.h"
+          docker cp "$GITHUB_WORKSPACE/.ci-tmp/interception.c" "$CONTAINER_ID:/tmp/interception.c"
           echo "=== Verify copied archive by copying it back ==="
           docker cp "$CONTAINER_ID:/tmp/Interception-v1.0.1.zip" "$GITHUB_WORKSPACE/.ci-tmp/Interception-container-copy.zip"
           cmp "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" "$GITHUB_WORKSPACE/.ci-tmp/Interception-container-copy.zip"

@@ -3,6 +3,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTextCursor>
 #include <QVBoxLayout>
@@ -64,13 +65,8 @@ bool ClassroomChatFeaturePlugin::controlFeature(Feature::Uid featureUid, Operati
 	}
 
 	const auto text = boundedMessage(arguments.value(argToString(Argument::Text)).toString());
-	if (text.isEmpty())
-	{
-		return false;
-	}
-
 	const auto conversationId = arguments.value(argToString(Argument::ConversationId)).toUuid();
-	if (conversationId.isNull())
+	if (text.isEmpty() || conversationId.isNull())
 	{
 		return false;
 	}
@@ -182,7 +178,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 
 void ClassroomChatFeaturePlugin::sendStudentMessage()
 {
-	if (m_studentInput == nullptr || m_studentConversationId.isNull() || m_worker == nullptr)
+	if (m_studentInput == nullptr || m_worker == nullptr)
 	{
 		return;
 	}
@@ -193,8 +189,20 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 		return;
 	}
 
-	const FeatureMessage message{m_chatFeature.uid(), Command::StudentText};
-	auto reply = message;
+	if (m_studentConversationId.isNull())
+	{
+		FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
+		helpRequest.addArgument(Argument::Text, text)
+			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+		if (m_worker->sendFeatureMessageReply(helpRequest))
+		{
+			appendStudentMessage(tr("Tu"), text);
+			m_studentInput->clear();
+		}
+		return;
+	}
+
+	FeatureMessage reply{m_chatFeature.uid(), Command::StudentText};
 	reply.addArgument(Argument::ConversationId, m_studentConversationId)
 		.addArgument(Argument::Text, text)
 		.addArgument(Argument::Sender, QStringLiteral("Studente"));
@@ -219,6 +227,67 @@ void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, con
 }
 
 
+void ClassroomChatFeaturePlugin::showStudentDialog()
+{
+	if (m_studentDialog)
+	{
+		m_studentDialog->show();
+		return;
+	}
+
+	auto dialog = new QDialog;
+	dialog->setWindowTitle(tr("Veyon Plus - Chat dello studente"));
+	dialog->setMinimumSize(420, 300);
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+
+	auto layout = new QVBoxLayout(dialog);
+	layout->addWidget(new QLabel(tr("Chat con il docente - puoi chiedere aiuto in qualsiasi momento."), dialog));
+	auto transcript = new QTextEdit(dialog);
+	transcript->setReadOnly(true);
+	layout->addWidget(transcript, 1);
+
+	auto inputLayout = new QHBoxLayout;
+	auto input = new QLineEdit(dialog);
+	input->setMaxLength(MaximumMessageLength);
+	input->setPlaceholderText(tr("Scrivi al docente..."));
+	auto sendButton = new QPushButton(tr("Invia"), dialog);
+	auto helpButton = new QPushButton(tr("Chiedi aiuto"), dialog);
+	inputLayout->addWidget(input, 1);
+	inputLayout->addWidget(sendButton);
+	inputLayout->addWidget(helpButton);
+	layout->addLayout(inputLayout);
+
+	m_studentDialog = dialog;
+	m_studentTranscript = transcript;
+	m_studentInput = input;
+
+	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
+	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
+	connect(helpButton, &QPushButton::clicked, this, [this]() {
+		if (m_studentInput)
+		{
+			m_studentInput->setText(tr("Ho bisogno di aiuto."));
+			sendStudentMessage();
+		}
+	});
+	connect(dialog, &QDialog::finished, this, [this](int) {
+		if (m_worker && m_studentConversationId.isNull() == false)
+		{
+			FeatureMessage closeMessage{m_chatFeature.uid(), Command::CloseConversation};
+			closeMessage.addArgument(Argument::ConversationId, m_studentConversationId);
+			m_worker->sendFeatureMessageReply(closeMessage);
+		}
+		m_studentDialog = nullptr;
+		m_studentTranscript = nullptr;
+		m_studentInput = nullptr;
+		m_studentConversationId = {};
+	});
+
+	appendStudentMessage(tr("Sistema"), tr("Chat disponibile. Puoi inviare un messaggio o chiedere aiuto."));
+	dialog->show();
+}
+
+
 bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
 													   const FeatureMessage& message)
 {
@@ -227,11 +296,30 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		return false;
 	}
 
-	if (message.command<Command>() == Command::StudentText &&
+	const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
+	const auto command = message.command<Command>();
+
+	if (command == Command::StudentText &&
 		message.argument(Argument::ConversationId).toUuid() == m_masterConversationId)
 	{
-		const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
 		appendMasterMessage(computerName, boundedMessage(message.argument(Argument::Text).toString()));
+	}
+	else if (command == Command::StudentHelpRequest)
+	{
+		const auto text = boundedMessage(message.argument(Argument::Text).toString());
+		if (m_masterDialog)
+		{
+			appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO: %1").arg(text));
+		}
+		else
+		{
+			auto notification = new QMessageBox(QMessageBox::Information,
+												tr("Richiesta di aiuto"),
+												tr("%1 chiede aiuto: %2").arg(computerName, text));
+			notification->setAttribute(Qt::WA_DeleteOnClose);
+			notification->show();
+			notification->raise();
+		}
 	}
 	return true;
 }
@@ -282,19 +370,41 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		return false;
 	}
 
+	const auto command = message.command<Command>();
+	if (command == Command::StudentHelpRequest)
+	{
+		bool delivered = false;
+		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+		{
+			if (it->ioDevice() == nullptr)
+			{
+				it = m_masterContexts.erase(it);
+				continue;
+			}
+			delivered = server.sendFeatureMessageReply(*it, message) || delivered;
+			++it;
+		}
+
+		if (delivered == false)
+		{
+			m_pendingHelpRequests.append(message);
+		}
+		return true;
+	}
+
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 	if (conversationId.isNull())
 	{
 		return true;
 	}
 
-	if (message.command<Command>() == Command::CloseConversation)
+	if (command == Command::CloseConversation)
 	{
 		m_conversationContexts.remove(conversationId);
 		return true;
 	}
 
-	if (message.command<Command>() == Command::StudentText)
+	if (command == Command::StudentText)
 	{
 		const auto context = m_conversationContexts.value(conversationId);
 		if (context.ioDevice())
@@ -306,6 +416,49 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 }
 
 
+void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
+														  const MessageContext& messageContext)
+{
+	if (messageContext.ioDevice() == nullptr)
+	{
+		return;
+	}
+
+	const auto alreadyKnown = std::any_of(m_masterContexts.cbegin(), m_masterContexts.cend(),
+										  [&messageContext](const MessageContext& context) {
+		return context.ioDevice() == messageContext.ioDevice();
+	});
+	if (alreadyKnown == false)
+	{
+		m_masterContexts.append(messageContext);
+	}
+
+	for (const auto& pendingMessage : std::as_const(m_pendingHelpRequests))
+	{
+		server.sendFeatureMessageReply(messageContext, pendingMessage);
+	}
+	m_pendingHelpRequests.clear();
+}
+
+
+bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const
+{
+	if (featureUid != m_chatFeature.uid())
+	{
+		return false;
+	}
+
+	// Start a session worker as soon as a Master client synchronizes with this computer.
+	// This makes the student's chat/help window available before the teacher opens a conversation.
+	if (server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid()) == false)
+	{
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), Command::Initialize});
+	}
+	return server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid());
+}
+
+
 bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
 													  const FeatureMessage& message)
 {
@@ -314,69 +467,26 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return false;
 	}
 
+	const auto command = message.command<Command>();
+	if (command == Command::Initialize)
+	{
+		m_worker = &worker;
+		showStudentDialog();
+		return true;
+	}
+
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 	if (conversationId.isNull())
 	{
 		return true;
 	}
 
-	switch (message.command<Command>())
+	switch (command)
 	{
 	case Command::OpenConversation:
 		m_worker = &worker;
 		m_studentConversationId = conversationId;
-		if (m_studentDialog == nullptr)
-		{
-			auto dialog = new QDialog;
-			dialog->setWindowTitle(tr("Veyon Plus - Chat con il docente"));
-			dialog->setMinimumSize(420, 300);
-			dialog->setAttribute(Qt::WA_DeleteOnClose);
-
-			auto layout = new QVBoxLayout(dialog);
-			layout->addWidget(new QLabel(tr("Chat con il docente"), dialog));
-			auto transcript = new QTextEdit(dialog);
-			transcript->setReadOnly(true);
-			layout->addWidget(transcript, 1);
-
-			auto inputLayout = new QHBoxLayout;
-			auto input = new QLineEdit(dialog);
-			input->setMaxLength(MaximumMessageLength);
-			input->setPlaceholderText(tr("Scrivi al docente..."));
-			auto sendButton = new QPushButton(tr("Invia"), dialog);
-			auto helpButton = new QPushButton(tr("Chiedi aiuto"), dialog);
-			inputLayout->addWidget(input, 1);
-			inputLayout->addWidget(sendButton);
-			inputLayout->addWidget(helpButton);
-			layout->addLayout(inputLayout);
-
-			m_studentDialog = dialog;
-			m_studentTranscript = transcript;
-			m_studentInput = input;
-			connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
-			connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
-			connect(helpButton, &QPushButton::clicked, this, [this]() {
-				if (m_studentInput)
-				{
-					m_studentInput->setText(tr("Ho bisogno di aiuto."));
-					sendStudentMessage();
-				}
-			});
-			connect(dialog, &QDialog::finished, this, [this](int) {
-				if (m_worker && m_studentConversationId.isNull() == false)
-				{
-					FeatureMessage closeMessage{m_chatFeature.uid(), Command::CloseConversation};
-					closeMessage.addArgument(Argument::ConversationId, m_studentConversationId);
-					m_worker->sendFeatureMessageReply(closeMessage);
-				}
-				m_studentDialog = nullptr;
-				m_studentTranscript = nullptr;
-				m_studentInput = nullptr;
-				m_studentConversationId = {};
-			});
-		}
-		m_studentDialog->show();
-		m_studentDialog->raise();
-		m_studentDialog->activateWindow();
+		showStudentDialog();
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
 		return true;
 
@@ -394,9 +504,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return true;
 
 	case Command::CloseConversation:
-		if (conversationId == m_studentConversationId && m_studentDialog)
+		if (conversationId == m_studentConversationId)
 		{
-			m_studentDialog->close();
+			m_studentConversationId = {};
+			appendStudentMessage(tr("Sistema"), tr("Conversazione terminata. Puoi chiedere aiuto quando vuoi."));
 		}
 		return true;
 

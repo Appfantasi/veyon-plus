@@ -26,12 +26,12 @@ if [ -f "$PREFIX/bin/qt-cmake" ]; then
 elif [ -f "$PREFIX/lib/qt6/bin/qt-cmake" ]; then
   QT_CMAKE="$PREFIX/lib/qt6/bin/qt-cmake"
 else
-  QT_CMAKE=$(find /usr /opt -type f -name qt-cmake 2>/dev/null | grep -m1 "/$ARCH-w64-mingw32/" || true)
+  QT_CMAKE=$(find /usr /opt \( -type f -o -type l \) -name qt-cmake 2>/dev/null | grep -m1 "/$ARCH-w64-mingw32/" || true)
 fi
 
-if [ -z "$QT_CMAKE" ] || [ ! -f "$QT_CMAKE" ]; then
+if [ -z "$QT_CMAKE" ] || [ ! -e "$QT_CMAKE" ]; then
   echo "Could not locate Qt cross-build qt-cmake for $ARCH under $PREFIX" >&2
-  find /usr /opt -type f -name qt-cmake 2>/dev/null | head -30 >&2 || true
+  find /usr /opt \( -type f -o -type l \) -name qt-cmake -print 2>/dev/null | head -30 >&2 || true
   exit 1
 fi
 

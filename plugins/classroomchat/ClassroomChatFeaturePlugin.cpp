@@ -59,6 +59,18 @@ const FeatureList& ClassroomChatFeaturePlugin::featureList() const
 }
 
 
+QStringList ClassroomChatFeaturePlugin::sensitiveArguments(Feature::Uid featureUid) const
+{
+	// Chat contents are private classroom communications and must never appear in debug logs.
+	if (featureUid == m_chatFeature.uid())
+	{
+		return sensitiveArgumentKeys({Argument::Text});
+	}
+
+	return {};
+}
+
+
 bool ClassroomChatFeaturePlugin::controlFeature(Feature::Uid featureUid, Operation operation,
 												const QVariantMap& arguments,
 												const ComputerControlInterfaceList& computerControlInterfaces)

@@ -81,6 +81,15 @@ jobs:
               cp -r /tmp/qca-package-root/. "$SYSROOT/"
 
               test -f "$SYSROOT/lib/cmake/Qca-qt6/Qca-qt6Config.cmake"
+
+              # MSYS2 QCA CMake exports absolute /mingw64 paths. This CI image
+              # uses the equivalent MinGW sysroot under /usr/x86_64-w64-mingw32.
+              # Relocate those exported paths before loading the package config.
+              find "$SYSROOT/lib/cmake/Qca-qt6" -type f -name "*.cmake" \
+                -exec sed -i "s|/mingw64|$SYSROOT|g" {} +
+              test -f "$SYSROOT/lib/libqca-qt6.dll.a"
+              grep -R "/mingw64" "$SYSROOT/lib/cmake/Qca-qt6" && exit 1 || true
+
               .ci/windows/build.sh x86_64
             '
       - name: Upload Windows x64 installer

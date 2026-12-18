@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2008-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+// winsock2.h must precede windows.h (pulled in by platform headers).
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 #include "AuthenticationProxy.h"
 #include "CryptoCore.h"
 #include "PlatformUserFunctions.h"

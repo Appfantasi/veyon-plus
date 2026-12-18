@@ -307,7 +307,7 @@ QFutureWatcher<QMap<QString, QString>>* ComputerControlServer::resolveFQDNs(cons
 
 void ComputerControlServer::sendAsyncFeatureMessages(VncProxyConnection* connection)
 {
-	VeyonCore::featureManager().sendAsyncFeatureMessages(*this, MessageContext{connection->proxyClientSocket()});
+	VeyonCore::featureManager().sendAsyncFeatureMessages(*this, MessageContext{connection->proxyClientSocket(), connection});
 }
 
 

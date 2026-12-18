@@ -38,7 +38,7 @@ jobs:
             test -x /usr/x86_64-w64-mingw32/bin/x86_64-w64-mingw32-g++
             test -d /usr/x86_64-w64-mingw32/translations
             command -v ninja
-            command -v nsis
+            command -v makensis
           '
       - name: Build Windows x64 binaries
         run: |

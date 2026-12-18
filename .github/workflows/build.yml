@@ -91,6 +91,12 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/.ci-tmp/interception-extract"
           mkdir -p "$GITHUB_WORKSPACE/.ci-tmp/interception-prefix/include"
           mkdir -p "$GITHUB_WORKSPACE/.ci-tmp/interception-prefix/lib"
+          # The container's remapped root cannot write to the runner bind mount.
+          # Download as the runner user and make only the temporary staging paths writable.
+          chmod -R a+rwx "$GITHUB_WORKSPACE/.ci-tmp" "$GITHUB_WORKSPACE/3rdparty/interception"
+          echo "=== Download pinned Interception SDK on runner host ==="
+          curl -fsSL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip"
+          echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" | sha256sum -c -
           docker run --rm --user root \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
@@ -165,8 +171,8 @@ jobs:
               INTERCEPTION_ARCHIVE=/workspace/.ci-tmp/Interception-v1.0.1.zip
               INTERCEPTION_EXTRACT=/workspace/.ci-tmp/interception-extract
               INTERCEPTION_PREFIX=/workspace/.ci-tmp/interception-prefix
-              echo "=== Download pinned Interception SDK ==="
-              curl -fsSL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o "$INTERCEPTION_ARCHIVE"
+              echo "=== Verify runner-downloaded Interception SDK ==="
+              test -s "$INTERCEPTION_ARCHIVE"
               echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $INTERCEPTION_ARCHIVE" | sha256sum -c -
               echo "=== Prepare writable Interception staging paths ==="
               mkdir -p "$INTERCEPTION_EXTRACT"

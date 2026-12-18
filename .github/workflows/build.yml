@@ -207,10 +207,13 @@ jobs:
               if [ -n "$INTERCEPTION_DLL" ]; then cp "$INTERCEPTION_DLL" /workspace/3rdparty/interception/; fi
               test -f /workspace/3rdparty/interception/install-interception.exe
               test -f "$INTERCEPTION_PREFIX/include/interception.h"
-              test -f "$INTERCEPTION_PREFIX/lib/libinterception.a"
+              test -s "$INTERCEPTION_PREFIX/lib/libinterception.a"
+              x86_64-w64-mingw32-ar t "$INTERCEPTION_PREFIX/lib/libinterception.a"
               export CPATH="$INTERCEPTION_PREFIX/include${CPATH:+:$CPATH}"
               export LIBRARY_PATH="$INTERCEPTION_PREFIX/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
-              CMAKE_FLAGS="$CMAKE_FLAGS -DCMAKE_INCLUDE_PATH=$INTERCEPTION_PREFIX/include -DCMAKE_LIBRARY_PATH=$INTERCEPTION_PREFIX/lib"
+              # Pass the exact archive path as well as search paths: CMake must not
+              # depend on host-specific find_library search behavior in this cross-build.
+              CMAKE_FLAGS="$CMAKE_FLAGS -DCMAKE_INCLUDE_PATH=$INTERCEPTION_PREFIX/include -DCMAKE_LIBRARY_PATH=$INTERCEPTION_PREFIX/lib -DINTERCEPTION_LIBRARY:FILEPATH=$INTERCEPTION_PREFIX/lib/libinterception.a"
               export CMAKE_FLAGS
 
               # The optional LDAP directory plugin remains disabled for this

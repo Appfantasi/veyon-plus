@@ -99,12 +99,15 @@ Realizzare una messaggistica integrata con Veyon che consenta al docente di comu
 - [x] Confermata la compilazione Windows x64 della DLL e dell'installer standalone Classroom Chat (run GitHub Actions 50389935898, commit `df814bca7c636423ef67130906ce66a880405633`).
 - [x] Salvato questo piano nel repository.
 - [x] Prima ricognizione del plugin esistente: sono presenti i comandi Initialize, OpenConversation, TeacherText, StudentText, StudentHelpRequest e CloseConversation.
+- [x] Implementata la dichiarazione di `Argument::Text` come dato sensibile per Classroom Chat: il contenuto dei messaggi viene oscurato (`<redacted>`) nei log di debug di FeatureMessage.
+- [x] Aggiunto un caso al test `FeatureMessageRedactionTest` per verificare la registrazione della chiave sensibile `text` per ClassroomChat.
 - [x] Verificato che il server associa gli ID delle conversazioni ai MessageContext e inoltra le risposte dello studente al contesto che ha aperto la conversazione.
-- [ ] Completare l'audit del contesto autenticato server-side e del ciclo di vita delle connessioni.
+- [x] Individuato il contesto di connessione autenticato: `ComputerControlServer` costruisce `MessageContext{socket, client}`; il client VNC espone username, host e stati di autenticazione/accesso.
+- [ ] Completare l'audit del ciclo di vita delle connessioni e definire il broker lato Master per il routing studente-studente.
 
 ### Risultato della prima ricognizione tecnica
 
-Il codice attuale implementa uno scheletro di chat docente–studente e richieste di aiuto. Non esistono ancora comandi o stato per autorizzare chat tra studenti, coppie, gruppi, sospensioni o blocchi. La ricezione dei messaggi dal worker non espone direttamente un identificatore di destinatario: prima di aggiungere il routing peer-to-peer occorre verificare come Veyon lega ogni worker/sessione al computer autenticato, così da non fidarsi di un nome o ID dichiarato dal client. Per questo motivo la chat tra studenti resterà disattivata finché il controllo server-side non sarà implementato e testato.
+Il codice attuale implementa uno scheletro di chat docente–studente e richieste di aiuto. Il testo dei messaggi è ora registrato come argomento sensibile e quindi redatto nei log di debug. Non esistono ancora comandi o stato per autorizzare chat tra studenti, coppie, gruppi, sospensioni o blocchi. La ricezione dei messaggi dal worker non espone direttamente un identificatore di destinatario: prima di aggiungere il routing peer-to-peer occorre verificare come Veyon lega ogni worker/sessione al computer autenticato, così da non fidarsi di un nome o ID dichiarato dal client. Per questo motivo la chat tra studenti resterà disattivata finché il controllo server-side non sarà implementato e testato.
 - [ ] Implementare modello conversazioni e autorizzazioni lato server.
 - [ ] Implementare UI docente e gestione permessi.
 - [ ] Implementare UI studente persistente e chat tra studenti autorizzata.
@@ -112,3 +115,11 @@ Il codice attuale implementa uno scheletro di chat docente–studente e richiest
 - [ ] Pubblicare una nuova build solo dopo la validazione.
 
 **Nota:** la build già riuscita dimostra che il codice attuale compila e che l'installer viene generato; non dimostra che tutte le funzioni descritte siano già implementate o collaudate.
+
+
+## Avanzamento codice — 18 dicembre 2026
+
+- Commit `9e79474944ec3ffb3f754c8a4c64c6fda85cf75c`: dichiarazione dell'argomento sensibile nel plugin.
+- Commit `8673f0a1aa3afba64da6b26ff34b85c8aeba5205`: implementazione della redazione del testo nei log.
+- Commit `a790558c74e17fcd5f7735541872073d933d9df4`: test di registrazione della redazione per ClassroomChat.
+- La pipeline Actions non risulta ancora associata all'ultimo commit al momento dell'aggiornamento; compilazione e test sono quindi da considerare non verificati.

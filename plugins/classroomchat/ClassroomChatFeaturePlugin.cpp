@@ -376,6 +376,8 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	const auto command = message.command<Command>();
 	if (command == Command::StudentHelpRequest)
 	{
+		FeatureMessage safeMessage = message;
+		safeMessage.addArgument(Argument::Text, boundedMessage(message.argument(Argument::Text).toString()));
 		bool delivered = false;
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
@@ -384,13 +386,17 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 				it = m_masterContexts.erase(it);
 				continue;
 			}
-			delivered = server.sendFeatureMessageReply(*it, message) || delivered;
+			delivered = server.sendFeatureMessageReply(*it, safeMessage) || delivered;
 			++it;
 		}
 
 		if (delivered == false)
 		{
-			m_pendingHelpRequests.append(message);
+			if (m_pendingHelpRequests.size() >= 64)
+			{
+				m_pendingHelpRequests.removeFirst();
+			}
+			m_pendingHelpRequests.append(safeMessage);
 		}
 		return true;
 	}
@@ -412,7 +418,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto context = m_conversationContexts.value(conversationId);
 		if (context.ioDevice())
 		{
-			return server.sendFeatureMessageReply(context, message);
+			FeatureMessage safeMessage = message;
+			safeMessage.addArgument(Argument::Text, boundedMessage(message.argument(Argument::Text).toString()));
+			return server.sendFeatureMessageReply(context, safeMessage);
 		}
 	}
 	return true;

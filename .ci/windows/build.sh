@@ -4,7 +4,8 @@ set -e
 
 BASEDIR=$(pwd)
 ARCH=$1
-BUILDDIR=/tmp/build-$ARCH
+# Keep the build directory distinct from the Qt image's /tmp paths.
+BUILDDIR=/tmp/veyon-plus-build-$ARCH
 
 if [ -z "$ARCH" ]; then
   echo "Usage: $0 <architecture> [ninja-target ...]" >&2

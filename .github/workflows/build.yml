@@ -43,7 +43,7 @@ jobs:
             find /usr /opt -type f -name qt-cmake 2>/dev/null | head -20
             echo "=== MinGW compiler candidates ==="
             command -v x86_64-w64-mingw32-g++ || true
-            find /usr /opt -type f -name "*w64* g++" -o -name "x86_64-w64-mingw32-g++" 2>/dev/null | head -20
+            find /usr /opt -type f -name "x86_64-w64-mingw32-g++" 2>/dev/null | head -20
             echo "=== translations candidates ==="
             find /usr /opt -type d -name translations 2>/dev/null | head -20
             echo "=== build tools ==="
@@ -61,36 +61,24 @@ jobs:
               set -e
               git config --global --add safe.directory /workspace
 
-              # Prepare every staging directory and the MinGW sysroot once,
-              # before copying package contents into the sysroot.
               SYSROOT=/usr/x86_64-w64-mingw32
-              LZO_ROOT=/tmp/lzo-package-root
-              QCA_ROOT=/tmp/qca-package-root
-              mkdir -p "$SYSROOT" "$LZO_ROOT" "$QCA_ROOT"
-              echo "=== Initial directory permissions ==="
-              ls -ld /tmp "$SYSROOT" "$LZO_ROOT" "$QCA_ROOT"
+              mkdir -p "$SYSROOT" /tmp/lzo-package-root /tmp/qca-package-root
 
-              # Install the Windows x64 (MinGW) LZO development package.
-              # The archive is pinned and checksum-verified.
+              # Download and install the pinned MinGW LZO development package.
               LZO_PACKAGE=/tmp/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst
-              curl -fsSL \
-                https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst \
-                -o "$LZO_PACKAGE"
+              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst -o "$LZO_PACKAGE"
               echo "445115c31e91486801af9493278c0eb86c6194c2644a54e92d5afac10edea630  $LZO_PACKAGE" | sha256sum -c -
-              tar --zstd -xf "$LZO_PACKAGE" -C "$LZO_ROOT" --strip-components=1
-              cp -a "$LZO_ROOT/." "$SYSROOT/"
-              echo "=== Sysroot permissions after LZO ==="
-              ls -ld /tmp "$SYSROOT" "$LZO_ROOT" "$QCA_ROOT"
+              tar --zstd -xf "$LZO_PACKAGE" -C /tmp/lzo-package-root --strip-components=1
+              cp -r /tmp/lzo-package-root/. "$SYSROOT/"
 
-              # Install the Windows x64 Qt 6 QCA package required by Veyon's TLS layer.
-              # Pin the archive and verify the checksum before extracting it into the target sysroot.
+              # Download and install the pinned Qt 6 QCA package.
               QCA_PACKAGE=/tmp/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst
-              curl -fsSL \
-                https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst \
-                -o "$QCA_PACKAGE"
+              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst -o "$QCA_PACKAGE"
               echo "ba7fb437971f0fa6f3cdbeb835a79a07f72b70903c8df1bf80db4943e5a0a5cf  $QCA_PACKAGE" | sha256sum -c -
-              tar --zstd -xf "$QCA_PACKAGE" -C "$QCA_ROOT" --strip-components=1
-              cp -a "$QCA_ROOT/." "$SYSROOT/"
+              test -s "$QCA_PACKAGE"
+              echo "QCA archive=$QCA_PACKAGE; extraction target=/tmp/qca-package-root"
+              tar --zstd -xf "$QCA_PACKAGE" --directory=/tmp/qca-package-root --strip-components=1
+              cp -r /tmp/qca-package-root/. "$SYSROOT/"
 
               test -f "$SYSROOT/lib/cmake/Qca-qt6/Qca-qt6Config.cmake"
               .ci/windows/build.sh x86_64

@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QMenu>
 #include <QStyle>
@@ -150,9 +151,20 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	layout->addWidget(studentSelector);
 	m_masterStudentSelector = studentSelector;
 
+	auto conversationLayout = new QHBoxLayout;
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
-	layout->addWidget(transcript, 1);
+	conversationLayout->addWidget(transcript, 1);
+
+	auto helpLayout = new QVBoxLayout;
+	helpLayout->addWidget(new QLabel(tr("Richieste di aiuto"), dialog));
+	auto helpQueue = new QListWidget(dialog);
+	helpQueue->setMinimumWidth(190);
+	helpLayout->addWidget(helpQueue, 1);
+	auto removeHelpButton = new QPushButton(tr("Rimuovi richiesta"), dialog);
+	helpLayout->addWidget(removeHelpButton);
+	conversationLayout->addLayout(helpLayout);
+	layout->addLayout(conversationLayout, 1);
 
 	auto inputLayout = new QHBoxLayout;
 	auto input = new QLineEdit(dialog);
@@ -165,10 +177,34 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 	m_masterDialog = dialog;
 	m_masterTranscript = transcript;
+	m_masterHelpQueue = helpQueue;
 	m_masterInput = input;
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
+	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
+			this, [this](int) { refreshMasterTranscript(); });
+	connect(helpQueue, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+		if (item == nullptr || m_masterStudentSelector == nullptr)
+		{
+			return;
+		}
+		const auto computerName = item->data(Qt::UserRole).toString();
+		const auto index = m_masterStudentSelector->findData(computerName);
+		if (index >= 0)
+		{
+			m_masterStudentSelector->setCurrentIndex(index);
+		}
+	});
+	connect(removeHelpButton, &QPushButton::clicked, this, [this, helpQueue]() {
+		delete helpQueue->takeItem(helpQueue->currentRow());
+	});
+	for (const auto& request : std::as_const(m_pendingMasterHelpRequests))
+	{
+		auto item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(request.first, request.second), helpQueue);
+		item->setData(Qt::UserRole, request.first);
+		item->setToolTip(request.second);
+	}
 	connect(dialog, &QDialog::finished, this, [this](int) {
 		for (auto it = m_masterConversationIds.cbegin(); it != m_masterConversationIds.cend(); ++it)
 		{
@@ -186,11 +222,12 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterTranscript = nullptr;
 		m_masterInput = nullptr;
 		m_masterStudentSelector = nullptr;
+		m_masterHelpQueue = nullptr;
 		m_masterConversationIds.clear();
 		m_masterComputerInterfaces.clear();
 	});
 
-	appendMasterMessage(tr("Sistema"), tr("Chat pronta. Ogni studente dispone di una conversazione separata."));
+	appendMasterMessage(QStringLiteral("__system__"), tr("Sistema"), tr("Chat pronta. Ogni studente dispone di una conversazione separata."));
 	for (const auto& controlInterface : m_masterComputerInterfaces)
 	{
 		if (controlInterface == nullptr)
@@ -220,7 +257,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	{
 		sendButton->setEnabled(false);
 		input->setEnabled(false);
-		appendMasterMessage(tr("Sistema"), tr("Nessun computer studente disponibile."));
+		appendMasterMessage(QStringLiteral("__system__"), tr("Sistema"), tr("Nessun computer studente disponibile."));
 	}
 
 	dialog->show();
@@ -274,7 +311,10 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 					.addArgument(Argument::Sender, QStringLiteral("Docente")));
 			++sentCount;
 		}
-		appendMasterMessage(tr("Docente → %1 PC").arg(sentCount), text);
+		for (const auto& computerName : m_masterConversationIds.keys())
+		{
+			appendMasterMessage(computerName, tr("Docente · broadcast"), text);
+		}
 	}
 	else
 	{
@@ -292,7 +332,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 						.addArgument(Argument::ConversationId, conversationId)
 						.addArgument(Argument::Text, text)
 						.addArgument(Argument::Sender, QStringLiteral("Docente")));
-				appendMasterMessage(selectedComputer + QStringLiteral(" - ") + tr("Docente"), text);
+				appendMasterMessage(selectedComputer, tr("Docente"), text);
 				break;
 			}
 		}
@@ -341,9 +381,73 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 }
 
 
-void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& sender, const QString& text)
+void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender, const QString& text)
 {
-	appendPlainText(m_masterTranscript, sender, text);
+	auto& history = m_masterStudentTranscripts[computerName];
+	history.append(QStringLiteral("[%1] %2").arg(sender, text));
+	while (history.size() > 500)
+	{
+		history.removeFirst();
+	}
+	refreshMasterTranscript();
+}
+
+
+void ClassroomChatFeaturePlugin::refreshMasterTranscript()
+{
+	if (m_masterTranscript == nullptr)
+	{
+		return;
+	}
+
+	const auto selectedComputer = m_masterStudentSelector
+		? m_masterStudentSelector->currentData().toString() : QString();
+	QStringList lines;
+	if (selectedComputer == QStringLiteral("__all_selected__") || selectedComputer.isEmpty())
+	{
+		const auto systemHistory = m_masterStudentTranscripts.value(QStringLiteral("__system__"));
+		lines.append(systemHistory);
+		for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
+		{
+			if (it.key() == QStringLiteral("__system__") || it.value().isEmpty())
+			{
+				continue;
+			}
+			lines.append(QStringLiteral("===== %1 =====").arg(it.key()));
+			lines.append(it.value());
+		}
+	}
+	else
+	{
+		lines = m_masterStudentTranscripts.value(selectedComputer);
+	}
+	m_masterTranscript->setPlainText(lines.join(QLatin1Char('\n')));
+	m_masterTranscript->moveCursor(QTextCursor::End);
+}
+
+
+void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerName, const QString& text)
+{
+	if (computerName.isEmpty() || text.isEmpty())
+	{
+		return;
+	}
+	if (m_pendingMasterHelpRequests.size() >= MaximumPendingHelpRequests)
+	{
+		m_pendingMasterHelpRequests.removeFirst();
+		if (m_masterHelpQueue && m_masterHelpQueue->count() > 0)
+		{
+			delete m_masterHelpQueue->takeItem(0);
+		}
+	}
+	m_pendingMasterHelpRequests.append(qMakePair(computerName, text));
+	if (m_masterHelpQueue)
+	{
+		auto item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(computerName, text), m_masterHelpQueue);
+		item->setData(Qt::UserRole, computerName);
+		item->setToolTip(text);
+	}
+	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);
 }
 
 
@@ -467,16 +571,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	if (command == Command::StudentText &&
 		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
 	{
-		appendMasterMessage(computerName, boundedMessage(message.argument(Argument::Text).toString()));
+		appendMasterMessage(computerName, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
 	}
 	else if (command == Command::StudentHelpRequest)
 	{
 		const auto text = boundedMessage(message.argument(Argument::Text).toString());
-		if (m_masterDialog)
-		{
-			appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO: %1").arg(text));
-		}
-		else
+		addMasterHelpRequest(computerName, text);
+		if (m_masterDialog == nullptr)
 		{
 			auto notification = new QMessageBox(QMessageBox::Information,
 												tr("Richiesta di aiuto"),

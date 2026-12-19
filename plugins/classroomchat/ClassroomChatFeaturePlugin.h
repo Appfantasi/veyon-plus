@@ -14,6 +14,7 @@
 
 class QComboBox;
 class QLineEdit;
+class QListWidget;
 class QSystemTrayIcon;
 class VeyonMasterInterface;
 
@@ -101,7 +102,9 @@ private:
 	static constexpr int MaximumHelpRequestsPerWindow = 5;
 	static constexpr qint64 HelpRateWindowMs = 60000;
 
-	void appendMasterMessage(const QString& sender, const QString& text);
+	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
+	void refreshMasterTranscript();
+	void addMasterHelpRequest(const QString& computerName, const QString& text);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendStudentMessage();
@@ -116,7 +119,10 @@ private:
 	QPointer<QDialog> m_masterDialog;
 	QPointer<QTextEdit> m_masterTranscript;
 	QPointer<QComboBox> m_masterStudentSelector;
+	QPointer<QListWidget> m_masterHelpQueue;
 	QPointer<QLineEdit> m_masterInput;
+	QMap<QString, QStringList> m_masterStudentTranscripts;
+	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QString, QUuid> m_masterConversationIds;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 

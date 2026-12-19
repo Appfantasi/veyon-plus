@@ -46,7 +46,8 @@ public:
 		CloseConversation,
 		PauseConversation = 7,
 		ResumeConversation = 8,
-		HelpRequestStatus = 9
+		HelpRequestStatus = 9,
+		DismissHelpRequest = 10
 	};
 	Q_ENUM(Command)
 

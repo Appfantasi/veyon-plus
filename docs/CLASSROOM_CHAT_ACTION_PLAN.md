@@ -192,3 +192,14 @@ Queste modifiche rafforzano il canale docente–studente e completano l'audit de
 - Correzione: sostituire le continuazioni multi-riga con un array Bash `CMAKE_ARGS`, aggiungere il toolchain file e i flag obbligatori, incorporare gli eventuali parametri extra di `CMAKE_FLAGS`, e applicare alla fine `WITH_LDAP=OFF` e `WITH_WEBAPI=OFF`.
 - La stampa degli argomenti effettivi permette di verificare nel log che la configurazione riceva il toolchain Win64 e le opzioni corrette.
 - La nuova CI deve dimostrare il superamento della configurazione e del packaging completo; non è ancora disponibile un installer completo validato.
+
+
+## Gestione gruppi docente — 19 dicembre 2026
+
+- Aggiunta nell'interfaccia Classroom Chat la gestione dei gruppi nominativi di PC.
+- Il docente può salvare la selezione corrente del roster come gruppo, richiamare un gruppo per riselezionare i relativi PC e cancellare un gruppo.
+- I gruppi sono salvati nelle impostazioni locali dell'account docente tramite QSettings; non vengono inviati agli studenti né condivisi automaticamente tra postazioni docente.
+- Quando si richiama un gruppo, vengono selezionati soltanto i PC appartenenti alla selezione Veyon corrente. I PC assenti vengono ignorati e segnalati se non rimane alcun destinatario.
+- L'invio usa il percorso già esistente per i PC evidenziati: un messaggio separato per ogni conversazione, con esclusione delle chat sospese o chiuse e conferma del numero di destinatari.
+- Questa funzione organizza i destinatari per il docente; non abilita la chat studente-studente e non introduce gruppi o permessi lato server.
+- La build Windows x64 e i test di interazione devono ancora essere verificati dopo questa modifica.

@@ -183,3 +183,12 @@ Queste modifiche rafforzano il canale docente–studente e completano l'audit de
 - Correzione workflow: installare nel sysroot MinGW il pacchetto OpenSSL 4.1.1-2 ufficiale con SHA-256 verificato. Il pacchetto contiene `bin/libcrypto-4-x64.dll` e `bin/libssl-4-x64.dll`; i file vengono verificati prima di proseguire.
 - Con il toolchain caricato, `MINGW_PREFIX` deve risolversi in `/usr/x86_64-w64-mingw32/`, quindi il packaging cerca librerie e runtime nel sysroot corretto, non in `/bin` e `/lib` dell'immagine host.
 - La nuova CI deve verificare l'intera sequenza: configurazione con toolchain, compilazione, staging delle DLL, creazione NSIS e upload dell'installer.
+
+
+### Correzione finale comando Qt CMake — 19 dicembre 2026
+
+- L'analisi del log della run `50481103984` ha evidenziato che le continuazioni del comando nel precedente aggiornamento di `.ci/windows/build.sh` contenevano due backslash letterali. La shell interrompeva quindi il comando Qt CMake prima di passargli il file toolchain e i flag opzionali.
+- Il risultato era coerente con il fallimento in `plugins/ldap/kldap/CMakeLists.txt`: il parametro `WITH_LDAP=OFF` non arrivava alla configurazione effettiva.
+- Correzione: sostituire le continuazioni multi-riga con un array Bash `CMAKE_ARGS`, aggiungere il toolchain file e i flag obbligatori, incorporare gli eventuali parametri extra di `CMAKE_FLAGS`, e applicare alla fine `WITH_LDAP=OFF` e `WITH_WEBAPI=OFF`.
+- La stampa degli argomenti effettivi permette di verificare nel log che la configurazione riceva il toolchain Win64 e le opzioni corrette.
+- La nuova CI deve dimostrare il superamento della configurazione e del packaging completo; non è ancora disponibile un installer completo validato.

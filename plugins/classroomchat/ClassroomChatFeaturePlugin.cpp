@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -112,7 +113,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		return true;
 	}
 
-	m_masterConversationId = QUuid::createUuid();
+	m_masterConversationIds.clear();
 	m_masterComputerInterfaces = computerControlInterfaces;
 
 	auto dialog = new QDialog(master.mainWindow());
@@ -121,7 +122,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 
 	auto layout = new QVBoxLayout(dialog);
-	layout->addWidget(new QLabel(tr("Conversazione con i computer selezionati"), dialog));
+	layout->addWidget(new QLabel(tr("Seleziona lo studente per aprire una chat privata"), dialog));
+	auto studentSelector = new QComboBox(dialog);
+	layout->addWidget(studentSelector);
+	m_masterStudentSelector = studentSelector;
 
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
@@ -143,16 +147,23 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(dialog, &QDialog::finished, this, [this](int) {
-		if (m_masterConversationId.isNull() == false)
+		for (auto it = m_masterConversationIds.cbegin(); it != m_masterConversationIds.cend(); ++it)
 		{
-			sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
-								   .addArgument(Argument::ConversationId, m_masterConversationId),
-							   m_masterComputerInterfaces);
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (controlInterface && controlInterface->computerName() == it.key())
+				{
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+																	.addArgument(Argument::ConversationId, it.value()));
+					break;
+				}
+			}
 		}
 		m_masterDialog = nullptr;
 		m_masterTranscript = nullptr;
 		m_masterInput = nullptr;
-		m_masterConversationId = QUuid{};
+		m_masterStudentSelector = nullptr;
+		m_masterConversationIds.clear();
 		m_masterComputerInterfaces.clear();
 	});
 
@@ -170,7 +181,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 void ClassroomChatFeaturePlugin::sendTeacherMessage()
 {
-	if (m_masterInput == nullptr || m_masterConversationId.isNull())
+	if (m_masterInput == nullptr || m_masterStudentSelector == nullptr)
 	{
 		return;
 	}
@@ -316,7 +327,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	const auto command = message.command<Command>();
 
 	if (command == Command::StudentText &&
-		message.argument(Argument::ConversationId).toUuid() == m_masterConversationId)
+		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
 	{
 		appendMasterMessage(computerName, boundedMessage(message.argument(Argument::Text).toString()));
 	}

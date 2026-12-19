@@ -317,11 +317,18 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 	const auto selectedComputer = m_masterStudentSelector->currentData().toString();
 	if (selectedComputer == QStringLiteral("__all_selected__"))
 	{
-		const auto targetCount = m_masterConversationIds.size();
+		int targetCount = 0;
+		for (const auto& computerName : m_masterConversationIds.keys())
+		{
+			if (m_masterSuspendedComputers.contains(computerName) == false)
+			{
+				++targetCount;
+			}
+		}
 		if (targetCount == 0 ||
 			QMessageBox::question(m_masterDialog,
 				tr("Conferma invio alla classe"),
-				tr("Inviare questo messaggio a tutti i %1 PC selezionati?").arg(targetCount),
+				tr("Inviare questo messaggio ai %1 PC selezionati con chat attiva?").arg(targetCount),
 				QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
 		{
 			return;
@@ -336,7 +343,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 			}
 			const auto computerName = controlInterface->computerName();
 			const auto conversationId = m_masterConversationIds.value(computerName);
-			if (conversationId.isNull())
+			if (conversationId.isNull() || m_masterSuspendedComputers.contains(computerName))
 			{
 				continue;
 			}
@@ -344,10 +351,6 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 					.addArgument(Argument::ConversationId, conversationId)
 					.addArgument(Argument::Text, text)
 					.addArgument(Argument::Sender, QStringLiteral("Docente")));
-			++sentCount;
-		}
-		for (const auto& computerName : m_masterConversationIds.keys())
-		{
 			appendMasterMessage(computerName, tr("Docente · broadcast"), text);
 		}
 	}

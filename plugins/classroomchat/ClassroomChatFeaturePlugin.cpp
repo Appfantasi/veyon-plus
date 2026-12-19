@@ -606,6 +606,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentDialog = dialog;
 	m_studentTranscript = transcript;
 	m_studentInput = input;
+	m_studentSendButton = sendButton;
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
@@ -894,6 +895,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		if (server.isMessageContextAuthorized(it.value()) == false)
 		{
 			m_conversationMessageTimes.remove(it.key());
+			m_suspendedConversations.remove(it.key());
 			it = m_conversationContexts.erase(it);
 		}
 		else
@@ -999,6 +1001,7 @@ void ClassroomChatFeaturePlugin::observeMasterConnection(QObject* connection)
 			if (it.value().connection() == nullptr || it.value().ioDevice() == nullptr)
 			{
 				m_conversationMessageTimes.remove(it.key());
+				m_suspendedConversations.remove(it.key());
 				it = m_conversationContexts.erase(it);
 			}
 			else
@@ -1100,9 +1103,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		m_worker = &worker;
 		m_studentConversationId = conversationId;
 		m_studentConversationSuspended = false;
-		if (m_studentInput)
+		if (m_studentSendButton)
 		{
-			m_studentInput->setEnabled(true);
+			m_studentSendButton->setEnabled(true);
 		}
 		showStudentDialog();
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
@@ -1132,9 +1135,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		if (conversationId == m_studentConversationId)
 		{
 			m_studentConversationSuspended = true;
-			if (m_studentInput)
+			if (m_studentSendButton)
 			{
-				m_studentInput->setEnabled(false);
+				m_studentSendButton->setEnabled(false);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Chat sospesa dal docente. Puoi comunque inviare una richiesta di aiuto."));
 		}
@@ -1144,9 +1147,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		if (conversationId == m_studentConversationId)
 		{
 			m_studentConversationSuspended = false;
-			if (m_studentInput)
+			if (m_studentSendButton)
 			{
-				m_studentInput->setEnabled(true);
+				m_studentSendButton->setEnabled(true);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
 		}
@@ -1157,9 +1160,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		{
 			m_studentConversationId = QUuid{};
 			m_studentConversationSuspended = false;
-			if (m_studentInput)
+			if (m_studentSendButton)
 			{
-				m_studentInput->setEnabled(true);
+				m_studentSendButton->setEnabled(true);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Conversazione terminata. Puoi chiedere aiuto quando vuoi."));
 		}

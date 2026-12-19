@@ -139,6 +139,7 @@ private:
 	QPointer<QDialog> m_studentDialog;
 	QPointer<QTextEdit> m_studentTranscript;
 	QPointer<QLineEdit> m_studentInput;
+	QPointer<QPushButton> m_studentSendButton;
 	QUuid m_studentConversationId;
 	VeyonWorkerInterface* m_worker{nullptr};
 	QSystemTrayIcon* m_studentTrayIcon{nullptr};

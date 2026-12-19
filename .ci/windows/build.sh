@@ -31,22 +31,20 @@ case "$1" in
 	*) echo "Unsupported MinGW target: $1" >&2; exit 2 ;;
 esac
 
-# Resolve Ninja explicitly and verify that it can report a version before
-# CMake's Ninja generator probes it during compiler ABI checks.
-NINJA_BIN=$(command -v ninja || true)
-if [ -z "$NINJA_BIN" ] || [ ! -x "$NINJA_BIN" ]; then
-	echo "Ninja executable not found on PATH" >&2
+# Use GNU Make for the cross-build. The image ships both Make and Ninja;
+# CMake's Ninja generator is currently failing its nested compiler ABI check
+# in this container, so prefer the standard Unix Makefiles generator.
+MAKE_BIN=$(command -v make || command -v gmake || true)
+if [ -z "$MAKE_BIN" ] || [ ! -x "$MAKE_BIN" ]; then
+	echo "GNU Make not found on PATH; cannot configure Unix Makefiles" >&2
 	exit 127
 fi
-NINJA_VERSION=$("$NINJA_BIN" --version 2>&1) || {
-	echo "Unable to execute Ninja at $NINJA_BIN" >&2
-	exit 127
-}
-if [ -z "$NINJA_VERSION" ]; then
-	echo "Ninja at $NINJA_BIN returned an empty version string" >&2
+MAKE_VERSION=$("$MAKE_BIN" --version 2>&1 | head -n 1)
+if [ -z "$MAKE_VERSION" ]; then
+	echo "Unable to determine GNU Make version at $MAKE_BIN" >&2
 	exit 127
 fi
-echo "Using Ninja $NINJA_VERSION ($NINJA_BIN)"
+echo "Using $MAKE_VERSION ($MAKE_BIN)"
 
 # Verify that the expected MinGW compilers are available before configuring.
 MINGW_TOOL_PREFIX="/usr/bin/$1-w64-mingw32-"
@@ -64,8 +62,8 @@ test -x "${MINGW_TOOL_PREFIX}g++" || {
 # Build an argument vector instead of relying on escaped shell line continuations.
 # This guarantees Qt CMake receives the toolchain file and optional-feature flags.
 CMAKE_ARGS=(
-	-G Ninja
-	"-DCMAKE_MAKE_PROGRAM=$NINJA_BIN"
+	-G "Unix Makefiles"
+	"-DCMAKE_MAKE_PROGRAM=$MAKE_BIN"
 	"-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN_FILE"
 	"-DQT_TRANSLATIONS_DIR=$PREFIX/translations"
 	-DWITH_BUNDLED_LIBVNC=ON
@@ -81,10 +79,12 @@ echo "Configuring Veyon Windows target $1 with:"
 printf '  %q\n' "${CMAKE_ARGS[@]}"
 "$QT_CMAKE" "$BASEDIR" "${CMAKE_ARGS[@]}"
 
-if [ -z "$2" ] ; then
-	ninja windows-binaries
+# Build through CMake so the selected generator (Unix Makefiles) is honored.
+shift
+if [ "$#" -eq 0 ]; then
+	cmake --build "$BUILDDIR" --target windows-binaries
 else
-	ninja ${@:2}
+	cmake --build "$BUILDDIR" --target "$@"
 fi
 
 mv veyon-*win* $BASEDIR

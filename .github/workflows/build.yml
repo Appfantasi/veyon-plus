@@ -80,6 +80,8 @@ jobs:
             echo "=== translations candidates ==="
             find /usr /opt -type d -name translations 2>/dev/null | head -20
             echo "=== build tools ==="
+            command -v make || true
+            make --version 2>&1 | head -1 || true
             command -v ninja || true
             command -v makensis || true
             command -v cmake || true

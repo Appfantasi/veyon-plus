@@ -62,7 +62,14 @@ else()
 	string(REGEX REPLACE "^v([0-9]+)\\..*" "\\1" VERSION_MAJOR "${VERSION_STRING}")
 	string(REGEX REPLACE "^v[0-9]+\\.([0-9]+).*" "\\1" VERSION_MINOR "${VERSION_STRING}")
 	string(REGEX REPLACE "^v[0-9]+\\.[0-9]+\\.([0-9]+).*" "\\1" VERSION_PATCH "${VERSION_STRING}")
-	set(VERSION_BUILD 0)
+	# Read the fourth numeric component from release tags (for example
+	# v4.11.7.2-plus -> VERSION_BUILD=2). Keep compatibility with
+	# three-component tags, which use build number 0.
+	if(VERSION_STRING MATCHES "^v[0-9]+\\.[0-9]+\\.[0-9]+\\.([0-9]+)(-|$)")
+		set(VERSION_BUILD "${CMAKE_MATCH_1}")
+	else()
+		set(VERSION_BUILD 0)
+	endif()
 	# remove leading character from tag name
 	string(REPLACE "v" "" VERSION_STRING "${VERSION_STRING}")
 endif()
@@ -70,15 +77,9 @@ endif()
 find_package(Git)
 
 if(GIT_FOUND)
-	# determine build number to use in NSIS installer and resource files
-	execute_process(COMMAND "${GIT_EXECUTABLE}" describe --tags
-		COMMAND cut -d "-" -f2
-		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		OUTPUT_STRIP_TRAILING_WHITESPACE
-		OUTPUT_VARIABLE VERSION_BUILD)
-	if(NOT VERSION_BUILD GREATER 0)
-		set(VERSION_BUILD 0)
-	endif()
+	# Release build numbers are read from the fourth numeric tag component
+	# above. Do not replace them with the suffix from "git describe"
+	# (for example "plus"), which would silently reset installer versions to .0.
 
 	# Get list of all committers from git history, ordered by number of commits.
 	# The CONTRIBUTORS file is used by AboutDialog. This information can be provided

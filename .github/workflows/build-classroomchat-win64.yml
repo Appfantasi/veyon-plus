@@ -71,19 +71,15 @@ jobs:
             nsis
             dos2unix
 
-      - name: Build static Interception library
+      - name: Install official Interception x64 runtime DLL
         shell: msys2 {0}
         run: |
           set -euo pipefail
-          mkdir -p "$PWD/.ci-tmp/interception/include" "$PWD/.ci-tmp/interception/lib"
-          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.h -o .ci-tmp/interception/include/interception.h
-          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.c -o .ci-tmp/interception/interception.c
-          test -s .ci-tmp/interception/include/interception.h
-          test -s .ci-tmp/interception/interception.c
-          gcc -DINTERCEPTION_STATIC -I"$PWD/.ci-tmp/interception/include" -c .ci-tmp/interception/interception.c -o .ci-tmp/interception/interception.o
-          ar rcs .ci-tmp/interception/lib/libinterception.a .ci-tmp/interception/interception.o
-          test -s .ci-tmp/interception/lib/libinterception.a
-          ar t .ci-tmp/interception/lib/libinterception.a
+          mkdir -p .ci-tmp/interception
+          curl -fL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o .ci-tmp/interception/Interception.zip
+          unzip -p .ci-tmp/interception/Interception.zip library/x64/interception.dll > "$MINGW_PREFIX/bin/interception.dll"
+          test -s "$MINGW_PREFIX/bin/interception.dll"
+          file "$MINGW_PREFIX/bin/interception.dll"
 
       - name: Configure Veyon and Classroom Chat
         shell: msys2 {0}
@@ -99,9 +95,6 @@ jobs:
             -DWITH_PCH=OFF \
             -DWITH_UNITY_BUILD=OFF \
             -DWITH_LTO=OFF \
-            -DINTERCEPTION_LIBRARY:FILEPATH="$PWD/.ci-tmp/interception/lib/libinterception.a" \
-            -DCMAKE_C_FLAGS="-I$PWD/.ci-tmp/interception/include" \
-            -DCMAKE_CXX_FLAGS="-I$PWD/.ci-tmp/interception/include" \
             -DMINGW_PREFIX="$MINGW_PREFIX" \
             -DMINGW_TARGET="$MINGW_CHOST" \
             -DMINGW_TOOL_PREFIX="$MINGW_CHOST-"
@@ -114,8 +107,9 @@ jobs:
           command -v makensis
           command -v todos
           command -v "${MINGW_CHOST}-strip"
-          test -f "$MINGW_PREFIX/bin/libjpeg-62.dll"
+          test -f "$MINGW_PREFIX/bin/libjpeg-8.dll"
           test -f "$MINGW_PREFIX/bin/libpng16-16.dll"
+          test -s "$MINGW_PREFIX/bin/interception.dll"
 
       - name: Build complete Veyon Plus Windows installer
         shell: msys2 {0}

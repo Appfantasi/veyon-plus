@@ -92,6 +92,13 @@ foreach(_runtime_pattern IN ITEMS
 	"libbrotli*.dll"
 	"libzstd*.dll"
 	"libharfbuzz*.dll"
+	"libgraphite2*.dll"
+	"libpcre2-16-*.dll"
+	"libpcre2-8-*.dll"
+	"libglib-2.0*.dll"
+	"libintl-*.dll"
+	"libiconv-*.dll"
+	"libffi-*.dll"
 )
 	file(GLOB _runtime_matches
 		"${DLLDIR}/${_runtime_pattern}"
@@ -102,7 +109,7 @@ foreach(_runtime_pattern IN ITEMS
 		list(APPEND TEXT_RENDERING_RUNTIME_DLLS ${_runtime_matches})
 	endif()
 endforeach()
-foreach(_required_runtime IN ITEMS libbrotlidec libzstd libharfbuzz-0)
+foreach(_required_runtime IN ITEMS libbrotlidec libzstd libharfbuzz-0 libgraphite2 libpcre2-16 libglib-2.0 libintl)
 	set(_found_required FALSE)
 	foreach(_runtime_dll IN LISTS TEXT_RENDERING_RUNTIME_DLLS)
 		get_filename_component(_runtime_name "${_runtime_dll}" NAME)
@@ -117,7 +124,7 @@ endforeach()
 list(REMOVE_DUPLICATES TEXT_RENDERING_RUNTIME_DLLS)
 set(FREETYPE_INSTALL_COMMANDS COMMAND cp ${FREETYPE_RUNTIME_DLLS} ${TEXT_RENDERING_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 message(STATUS "Using FreeType runtime DLL: ${FREETYPE_RUNTIME_DLLS}")
-message(STATUS "Bundling text-rendering runtime DLLs: ${TEXT_RENDERING_RUNTIME_DLLS}")
+message(STATUS "Bundling text-rendering and internationalization runtime DLLs: ${TEXT_RENDERING_RUNTIME_DLLS}")
 
 # MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
 # the toolchain image. Resolve both locations instead of assuming lib/.

@@ -114,7 +114,7 @@ fi
 
 # Fail clearly if the installer target did not produce its expected Windows Setup.
 shopt -s nullglob
-INSTALLER_FILES=(veyon-*win*-setup.exe)
+INSTALLER_FILES=(veyon-*-setup.exe)
 if [ "${#INSTALLER_FILES[@]}" -ne 1 ]; then
 	echo "Expected exactly one Windows Setup executable, found ${#INSTALLER_FILES[@]}" >&2
 	printf '  %s\n' "${INSTALLER_FILES[@]}" >&2

@@ -507,7 +507,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	const bool suspended = singleStudentSelected && m_masterSuspendedComputers.contains(selectedComputer);
 	if (m_masterPauseButton)
 	{
-		m_masterPauseButton->setEnabled(singleStudentSelected && suspended == false);
+		m_masterPauseButton->setEnabled(singleStudentSelected && suspended == false && closed == false);
 	}
 	if (m_masterResumeButton)
 	{

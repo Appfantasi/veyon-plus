@@ -167,11 +167,31 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterComputerInterfaces.clear();
 	});
 
-	appendMasterMessage(tr("Sistema"), tr("Chat pronta."));
-	sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
-						   .addArgument(Argument::ConversationId, m_masterConversationId)
-						   .addArgument(Argument::Sender, QStringLiteral("Docente")),
-					   m_masterComputerInterfaces);
+	appendMasterMessage(tr("Sistema"), tr("Chat pronta. Ogni studente dispone di una conversazione separata."));
+	for (const auto& controlInterface : m_masterComputerInterfaces)
+	{
+		if (controlInterface == nullptr)
+		{
+			continue;
+		}
+		const auto computerName = controlInterface->computerName();
+		if (computerName.isEmpty() || m_masterConversationIds.contains(computerName))
+		{
+			continue;
+		}
+		const auto conversationId = QUuid::createUuid();
+		m_masterConversationIds.insert(computerName, conversationId);
+		m_masterStudentSelector->addItem(computerName, computerName);
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
+													.addArgument(Argument::ConversationId, conversationId)
+													.addArgument(Argument::Sender, QStringLiteral("Docente")));
+	}
+	if (m_masterStudentSelector->count() == 0)
+	{
+		sendButton->setEnabled(false);
+		input->setEnabled(false);
+		appendMasterMessage(tr("Sistema"), tr("Nessun computer studente disponibile."));
+	}
 
 	dialog->show();
 	input->setFocus();
@@ -192,13 +212,26 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 		return;
 	}
 
-	sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
-						   .addArgument(Argument::ConversationId, m_masterConversationId)
-						   .addArgument(Argument::Text, text)
-						   .addArgument(Argument::Sender, QStringLiteral("Docente")),
-					   m_masterComputerInterfaces);
+	const auto selectedComputer = m_masterStudentSelector->currentData().toString();
+	const auto conversationId = m_masterConversationIds.value(selectedComputer);
+	if (selectedComputer.isEmpty() || conversationId.isNull())
+	{
+		return;
+	}
 
-	appendMasterMessage(tr("Docente"), text);
+	for (const auto& controlInterface : m_masterComputerInterfaces)
+	{
+		if (controlInterface && controlInterface->computerName() == selectedComputer)
+		{
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
+													.addArgument(Argument::ConversationId, conversationId)
+													.addArgument(Argument::Text, text)
+													.addArgument(Argument::Sender, QStringLiteral("Docente")));
+			appendMasterMessage(selectedComputer + QStringLiteral(" - ") + tr("Docente"), text);
+			break;
+		}
+	}
+
 	m_masterInput->clear();
 }
 

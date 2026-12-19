@@ -166,3 +166,11 @@ Queste modifiche rafforzano il canale docente–studente e completano l'audit de
 - La CI completa `50479704664` sullo stesso commit ha superato Fedora 44 e RHEL 8, ma il job Windows è fallito nel packaging. Il log mostra che `file(GLOB ...)`, `set(...)` e `if(...)` erano stati inseriti dentro `add_custom_target(windows-binaries)`; CMake li aveva quindi trasformati in argomenti del comando shell, che terminava con `syntax error near unexpected token '('`.
 - Correzione: spostare la ricerca delle DLL PNG e la costruzione della lista `PNG_INSTALL_COMMANDS` a livello di configurazione CMake, prima di `add_custom_target()`. Nel target deve rimanere soltanto l'espansione della lista di comandi risultante.
 - La nuova CI completa deve ancora confermare il packaging Windows e il caricamento dell'installer Veyon Plus. Il successo della pipeline standalone Classroom Chat non equivale al successo dell'installer completo.
+
+
+### Correzione nomi runtime OpenSSL — 19 dicembre 2026
+
+- La run CI completa `50480149821` ha superato la compilazione di tutti i 359 task, poi il packaging è fallito perché il target tentava di copiare esclusivamente `libcrypto-3*.dll` e `libssl-3*.dll`.
+- Il pacchetto MSYS2 MinGW64 corrente elenca invece `libcrypto-4-x64.dll` e `libssl-4-x64.dll`. Il pattern precedente non copriva il nuovo ABI OpenSSL. Riferimento: https://packages.msys2.org/packages/mingw-w64-x86_64-openssl
+- Correzione: ricerca separata delle DLL `libcrypto-*.dll` e `libssl-*.dll` nella directory MinGW durante la configurazione; il target copia l'elenco già risolto. Se uno dei gruppi manca, CMake interrompe la configurazione con un messaggio diagnostico invece di generare un pacchetto incompleto.
+- La nuova CI deve confermare il completamento del packaging Windows x64, la generazione dell'installer NSIS e l'upload dell'artefatto.

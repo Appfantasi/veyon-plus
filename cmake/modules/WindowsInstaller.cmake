@@ -42,6 +42,14 @@ endif()
 		message(STATUS "No separate MinGW PNG runtime DLL found; skipping optional PNG runtime copy")
 	endif()
 
+# OpenSSL runtime DLL names vary by MinGW package ABI (for example libcrypto-4-x64.dll).
+file(GLOB OPENSSL_CRYPTO_RUNTIME_DLLS "${DLLDIR}/libcrypto-*.dll")
+file(GLOB OPENSSL_SSL_RUNTIME_DLLS "${DLLDIR}/libssl-*.dll")
+if(NOT OPENSSL_CRYPTO_RUNTIME_DLLS OR NOT OPENSSL_SSL_RUNTIME_DLLS)
+	message(FATAL_ERROR "OpenSSL runtime DLLs were not found in ${DLLDIR}; check the MinGW OpenSSL package")
+endif()
+set(OPENSSL_INSTALL_COMMANDS COMMAND cp ${OPENSSL_CRYPTO_RUNTIME_DLLS} ${OPENSSL_SSL_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
@@ -58,7 +66,7 @@ add_custom_target(windows-binaries
 	COMMAND cp translations/*qm ${WINDOWS_INSTALL_FILES}/translations/
 	${JPEG_INSTALL_COMMANDS}
 	${PNG_INSTALL_COMMANDS}
-	COMMAND cp ${DLLDIR}/libcrypto-3*.dll ${DLLDIR}/libssl-3*.dll ${WINDOWS_INSTALL_FILES}
+	${OPENSSL_INSTALL_COMMANDS}
 	COMMAND cp ${DLLDIR}/libqca-qt6.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/libsasl2-3.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/libldap.dll ${DLLDIR}/liblber.dll ${WINDOWS_INSTALL_FILES}

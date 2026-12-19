@@ -237,6 +237,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		auto item = helpQueue->takeItem(row);
 		const auto computerName = item->data(Qt::UserRole).toString();
 		const auto requestText = item->data(Qt::UserRole + 1).toString();
+		const auto requestId = item->data(Qt::UserRole + 3).toUuid();
+		m_masterHelpRequestDetails.remove(requestId);
 		delete item;
 		for (auto it = m_pendingMasterHelpRequests.begin(); it != m_pendingMasterHelpRequests.end(); ++it)
 		{
@@ -247,13 +249,14 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			}
 		}
 	});
-	for (const auto& request : std::as_const(m_pendingMasterHelpRequests))
+	for (auto it = m_masterHelpRequestDetails.cbegin(); it != m_masterHelpRequestDetails.cend(); ++it)
 	{
-		auto item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(request.first, request.second), helpQueue);
+		const auto& request = it.value();
+		auto item = new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), request.first, request.second), helpQueue);
 		item->setData(Qt::UserRole, request.first);
 		item->setData(Qt::UserRole + 1, request.second);
 		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
-		item->setText(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), request.first, request.second));
+		item->setData(Qt::UserRole + 3, it.key());
 		item->setToolTip(request.second);
 	}
 	connect(dialog, &QDialog::finished, this, [this](int) {
@@ -645,7 +648,15 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 	}
 	if (m_pendingMasterHelpRequests.size() >= MaximumPendingHelpRequests)
 	{
-		m_pendingMasterHelpRequests.removeFirst();
+		const auto oldest = m_pendingMasterHelpRequests.takeFirst();
+		for (auto it = m_masterHelpRequestDetails.begin(); it != m_masterHelpRequestDetails.end(); ++it)
+		{
+			if (it.value() == oldest)
+			{
+				m_masterHelpRequestDetails.erase(it);
+				break;
+			}
+		}
 		if (m_masterHelpQueue && m_masterHelpQueue->count() > 0)
 		{
 			delete m_masterHelpQueue->takeItem(0);

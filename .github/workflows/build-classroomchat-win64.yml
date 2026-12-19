@@ -128,7 +128,15 @@ jobs:
         run: |
           set -euo pipefail
           printf 'MINGW_PREFIX=%s\\nMINGW_CHOST=%s\\n' "$MINGW_PREFIX" "$MINGW_CHOST"
+          nsis_windows='C:\\Program Files (x86)\\NSIS'
+          nsis_unix="$(cygpath -u "$nsis_windows")"
+          test -x "$nsis_unix/makensis.exe"
+          export PATH="$PATH:$nsis_unix"
           command -v makensis
+          if ! command -v todos >/dev/null 2>&1; then
+            unix2dos_path="$(command -v unix2dos)"
+            ln -sf "$unix2dos_path" /usr/bin/todos
+          fi
           command -v todos
           command -v "${MINGW_CHOST}-strip"
           test -f "$MINGW_PREFIX/bin/libjpeg-8.dll"

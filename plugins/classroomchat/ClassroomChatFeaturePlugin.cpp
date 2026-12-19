@@ -110,7 +110,7 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 				  Feature::Uid(),
 				  tr("Classroom Chat"), {},
 				  tr("Open a private chat with the selected student computers."),
-				  QStringLiteral(":/classroomchat/ClassroomChatLogo.svg")),
+				  QStringLiteral(":/classroomchat/ClassroomChatLogo.png")),
 	m_features({m_chatFeature})
 {
 }
@@ -181,7 +181,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto headerLayout = new QVBoxLayout;
 	headerLayout->setAlignment(Qt::AlignHCenter);
 	auto logoLabel = new QLabel(dialog);
-	const auto logoPixmap = QPixmap(QStringLiteral(":/classroomchat/ClassroomChatLogo.svg"));
+	const auto logoPixmap = QPixmap(QStringLiteral(":/classroomchat/ClassroomChatLogo.png"));
 	if (!logoPixmap.isNull())
 	{
 		logoLabel->setPixmap(logoPixmap.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation));
@@ -1069,7 +1069,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	if (m_studentTrayIcon == nullptr)
 	{
 		auto trayIcon = new QSystemTrayIcon(this);
-		auto icon = QIcon(QStringLiteral(":/classroomchat/ClassroomChatLogo.svg"));
+		auto icon = QIcon(QStringLiteral(":/classroomchat/ClassroomChatLogo.png"));
 		if (icon.isNull())
 		{
 			icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));

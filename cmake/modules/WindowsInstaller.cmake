@@ -2,8 +2,6 @@ set(WINDOWS_INSTALL_FILES "veyon-${VEYON_WINDOWS_ARCH}-${VERSION_MAJOR}.${VERSIO
 
 set(DLLDIR "${MINGW_PREFIX}/bin")
 set(DLLDIR_LIB "${MINGW_PREFIX}/lib")
-string(REGEX MATCH "^[^.]+" GCC_VERSION_MAJOR ${CMAKE_CXX_COMPILER_VERSION})
-set(DLLDIR_GCC "/usr/lib/gcc/${MINGW_TARGET}/${GCC_VERSION_MAJOR}-posix")
 if(VEYON_BUILD_WIN64)
 	set(DLL_GCC "libgcc_s_seh-1.dll")
 	set(DLL_DDENGINE "ddengine64.dll")
@@ -11,6 +9,33 @@ else()
 	set(DLL_GCC "libgcc_s_dw2-1.dll")
 	set(DLL_DDENGINE "ddengine.dll")
 endif()
+
+# Ask the selected MinGW compiler where its runtime DLLs are installed.
+# GCC package layouts and version directory names vary between images.
+set(MINGW_GCC_RUNTIME_DLLS)
+foreach(_runtime_dll IN ITEMS libstdc++-6.dll libssp-0.dll ${DLL_GCC})
+	execute_process(
+		COMMAND "${MINGW_TOOL_PREFIX}gcc" "-print-file-name=${_runtime_dll}"
+		RESULT_VARIABLE _runtime_query_result
+		OUTPUT_VARIABLE _runtime_dll_path
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+	if(NOT _runtime_query_result EQUAL 0 OR NOT EXISTS "${_runtime_dll_path}")
+		file(GLOB _runtime_dll_candidates
+			"${MINGW_PREFIX}/bin/${_runtime_dll}"
+			"${MINGW_PREFIX}/lib/${_runtime_dll}"
+			"/usr/lib/gcc/${MINGW_TARGET}/*/${_runtime_dll}"
+		)
+		if(_runtime_dll_candidates)
+			list(GET _runtime_dll_candidates 0 _runtime_dll_path)
+		endif()
+	endif()
+	if(NOT EXISTS "${_runtime_dll_path}")
+		message(FATAL_ERROR "MinGW runtime DLL ${_runtime_dll} was not found via ${MINGW_TOOL_PREFIX}gcc or standard toolchain directories")
+	endif()
+	list(APPEND MINGW_GCC_RUNTIME_DLLS "${_runtime_dll_path}")
+	message(STATUS "Using MinGW runtime DLL: ${_runtime_dll_path}")
+endforeach()
 
 if(WITH_BUNDLED_LIBVNC)
 	# the bundled LibVNCServer/LibVNCClient are linked statically; the TurboJPEG library is needed if it
@@ -103,9 +128,7 @@ add_custom_target(windows-binaries
 	${LIBVNC_INSTALL_COMMANDS}
 	${ZLIB_INSTALL_COMMANDS}
 	${WINPTHREAD_INSTALL_COMMANDS}
-	COMMAND cp ${DLLDIR_GCC}/libstdc++-6.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR_GCC}/libssp-0.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR_GCC}/${DLL_GCC} ${WINDOWS_INSTALL_FILES}
+	COMMAND cp ${MINGW_GCC_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND cp ${DLLDIR_LIB}/qca-qt6/crypto/libqca-ossl.dll ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND cp ${DLLDIR}/Qt6Core.dll

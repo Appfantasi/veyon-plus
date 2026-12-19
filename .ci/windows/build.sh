@@ -59,12 +59,15 @@ test -x "${MINGW_TOOL_PREFIX}g++" || {
 "${MINGW_TOOL_PREFIX}gcc" --version | head -n 1
 "${MINGW_TOOL_PREFIX}g++" --version | head -n 1
 
-# Build an argument vector instead of relying on escaped shell line continuations.
-# This guarantees Qt CMake receives the toolchain file and optional-feature flags.
+# Pass the compilers both through the toolchain and as explicit cache entries.
+# This keeps them available to CMake's nested try_compile ABI checks.
 CMAKE_ARGS=(
 	-G "Unix Makefiles"
 	"-DCMAKE_MAKE_PROGRAM=$MAKE_BIN"
 	"-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN_FILE"
+	"-DCMAKE_C_COMPILER=${MINGW_TOOL_PREFIX}gcc"
+	"-DCMAKE_CXX_COMPILER=${MINGW_TOOL_PREFIX}g++"
+	-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
 	"-DQT_TRANSLATIONS_DIR=$PREFIX/translations"
 	-DWITH_BUNDLED_LIBVNC=ON
 )
@@ -77,7 +80,18 @@ CMAKE_ARGS+=(-DWITH_LDAP:BOOL=OFF -DWITH_WEBAPI:BOOL=OFF)
 
 echo "Configuring Veyon Windows target $1 with:"
 printf '  %q\n' "${CMAKE_ARGS[@]}"
-"$QT_CMAKE" "$BASEDIR" "${CMAKE_ARGS[@]}"
+# Pass all generator/compiler options before the source directory.
+if ! "$QT_CMAKE" "${CMAKE_ARGS[@]}" "$BASEDIR"; then
+	echo "=== CMake cache: compiler and generator settings ===" >&2
+	grep -E '^(CMAKE_(C|CXX)_COMPILER|CMAKE_MAKE_PROGRAM|CMAKE_TOOLCHAIN_FILE|CMAKE_TRY_COMPILE_TARGET_TYPE):' CMakeCache.txt >&2 || true
+	for LOG_FILE in CMakeFiles/CMakeError.log CMakeFiles/CMakeConfigureLog.yaml; do
+		if [ -f "$LOG_FILE" ]; then
+			echo "=== Tail of $LOG_FILE ===" >&2
+			tail -n 160 "$LOG_FILE" >&2
+		fi
+	done
+	exit 1
+fi
 
 # Build through CMake so the selected generator (Unix Makefiles) is honored.
 shift
@@ -88,4 +102,3 @@ else
 fi
 
 mv veyon-*win* $BASEDIR
-

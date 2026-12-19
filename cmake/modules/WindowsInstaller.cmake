@@ -50,8 +50,8 @@ if(NOT OPENSSL_CRYPTO_RUNTIME_DLLS OR NOT OPENSSL_SSL_RUNTIME_DLLS)
 endif()
 set(OPENSSL_INSTALL_COMMANDS COMMAND cp ${OPENSSL_CRYPTO_RUNTIME_DLLS} ${OPENSSL_SSL_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 
-// MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
-// the toolchain image. Resolve both locations instead of assuming lib/.
+# MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
+# the toolchain image. Resolve both locations instead of assuming lib.
 file(GLOB ZLIB_RUNTIME_DLLS "${DLLDIR}/zlib1.dll" "${DLLDIR_LIB}/zlib1.dll")
 if(NOT ZLIB_RUNTIME_DLLS)
 	message(FATAL_ERROR "zlib1.dll was not found in ${DLLDIR} or ${DLLDIR_LIB}")

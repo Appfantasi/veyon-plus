@@ -138,7 +138,16 @@ jobs:
             ln -sf "$unix2dos_path" /usr/bin/todos
           fi
           command -v todos
-          command -v "${MINGW_CHOST}-strip"
+          if command -v "${MINGW_CHOST}-strip" >/dev/null 2>&1; then
+            strip_tool="$(command -v "${MINGW_CHOST}-strip")"
+          elif command -v strip >/dev/null 2>&1; then
+            strip_tool="$(command -v strip)"
+          else
+            echo "No strip utility found in the UCRT64 toolchain:"
+            ls -la "$MINGW_PREFIX/bin/"*strip* 2>/dev/null || true
+            exit 1
+          fi
+          echo "Using strip utility: $strip_tool"
           test -f "$MINGW_PREFIX/bin/libjpeg-8.dll"
           test -f "$MINGW_PREFIX/bin/libpng16-16.dll"
           test -s "$MINGW_PREFIX/bin/interception.dll"

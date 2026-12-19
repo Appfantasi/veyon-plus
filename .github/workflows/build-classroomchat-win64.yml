@@ -54,6 +54,10 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-translations
+            mingw-w64-ucrt-x86_64-qt6-httpserver
+            mingw-w64-ucrt-x86_64-qt6-websockets
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-qca-qt6
             mingw-w64-ucrt-x86_64-zlib
@@ -64,6 +68,8 @@ jobs:
             mingw-w64-ucrt-x86_64-cyrus-sasl
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-librsvg
+            nsis
+            dos2unix
 
       - name: Build static Interception library
         shell: msys2 {0}
@@ -85,18 +91,20 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DWITH_QT6=ON \
-            -DWITH_TRANSLATIONS=OFF \
+            -DWITH_TRANSLATIONS=ON \
             -DWITH_BUNDLED_LIBVNC=ON \
             -DWITH_WEBAPI=OFF \
             -DWITH_ADDONS=OFF \
-            -DWITH_WINDOWS_INSTALLER=OFF \
             -DWITH_TESTS=OFF \
             -DWITH_PCH=OFF \
             -DWITH_UNITY_BUILD=OFF \
             -DWITH_LTO=OFF \
             -DINTERCEPTION_LIBRARY:FILEPATH="$PWD/.ci-tmp/interception/lib/libinterception.a" \
             -DCMAKE_C_FLAGS="-I$PWD/.ci-tmp/interception/include" \
-            -DCMAKE_CXX_FLAGS="-I$PWD/.ci-tmp/interception/include"
+            -DCMAKE_CXX_FLAGS="-I$PWD/.ci-tmp/interception/include" \
+            -DMINGW_PREFIX="$MINGW_PREFIX" \
+            -DMINGW_TARGET="$MINGW_CHOST" \
+            -DMINGW_TOOL_PREFIX="$MINGW_CHOST-"
 
       - name: Build Classroom Chat DLL
         shell: msys2 {0}

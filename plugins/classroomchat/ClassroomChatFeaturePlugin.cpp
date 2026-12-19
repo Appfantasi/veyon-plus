@@ -242,12 +242,20 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			item->setText(QStringLiteral("%1 — %2").arg(computerName, status));
 		}
 	};
-	connect(roster, &QListWidget::itemSelectionChanged, this, [this, roster]() {
-		if (roster->selectedItems().size() == 1 && m_masterStudentSelector)
+	connect(roster, &QListWidget::itemSelectionChanged, this, [this, roster, studentSelector]() {
+		const auto selectedItems = roster->selectedItems();
+		const auto selectedIndex = studentSelector->findData(QStringLiteral("__roster_selected__"));
+		if (!selectedItems.isEmpty() && selectedIndex >= 0)
 		{
-			const auto computerName = roster->selectedItems().first()->data(Qt::UserRole).toString();
-			const auto index = m_masterStudentSelector->findData(computerName);
-			if (index >= 0) m_masterStudentSelector->setCurrentIndex(index);
+			studentSelector->setItemText(selectedIndex,
+				tr("Solo PC evidenziati (%1)").arg(selectedItems.size()));
+			studentSelector->setCurrentIndex(selectedIndex);
+		}
+		else if (selectedItems.isEmpty() &&
+				 studentSelector->currentData().toString() == QStringLiteral("__roster_selected__"))
+		{
+			const auto allIndex = studentSelector->findData(QStringLiteral("__all_selected__"));
+			if (allIndex >= 0) studentSelector->setCurrentIndex(allIndex);
 		}
 	});
 	const auto applyRosterAction = [this, roster, refreshRoster](Command command) {
@@ -411,11 +419,15 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 													.addArgument(Argument::ConversationId, conversationId)
 													.addArgument(Argument::Sender, QStringLiteral("Docente")));
 	}
+	refreshRoster();
 	if (m_masterStudentSelector->count() > 0)
 	{
 		m_masterStudentSelector->insertItem(0,
 			tr("Tutti i PC selezionati (%1)").arg(m_masterConversationIds.size()),
 			QStringLiteral("__all_selected__"));
+		m_masterStudentSelector->insertItem(1,
+			tr("Solo PC evidenziati (0)"),
+			QStringLiteral("__roster_selected__"));
 		m_masterStudentSelector->setCurrentIndex(0);
 	}
 	if (m_masterStudentSelector->count() == 0)
@@ -445,7 +457,59 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 	}
 
 	const auto selectedComputer = m_masterStudentSelector->currentData().toString();
-	if (selectedComputer == QStringLiteral("__all_selected__"))
+	if (selectedComputer == QStringLiteral("__roster_selected__"))
+	{
+		if (m_masterRoster == nullptr)
+		{
+			return;
+		}
+		QStringList targetComputers;
+		QSet<QString> seenComputers;
+		for (const auto* item : m_masterRoster->selectedItems())
+		{
+			if (item == nullptr) continue;
+			const auto computerName = item->data(Qt::UserRole).toString();
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			if (computerName.isEmpty() || seenComputers.contains(computerName) ||
+				conversationId.isNull() || m_masterSuspendedComputers.contains(computerName) ||
+				m_masterClosedComputers.contains(computerName))
+			{
+				continue;
+			}
+			const bool hasInterface = std::any_of(m_masterComputerInterfaces.cbegin(),
+				m_masterComputerInterfaces.cend(), [&computerName](const auto& controlInterface) {
+					return controlInterface && controlInterface->computerName() == computerName;
+				});
+			if (hasInterface)
+			{
+				seenComputers.insert(computerName);
+				targetComputers.append(computerName);
+			}
+		}
+		if (targetComputers.isEmpty() ||
+			QMessageBox::question(m_masterDialog,
+				tr("Conferma invio ai PC evidenziati"),
+				tr("Inviare questo messaggio a %1 PC selezionati con chat attiva?").arg(targetComputers.size()),
+				QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		{
+			return;
+		}
+		for (const auto& computerName : std::as_const(targetComputers))
+		{
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (!controlInterface || controlInterface->computerName() != computerName) continue;
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Text, text)
+					.addArgument(Argument::Sender, QStringLiteral("Docente")));
+				appendMasterMessage(computerName, tr("Docente · selezione"), text);
+				break;
+			}
+		}
+	}
+	else if (selectedComputer == QStringLiteral("__all_selected__"))
 	{
 		int targetCount = 0;
 		for (const auto& computerName : m_masterConversationIds.keys())

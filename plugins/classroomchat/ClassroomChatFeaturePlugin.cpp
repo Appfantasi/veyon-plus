@@ -109,7 +109,7 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 				  Feature::Uid(),
 				  tr("Classroom Chat"), {},
 				  tr("Open a private chat with the selected student computers."),
-				  QStringLiteral(":/classroomchat/ClassroomChatLogo.svg"))),
+				  QStringLiteral(":/classroomchat/ClassroomChatLogo.svg")),
 	m_features({m_chatFeature})
 {
 }

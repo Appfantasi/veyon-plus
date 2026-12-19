@@ -334,7 +334,6 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 			return;
 		}
 
-		int sentCount = 0;
 		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 		{
 			if (!controlInterface)

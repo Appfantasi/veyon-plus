@@ -901,6 +901,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
 				.addArgument(Argument::RequestId, requestId)
 				.addArgument(Argument::Status, status));
+		if (status == QStringLiteral("RISOLTA"))
+		{
+			m_pendingHelpRequestIds.remove(requestId);
+		}
 		return true;
 	}
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();

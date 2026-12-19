@@ -310,6 +310,41 @@ jobs:
             docker rm "$CONTAINER_ID" || true
             exit "$BUILD_RC"
           fi
+      - name: Sign Windows x64 Setup installer when certificate is configured
+        shell: bash
+        env:
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          set -euo pipefail
+          INSTALLER=$(find . -maxdepth 1 -type f -name 'veyon-*-setup.exe' -print -quit)
+          if [[ -z "$INSTALLER" ]]; then
+            echo "Windows Setup installer not found; refusing to continue." >&2
+            exit 1
+          fi
+          if [[ -z "$WINDOWS_SIGNING_PFX_BASE64" || -z "$WINDOWS_SIGNING_PFX_PASSWORD" ]]; then
+            echo "::notice::Authenticode signing skipped: configure WINDOWS_SIGNING_PFX_BASE64 and WINDOWS_SIGNING_PFX_PASSWORD repository secrets."
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install --yes osslsigncode
+          PFX_FILE="$RUNNER_TEMP/veyon-plus-signing.p12"
+          SIGNED_INSTALLER="$RUNNER_TEMP/veyon-plus-signed-setup.exe"
+          trap 'rm -f "$PFX_FILE" "$SIGNED_INSTALLER"' EXIT
+          printf '%s' "$WINDOWS_SIGNING_PFX_BASE64" | base64 --decode > "$PFX_FILE"
+          test -s "$PFX_FILE"
+          osslsigncode sign \
+            -pkcs12 "$PFX_FILE" \
+            -pass "$WINDOWS_SIGNING_PFX_PASSWORD" \
+            -n "Veyon Plus" \
+            -i "https://github.com/Appfantasi/veyon-plus" \
+            -h sha256 \
+            -ts http://timestamp.digicert.com \
+            -in "$INSTALLER" \
+            -out "$SIGNED_INSTALLER"
+          osslsigncode verify -in "$SIGNED_INSTALLER"
+          mv "$SIGNED_INSTALLER" "$INSTALLER"
+          echo "Authenticode signature verified and applied to $INSTALLER."
       - name: Upload Windows x64 Setup installer
         uses: actions/upload-artifact@v4
         with:

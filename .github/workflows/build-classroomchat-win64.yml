@@ -42,6 +42,16 @@ jobs:
         shell: pwsh
         run: git submodule update --init 3rdparty/ultravnc
 
+      - name: Install NSIS on Windows runner
+        shell: pwsh
+        run: |
+          choco install nsis.install --version=3.12.0 --yes --no-progress
+          $nsisPath = 'C:\Program Files (x86)\NSIS'
+          if (-not (Test-Path (Join-Path $nsisPath 'makensis.exe'))) {
+            throw "NSIS installation not found at $nsisPath"
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $nsisPath
+
       - name: Install MinGW UCRT64, Qt 6 and build dependencies
         uses: msys2/setup-msys2@v2
         with:
@@ -68,7 +78,6 @@ jobs:
             mingw-w64-ucrt-x86_64-cyrus-sasl
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-librsvg
-            nsis
             dos2unix
 
       - name: Install official Interception x64 runtime DLL

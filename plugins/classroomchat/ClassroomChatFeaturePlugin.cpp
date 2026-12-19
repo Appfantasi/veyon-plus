@@ -163,7 +163,13 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto helpQueue = new QListWidget(dialog);
 	helpQueue->setMinimumWidth(190);
 	helpLayout->addWidget(helpQueue, 1);
+	auto takeHelpButton = new QPushButton(tr("Prendi in carico"), dialog);
+	auto resolveHelpButton = new QPushButton(tr("Segna risolta"), dialog);
+	auto reopenHelpButton = new QPushButton(tr("Rimetti in attesa"), dialog);
 	auto removeHelpButton = new QPushButton(tr("Rimuovi richiesta"), dialog);
+	helpLayout->addWidget(takeHelpButton);
+	helpLayout->addWidget(resolveHelpButton);
+	helpLayout->addWidget(reopenHelpButton);
 	helpLayout->addWidget(removeHelpButton);
 	conversationLayout->addLayout(helpLayout);
 	layout->addLayout(conversationLayout, 1);
@@ -219,6 +225,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			m_masterStudentSelector->setCurrentIndex(index);
 		}
 	});
+	connect(takeHelpButton, &QPushButton::clicked, this, [this]() { updateSelectedHelpRequestStatus(tr("PRESA IN CARICO")); });
+	connect(resolveHelpButton, &QPushButton::clicked, this, [this]() { updateSelectedHelpRequestStatus(tr("RISOLTA")); });
+	connect(reopenHelpButton, &QPushButton::clicked, this, [this]() { updateSelectedHelpRequestStatus(tr("IN ATTESA")); });
 	connect(removeHelpButton, &QPushButton::clicked, this, [this, helpQueue]() {
 		const auto row = helpQueue->currentRow();
 		if (row < 0)
@@ -243,6 +252,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		auto item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(request.first, request.second), helpQueue);
 		item->setData(Qt::UserRole, request.first);
 		item->setData(Qt::UserRole + 1, request.second);
+		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
+		item->setText(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), request.first, request.second));
 		item->setToolTip(request.second);
 	}
 	connect(dialog, &QDialog::finished, this, [this](int) {
@@ -649,6 +660,32 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 		item->setToolTip(text);
 	}
 	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);
+}
+
+
+void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& status)
+{
+	if (m_masterHelpQueue == nullptr)
+	{
+		return;
+	}
+
+	auto item = m_masterHelpQueue->currentItem();
+	if (item == nullptr)
+	{
+		return;
+	}
+
+	const auto computerName = item->data(Qt::UserRole).toString();
+	const auto requestText = item->data(Qt::UserRole + 1).toString();
+	if (computerName.isEmpty() || requestText.isEmpty())
+	{
+		return;
+	}
+
+	item->setData(Qt::UserRole + 2, status);
+	item->setText(QStringLiteral("[%1] %2 — %3").arg(status, computerName, requestText));
+	item->setToolTip(QStringLiteral("%1\\n%2 — %3").arg(status, computerName, requestText));
 }
 
 

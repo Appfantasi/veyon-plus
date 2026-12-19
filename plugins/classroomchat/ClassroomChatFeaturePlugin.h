@@ -112,6 +112,7 @@ private:
 	void setMasterConversationSuspended(bool suspended);
 	void setMasterConversationClosed(bool closed);
 	void addMasterHelpRequest(const QString& computerName, const QString& text);
+	void updateSelectedHelpRequestStatus(const QString& status);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendStudentMessage();

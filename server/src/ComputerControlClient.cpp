@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 #include <QTcpSocket>
 
 #include "ComputerControlClient.h"
@@ -11,10 +15,10 @@
 
 
 ComputerControlClient::ComputerControlClient(ComputerControlServer* server,
-											 QTcpSocket* clientSocket,
-											 int vncServerPort,
-											 const Password& vncServerPassword,
-											 QObject* parent) :
+												 QTcpSocket* clientSocket,
+												 int vncServerPort,
+												 const Password& vncServerPassword,
+												 QObject* parent) :
 	VncProxyConnection(clientSocket, vncServerPort, parent),
 	m_server(server),
 	m_serverClient(),

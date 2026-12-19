@@ -110,6 +110,7 @@ private:
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendStudentMessage();
+	void sendStudentHelpRequest();
 	void showStudentDialog();
 	void observeMasterConnection(QObject* connection);
 	bool allowConversationMessage(const QUuid& conversationId);

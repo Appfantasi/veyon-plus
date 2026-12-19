@@ -398,6 +398,31 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 }
 
 
+void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
+{
+	if (m_studentInput == nullptr || m_worker == nullptr)
+	{
+		return;
+	}
+
+	auto text = boundedMessage(m_studentInput->text());
+	if (text.isEmpty())
+	{
+		text = tr("Ho bisogno di aiuto.");
+	}
+
+	FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
+	helpRequest.addArgument(Argument::Text, text)
+		.addArgument(Argument::Sender, QStringLiteral("Studente"));
+
+	if (m_worker->sendFeatureMessageReply(helpRequest))
+	{
+		appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
+		m_studentInput->clear();
+	}
+}
+
+
 void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender, const QString& text)
 {
 	auto& history = m_masterStudentTranscripts[computerName];
@@ -510,13 +535,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
-	connect(helpButton, &QPushButton::clicked, this, [this]() {
-		if (m_studentInput)
-		{
-			m_studentInput->setText(tr("Ho bisogno di aiuto."));
-			sendStudentMessage();
-		}
-	});
+	connect(helpButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentHelpRequest);
 	// Keep one chat window for the entire worker session. Closing the window
 	// hides it without ending the conversation or destroying its transcript.
 	if (m_studentTrayIcon == nullptr)

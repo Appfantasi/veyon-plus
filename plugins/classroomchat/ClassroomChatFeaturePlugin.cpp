@@ -23,7 +23,6 @@
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QPushButton>
-#include <QPixmap>
 #include <QTextCursor>
 #include <QVBoxLayout>
 
@@ -179,25 +178,14 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 	auto layout = new QVBoxLayout(dialog);
 
-	// Show the Classroom Chat logo above its title in the Veyon Master dialog.
-	auto headerLayout = new QVBoxLayout;
-	headerLayout->setAlignment(Qt::AlignHCenter);
-	auto logoLabel = new QLabel(dialog);
-	const auto logoPixmap = QPixmap(QStringLiteral(":/classroomchat/ClassroomChatLogo.png"));
-	if (!logoPixmap.isNull())
-	{
-		logoLabel->setPixmap(logoPixmap.scaled(96, 96, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-	}
-	logoLabel->setAlignment(Qt::AlignCenter);
-	headerLayout->addWidget(logoLabel);
+	// Keep the dialog header crisp and lightweight; the logo remains in the Veyon toolbar.
 	auto titleLabel = new QLabel(tr("Classroom Chat"), dialog);
 	auto titleFont = titleLabel->font();
 	titleFont.setBold(true);
 	titleFont.setPointSize(titleFont.pointSize() + 2);
 	titleLabel->setFont(titleFont);
 	titleLabel->setAlignment(Qt::AlignCenter);
-	headerLayout->addWidget(titleLabel);
-	layout->addLayout(headerLayout);
+	layout->addWidget(titleLabel);
 
 	layout->addWidget(new QLabel(tr("Seleziona lo studente per aprire una chat privata"), dialog));
 	auto studentSelector = new QComboBox(dialog);

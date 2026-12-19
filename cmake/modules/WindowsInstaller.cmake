@@ -12,6 +12,12 @@ else()
 	set(DLL_DDENGINE "ddengine.dll")
 endif()
 
+# Native MSYS2/MinGW environments place GCC runtime DLLs in the MinGW bin
+# directory, while cross-compilation environments commonly use DLLDIR_GCC.
+if(NOT EXISTS "${DLLDIR_GCC}/${DLL_GCC}")
+	set(DLLDIR_GCC "${MINGW_PREFIX}/bin")
+endif()
+
 if(WITH_BUNDLED_LIBVNC)
 	# the bundled LibVNCServer/LibVNCClient are linked statically; the TurboJPEG library is needed if it
 	# was found instead of using LibVNCServer's TurboJPEG shim on top of libjpeg
@@ -38,7 +44,7 @@ add_custom_target(windows-binaries
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/vnchooks.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/translations
 	COMMAND cp translations/*qm ${WINDOWS_INSTALL_FILES}/translations/
-	COMMAND cp ${DLLDIR}/libjpeg-62.dll ${WINDOWS_INSTALL_FILES}
+	COMMAND cp ${DLLDIR}/libjpeg-8.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/libpng16-16.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/libcrypto-3*.dll ${DLLDIR}/libssl-3*.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/libqca-qt6.dll ${WINDOWS_INSTALL_FILES}

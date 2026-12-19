@@ -50,6 +50,21 @@ if(NOT OPENSSL_CRYPTO_RUNTIME_DLLS OR NOT OPENSSL_SSL_RUNTIME_DLLS)
 endif()
 set(OPENSSL_INSTALL_COMMANDS COMMAND cp ${OPENSSL_CRYPTO_RUNTIME_DLLS} ${OPENSSL_SSL_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 
+# LDAP is optional. Do not stage LDAP/Cyrus SASL runtime libraries when the
+# LDAP plugin is disabled (the Windows cross-build intentionally uses this mode).
+set(LDAP_INSTALL_COMMANDS)
+if(WITH_LDAP)
+	file(GLOB SASL_RUNTIME_DLLS "${DLLDIR}/libsasl2-*.dll")
+	if(NOT SASL_RUNTIME_DLLS)
+		message(FATAL_ERROR "Cyrus SASL runtime DLL was not found in ${DLLDIR}; check the MinGW Cyrus SASL package")
+	endif()
+	set(LDAP_INSTALL_COMMANDS
+		COMMAND cp ${SASL_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES}
+		COMMAND cp ${DLLDIR}/libldap.dll ${DLLDIR}/liblber.dll ${WINDOWS_INSTALL_FILES})
+else()
+	message(STATUS "WITH_LDAP=OFF: skipping LDAP and Cyrus SASL runtime DLLs")
+endif()
+
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
@@ -68,8 +83,7 @@ add_custom_target(windows-binaries
 	${PNG_INSTALL_COMMANDS}
 	${OPENSSL_INSTALL_COMMANDS}
 	COMMAND cp ${DLLDIR}/libqca-qt6.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/libsasl2-3.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/libldap.dll ${DLLDIR}/liblber.dll ${WINDOWS_INSTALL_FILES}
+	${LDAP_INSTALL_COMMANDS}
 	COMMAND cp ${DLLDIR}/interception.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/liblzo2-2.dll ${WINDOWS_INSTALL_FILES}
 	${LIBVNC_INSTALL_COMMANDS}

@@ -1,6 +1,6 @@
 # Classroom Chat — protocol and component design
 
-Status: design notes for planned protocol extensions. The Classroom Chat prototype now builds as a standalone Windows x64 plugin, but it has not yet been validated in a clean Veyon installation or a physical lab.
+Status: design checkpoint, not an implemented or compiled plugin.
 Target: Veyon 4.11.7 / Windows x64.
 
 ## Why this is not a Master-only DLL
@@ -69,10 +69,3 @@ Reject malformed, oversized, stale-session and unauthorized messages. Never log 
 - PluginManager verifies the exported `veyonPluginBuildVersion()` against the host's exact Veyon major/minor/patch build.
 
 This document intentionally records the transport limitation instead of introducing an unverified backchannel.
-
-
-## Current prototype checkpoint
-
-The current plugin implements private teacher/student conversations with a distinct conversation UUID per selected computer. The Master UI keeps a separate, bounded in-memory transcript (up to 500 displayed entries) for each computer and switches the visible transcript through the student selector. This is a local UI/history improvement; it does not add multi-recipient broadcast, student groups, or student-to-student routing.
-
-The worker-originated help and student reply path still requires end-to-end verification against a clean Veyon 4.11.7 installation. A successful DLL/installer build is not proof of message delivery or session-lifecycle correctness.

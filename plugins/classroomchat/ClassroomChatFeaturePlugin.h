@@ -7,7 +7,6 @@
 #include <QMap>
 #include <QPointer>
 #include <QSet>
-#include <QStringList>
 #include <QTextEdit>
 
 #include "FeatureProviderInterface.h"
@@ -96,16 +95,12 @@ private:
 	static constexpr int MaximumActiveConversations = 128;
 	static constexpr int MaximumMasterContexts = 32;
 	static constexpr int MaximumPendingHelpRequests = 64;
-	static constexpr int MaximumTranscriptMessages = 500;
 	static constexpr int MaximumMessagesPerWindow = 20;
 	static constexpr qint64 MessageRateWindowMs = 10000;
 	static constexpr int MaximumHelpRequestsPerWindow = 5;
 	static constexpr qint64 HelpRateWindowMs = 60000;
 
 	void appendMasterMessage(const QString& sender, const QString& text);
-	void appendMasterMessageForComputer(const QString& computerName, const QString& sender,
-										const QString& text);
-	void showMasterTranscript(const QString& computerName);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendStudentMessage();
@@ -122,7 +117,6 @@ private:
 	QPointer<QComboBox> m_masterStudentSelector;
 	QPointer<QLineEdit> m_masterInput;
 	QMap<QString, QUuid> m_masterConversationIds;
-	QMap<QString, QStringList> m_masterTranscriptHistory;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 
 	QPointer<QDialog> m_studentDialog;

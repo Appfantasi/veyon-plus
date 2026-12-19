@@ -111,7 +111,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	}
 
 	m_masterConversationIds.clear();
-	m_masterTranscriptHistory.clear();
 	m_masterComputerInterfaces = computerControlInterfaces;
 
 	auto dialog = new QDialog(master.mainWindow());
@@ -142,11 +141,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterTranscript = transcript;
 	m_masterInput = input;
 
-	connect(studentSelector, &QComboBox::currentTextChanged, this,
-			[this](const QString& computerName) {
-		showMasterTranscript(computerName);
-	});
-
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(dialog, &QDialog::finished, this, [this](int) {
@@ -167,10 +161,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterInput = nullptr;
 		m_masterStudentSelector = nullptr;
 		m_masterConversationIds.clear();
-		m_masterTranscriptHistory.clear();
 		m_masterComputerInterfaces.clear();
 	});
 
+	appendMasterMessage(tr("Sistema"), tr("Chat pronta. Ogni studente dispone di una conversazione separata."));
 	for (const auto& controlInterface : m_masterComputerInterfaces)
 	{
 		if (controlInterface == nullptr)
@@ -184,9 +178,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		}
 		const auto conversationId = QUuid::createUuid();
 		m_masterConversationIds.insert(computerName, conversationId);
-		m_masterTranscriptHistory.insert(computerName, QStringList{});
 		m_masterStudentSelector->addItem(computerName, computerName);
-		appendMasterMessageForComputer(computerName, tr("Sistema"), tr("Conversazione privata disponibile."));
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
 													.addArgument(Argument::ConversationId, conversationId)
 													.addArgument(Argument::Sender, QStringLiteral("Docente")));
@@ -232,7 +224,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 													.addArgument(Argument::ConversationId, conversationId)
 													.addArgument(Argument::Text, text)
 													.addArgument(Argument::Sender, QStringLiteral("Docente")));
-			appendMasterMessageForComputer(selectedComputer, tr("Docente"), text);
+			appendMasterMessage(selectedComputer + QStringLiteral(" - ") + tr("Docente"), text);
 			break;
 		}
 	}
@@ -282,61 +274,7 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 
 void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& sender, const QString& text)
 {
-	const auto computerName = m_masterStudentSelector ?
-		m_masterStudentSelector->currentData().toString() : QString{};
-	if (computerName.isEmpty())
-	{
-		appendPlainText(m_masterTranscript, sender, text);
-		return;
-	}
-
-	appendMasterMessageForComputer(computerName, sender, text);
-}
-
-
-void ClassroomChatFeaturePlugin::appendMasterMessageForComputer(const QString& computerName,
-																const QString& sender,
-																const QString& text)
-{
-	if (computerName.isEmpty())
-	{
-		appendPlainText(m_masterTranscript, sender, text);
-		return;
-	}
-
-	auto& history = m_masterTranscriptHistory[computerName];
-	history.append(QStringLiteral("[%1] %2").arg(sender, text));
-	if (history.size() > MaximumTranscriptMessages)
-	{
-		history.removeFirst();
-	}
-
-	if (m_masterStudentSelector &&
-		m_masterStudentSelector->currentData().toString() == computerName)
-	{
-		appendPlainText(m_masterTranscript, sender, text);
-	}
-}
-
-
-void ClassroomChatFeaturePlugin::showMasterTranscript(const QString& computerName)
-{
-	if (m_masterTranscript == nullptr)
-	{
-		return;
-	}
-
-	m_masterTranscript->clear();
-	const auto history = m_masterTranscriptHistory.value(computerName);
-	if (history.isEmpty() == false)
-	{
-		m_masterTranscript->setPlainText(history.join(QLatin1Char('\n')));
-	}
-
-	auto cursor = m_masterTranscript->textCursor();
-	cursor.movePosition(QTextCursor::End);
-	m_masterTranscript->setTextCursor(cursor);
-	m_masterTranscript->ensureCursorVisible();
+	appendPlainText(m_masterTranscript, sender, text);
 }
 
 
@@ -421,15 +359,14 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	if (command == Command::StudentText &&
 		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
 	{
-		appendMasterMessageForComputer(computerName, tr("Studente"),
-									   boundedMessage(message.argument(Argument::Text).toString()));
+		appendMasterMessage(computerName, boundedMessage(message.argument(Argument::Text).toString()));
 	}
 	else if (command == Command::StudentHelpRequest)
 	{
 		const auto text = boundedMessage(message.argument(Argument::Text).toString());
 		if (m_masterDialog)
 		{
-			appendMasterMessageForComputer(computerName, tr("Richiesta di aiuto"), text);
+			appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO: %1").arg(text));
 		}
 		else
 		{

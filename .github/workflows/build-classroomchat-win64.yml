@@ -1,0 +1,117 @@
+name: Build Classroom Chat plugin (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - rebase/veyon-4.11.7-classroomchat
+    paths:
+      - 'plugins/classroomchat/**'
+      - 'packaging/installers/ClassroomChat.iss'
+      - 'packaging/installers/ClassroomChatLogo.svg'
+      - 'CMakeLists.txt'
+      - 'core/**'
+      - 'cmake/**'
+      - '.github/workflows/build-classroomchat-win64.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: classroomchat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Veyon 4.11.7 sources
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Initialize required libvncserver submodule
+        shell: pwsh
+        run: git submodule update --init 3rdparty/libvncserver
+
+      - name: Initialize required KDE LDAP submodule
+        shell: pwsh
+        run: git submodule update --init 3rdparty/kldap
+
+      - name: Initialize required UltraVNC submodule
+        shell: pwsh
+        run: git submodule update --init 3rdparty/ultravnc
+
+      - name: Install MinGW UCRT64, Qt 6 and build dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-qca-qt6
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-lzo2
+            mingw-w64-ucrt-x86_64-openldap
+            mingw-w64-ucrt-x86_64-cyrus-sasl
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-librsvg
+
+      - name: Build static Interception library
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/.ci-tmp/interception/include" "$PWD/.ci-tmp/interception/lib"
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.h -o .ci-tmp/interception/include/interception.h
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.c -o .ci-tmp/interception/interception.c
+          test -s .ci-tmp/interception/include/interception.h
+          test -s .ci-tmp/interception/interception.c
+          gcc -DINTERCEPTION_STATIC -I"$PWD/.ci-tmp/interception/include" -c .ci-tmp/interception/interception.c -o .ci-tmp/interception/interception.o
+          ar rcs .ci-tmp/interception/lib/libinterception.a .ci-tmp/interception/interception.o
+          test -s .ci-tmp/interception/lib/libinterception.a
+          ar t .ci-tmp/interception/lib/libinterception.a
+
+      - name: Configure Veyon and Classroom Chat
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_QT6=ON \
+            -DWITH_TRANSLATIONS=OFF \
+            -DWITH_BUNDLED_LIBVNC=ON \
+            -DWITH_WEBAPI=OFF \
+            -DWITH_ADDONS=OFF \
+            -DWITH_WINDOWS_INSTALLER=OFF \
+            -DWITH_TESTS=OFF \
+            -DWITH_PCH=OFF \
+            -DWITH_UNITY_BUILD=OFF \
+            -DWITH_LTO=OFF \
+            -DINTERCEPTION_LIBRARY:FILEPATH="$PWD/.ci-tmp/interception/lib/libinterception.a" \
+            -DCMAKE_C_FLAGS="-I$PWD/.ci-tmp/interception/include" \
+            -DCMAKE_CXX_FLAGS="-I$PWD/.ci-tmp/interception/include"
+
+      - name: Build Classroom Chat DLL
+        shell: msys2 {0}
+        run: cmake --build build --target classroomchat --parallel 2
+
+      - name: Verify Classroom Chat DLL
+        shell: pwsh
+        run: |
+          $dll = 'build\plugins\classroomchat\classroomchat.dll'
+          if (-not (Test-Path $dll)) { throw "Classroom Chat DLL not found: $dll" }
+          Get-Item $dll | Format-List FullName,Length,LastWriteTime
+
+      - name: Upload Classroom Chat DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyon-4.11.7-ClassroomChat-Windows-x64
+          path: build/plugins/classroomchat/classroomchat.dll
+          if-no-files-found: error

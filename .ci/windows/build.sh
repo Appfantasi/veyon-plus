@@ -105,9 +105,19 @@ fi
 # Build through CMake so the selected generator (Unix Makefiles) is honored.
 shift
 if [ "$#" -eq 0 ]; then
-	cmake --build "$BUILDDIR" --target windows-binaries
+	# Produce the actual NSIS Setup executable, not only the unpacked staging folder.
+	# create-windows-installer depends on windows-binaries and packages all staged files.
+	cmake --build "$BUILDDIR" --target create-windows-installer
 else
 	cmake --build "$BUILDDIR" --target "$@"
 fi
 
-mv veyon-*win* $BASEDIR
+# Fail clearly if the installer target did not produce its expected Windows Setup.
+shopt -s nullglob
+INSTALLER_FILES=(veyon-*win*-setup.exe)
+if [ "${#INSTALLER_FILES[@]}" -ne 1 ]; then
+	echo "Expected exactly one Windows Setup executable, found ${#INSTALLER_FILES[@]}" >&2
+	printf '  %s\n' "${INSTALLER_FILES[@]}" >&2
+	exit 1
+fi
+mv "${INSTALLER_FILES[0]}" "$BASEDIR/"

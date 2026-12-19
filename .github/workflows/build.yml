@@ -278,10 +278,10 @@ jobs:
             docker rm "$CONTAINER_ID" || true
             exit "$BUILD_RC"
           fi
-      - name: Upload Windows x64 installer
+      - name: Upload Windows x64 Setup installer
         uses: actions/upload-artifact@v4
         with:
-          name: veyon-plus-windows-x64
-          path: veyon-*win*
+          name: veyon-plus-windows-x64-setup
+          path: veyon-*-win*-setup.exe
           if-no-files-found: error
           retention-days: 7

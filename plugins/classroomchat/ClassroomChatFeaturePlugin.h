@@ -31,7 +31,9 @@ public:
 	enum class Argument {
 		ConversationId,
 		Text,
-		Sender
+		Sender,
+		RequestId,
+		Status
 	};
 	Q_ENUM(Argument)
 
@@ -43,7 +45,8 @@ public:
 		Initialize,
 		CloseConversation,
 		PauseConversation = 7,
-		ResumeConversation = 8
+		ResumeConversation = 8,
+		HelpRequestStatus = 9
 	};
 	Q_ENUM(Command)
 
@@ -111,7 +114,7 @@ private:
 	void refreshMasterTranscript();
 	void setMasterConversationSuspended(bool suspended);
 	void setMasterConversationClosed(bool closed);
-	void addMasterHelpRequest(const QString& computerName, const QString& text);
+	void addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);
 	void updateSelectedHelpRequestStatus(const QString& status);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
@@ -137,6 +140,7 @@ private:
 	QPointer<QPushButton> m_masterReopenButton;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
 	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
+	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
 	QMap<QString, QUuid> m_masterConversationIds;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 
@@ -152,6 +156,8 @@ private:
 	QMap<QUuid, MessageContext> m_conversationContexts;
 	QList<MessageContext> m_masterContexts;
 	QList<FeatureMessage> m_pendingHelpRequests;
+	QSet<QUuid> m_pendingHelpRequestIds;
+	QSet<QUuid> m_studentHelpRequestIds;
 	QSet<QObject*> m_observedMasterConnections;
 	QSet<QUuid> m_suspendedConversations;
 	QSet<QString> m_masterSuspendedComputers;

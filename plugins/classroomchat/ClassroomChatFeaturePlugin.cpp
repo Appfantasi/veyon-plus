@@ -460,12 +460,15 @@ void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 		text = tr("Ho bisogno di aiuto.");
 	}
 
+	const auto requestId = QUuid::createUuid();
 	FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
 	helpRequest.addArgument(Argument::Text, text)
-		.addArgument(Argument::Sender, QStringLiteral("Studente"));
+		.addArgument(Argument::Sender, QStringLiteral("Studente"))
+		.addArgument(Argument::RequestId, requestId);
 
 	if (m_worker->sendFeatureMessageReply(helpRequest))
 	{
+		m_studentHelpRequestIds.insert(requestId);
 		appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
 		m_studentInput->clear();
 	}
@@ -640,9 +643,9 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 }
 
 
-void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerName, const QString& text)
+void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId)
 {
-	if (computerName.isEmpty() || text.isEmpty())
+	if (computerName.isEmpty() || text.isEmpty() || requestId.isNull())
 	{
 		return;
 	}
@@ -663,9 +666,11 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 		}
 	}
 	m_pendingMasterHelpRequests.append(qMakePair(computerName, text));
+	m_masterHelpRequestDetails.insert(requestId, qMakePair(computerName, text));
 	if (m_masterHelpQueue)
 	{
 		auto item = new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), computerName, text), m_masterHelpQueue);
+		item->setData(Qt::UserRole + 3, requestId);
 		item->setData(Qt::UserRole, computerName);
 		item->setData(Qt::UserRole + 1, text);
 		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
@@ -690,11 +695,21 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 
 	const auto computerName = item->data(Qt::UserRole).toString();
 	const auto requestText = item->data(Qt::UserRole + 1).toString();
-	if (computerName.isEmpty() || requestText.isEmpty())
+	const auto requestId = item->data(Qt::UserRole + 3).toUuid();
+	if (computerName.isEmpty() || requestText.isEmpty() || requestId.isNull())
 	{
 		return;
 	}
-
+	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	{
+		if (controlInterface && controlInterface->computerName() == computerName)
+		{
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+				.addArgument(Argument::RequestId, requestId)
+				.addArgument(Argument::Status, status));
+			break;
+		}
+	}
 	item->setData(Qt::UserRole + 2, status);
 	item->setText(QStringLiteral("[%1] %2 — %3").arg(status, computerName, requestText));
 	item->setToolTip(QStringLiteral("%1\\n%2 — %3").arg(status, computerName, requestText));
@@ -821,7 +836,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	else if (command == Command::StudentHelpRequest)
 	{
 		const auto text = boundedMessage(message.argument(Argument::Text).toString());
-		addMasterHelpRequest(computerName, text);
+		addMasterHelpRequest(computerName, text, message.argument(Argument::RequestId).toUuid());
 		if (m_masterDialog == nullptr)
 		{
 			auto notification = new QMessageBox(QMessageBox::Information,
@@ -869,13 +884,30 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		}
 	}
 
+	const auto command = message.command<Command>();
+	if (command == Command::HelpRequestStatus)
+	{
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		const auto status = message.argument(Argument::Status).toString();
+		static const QSet<QString> allowedStatuses{
+			QStringLiteral("IN ATTESA"), QStringLiteral("PRESA IN CARICO"), QStringLiteral("RISOLTA")
+		};
+		if (requestId.isNull() || m_pendingHelpRequestIds.contains(requestId) == false ||
+			allowedStatuses.contains(status) == false)
+		{
+			return true;
+		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+				.addArgument(Argument::RequestId, requestId)
+				.addArgument(Argument::Status, status));
+		return true;
+	}
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 	if (conversationId.isNull())
 	{
 		return true;
 	}
-
-	const auto command = message.command<Command>();
 	switch (command)
 	{
 	case Command::OpenConversation:
@@ -984,11 +1016,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	if (command == Command::StudentHelpRequest)
 	{
 		const auto text = message.argument(Argument::Text).toString();
-		if (isValidMessage(text) == false || allowHelpRequest() == false)
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		if (isValidMessage(text) == false || requestId.isNull() || m_pendingHelpRequestIds.contains(requestId) ||
+			m_pendingHelpRequestIds.size() >= MaximumPendingHelpRequests || allowHelpRequest() == false)
 		{
 			return true;
 		}
-
+		m_pendingHelpRequestIds.insert(requestId);
 		FeatureMessage safeMessage(message);
 		safeMessage.addArgument(Argument::Text, boundedMessage(text))
 			.addArgument(Argument::Sender, QStringLiteral("Studente"));
@@ -1221,6 +1255,30 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	{
 		m_worker = &worker;
 		showStudentDialog();
+		return true;
+	}
+	if (command == Command::HelpRequestStatus)
+	{
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		const auto status = message.argument(Argument::Status).toString();
+		static const QSet<QString> allowedStatuses{
+			QStringLiteral("IN ATTESA"), QStringLiteral("PRESA IN CARICO"), QStringLiteral("RISOLTA")
+		};
+		if (requestId.isNull() || m_studentHelpRequestIds.contains(requestId) == false ||
+			allowedStatuses.contains(status) == false)
+		{
+			return true;
+		}
+		appendStudentMessage(tr("Stato richiesta di aiuto"), status);
+		if (m_studentTrayIcon)
+		{
+			m_studentTrayIcon->showMessage(tr("Aggiornamento richiesta di aiuto"), status,
+										   QSystemTrayIcon::Information, 5000);
+		}
+		if (status == QStringLiteral("RISOLTA"))
+		{
+			m_studentHelpRequestIds.remove(requestId);
+		}
 		return true;
 	}
 

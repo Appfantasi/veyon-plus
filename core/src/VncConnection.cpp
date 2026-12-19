@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2008-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+
 #include <QBitmap>
 #include <QHostAddress>
 #include <QMutexLocker>

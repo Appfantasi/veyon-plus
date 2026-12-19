@@ -32,6 +32,16 @@ if(JPEG_RUNTIME_DLLS)
 	set(JPEG_INSTALL_COMMANDS COMMAND cp ${JPEG_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 endif()
 
+	# MinGW toolchains differ in whether a separate PNG runtime DLL is shipped and how it is named.
+	# Bundle any PNG runtime DLLs available in the toolchain instead of requiring libpng16-16.dll.
+	file(GLOB PNG_RUNTIME_DLLS "${DLLDIR}/libpng*.dll")
+	set(PNG_INSTALL_COMMANDS)
+	if(PNG_RUNTIME_DLLS)
+		set(PNG_INSTALL_COMMANDS COMMAND cp ${PNG_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+	else()
+		message(STATUS "No separate MinGW PNG runtime DLL found; skipping optional PNG runtime copy")
+	endif()
+
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
@@ -46,15 +56,6 @@ add_custom_target(windows-binaries
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/vnchooks.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/translations
 	COMMAND cp translations/*qm ${WINDOWS_INSTALL_FILES}/translations/
-	# MinGW toolchains differ in whether a separate PNG runtime DLL is shipped and how it is named.
-	# Bundle any PNG runtime DLLs available in the toolchain instead of requiring libpng16-16.dll.
-	file(GLOB PNG_RUNTIME_DLLS "${DLLDIR}/libpng*.dll")
-	set(PNG_INSTALL_COMMANDS)
-	if(PNG_RUNTIME_DLLS)
-		set(PNG_INSTALL_COMMANDS COMMAND cp ${PNG_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
-	else()
-		message(STATUS "No separate MinGW PNG runtime DLL found; skipping optional PNG runtime copy")
-	endif()
 	${JPEG_INSTALL_COMMANDS}
 	${PNG_INSTALL_COMMANDS}
 	COMMAND cp ${DLLDIR}/libcrypto-3*.dll ${DLLDIR}/libssl-3*.dll ${WINDOWS_INSTALL_FILES}

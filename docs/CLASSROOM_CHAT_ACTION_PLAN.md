@@ -158,3 +158,11 @@ Queste modifiche rafforzano il canale docente–studente e completano l'audit de
 - La stessa run interrompeva il packaging per un percorso hard-coded `/bin/libpng16-16.dll` assente nell'immagine MinGW. La pipeline ha rilevato `libpng.dll.a` nel sysroot ma non quel runtime DLL al percorso atteso.
 - Correzione applicata: `find` esclude con `-prune` la cartella di staging; il runtime PNG viene cercato tramite glob `libpng*.dll` e copiato solo quando disponibile, senza assumere un nome ABI o un file che l'immagine potrebbe non fornire.
 - La correzione deve ancora essere confermata da una nuova CI Windows x64; non dichiarare completato l'installer Veyon Plus finché il job di packaging e l'upload dell'artefatto non risultano riusciti.
+
+
+### Verifica CI e correzione dello scope CMake — 19 dicembre 2026
+
+- La run dedicata Classroom Chat `50479704627` sul commit `31a223d4b5c6204aecd6cafcaef87001889c9414` è riuscita: DLL e installer standalone Windows x64 sono stati generati e caricati nell'artefatto `17307155354`.
+- La CI completa `50479704664` sullo stesso commit ha superato Fedora 44 e RHEL 8, ma il job Windows è fallito nel packaging. Il log mostra che `file(GLOB ...)`, `set(...)` e `if(...)` erano stati inseriti dentro `add_custom_target(windows-binaries)`; CMake li aveva quindi trasformati in argomenti del comando shell, che terminava con `syntax error near unexpected token '('`.
+- Correzione: spostare la ricerca delle DLL PNG e la costruzione della lista `PNG_INSTALL_COMMANDS` a livello di configurazione CMake, prima di `add_custom_target()`. Nel target deve rimanere soltanto l'espansione della lista di comandi risultante.
+- La nuova CI completa deve ancora confermare il packaging Windows e il caricamento dell'installer Veyon Plus. Il successo della pipeline standalone Classroom Chat non equivale al successo dell'installer completo.

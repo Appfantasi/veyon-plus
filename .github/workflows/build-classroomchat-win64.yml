@@ -8,6 +8,7 @@ on:
     paths:
       - 'plugins/classroomchat/**'
       - 'packaging/installers/ClassroomChat.iss'
+      - 'packaging/installers/ClassroomChatLogo.svg'
       - 'CMakeLists.txt'
       - 'core/**'
       - 'cmake/**'
@@ -62,6 +63,7 @@ jobs:
             mingw-w64-ucrt-x86_64-openldap
             mingw-w64-ucrt-x86_64-cyrus-sasl
             mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-librsvg
 
       - name: Build static Interception library
         shell: msys2 {0}
@@ -106,6 +108,17 @@ jobs:
           New-Item -ItemType Directory -Force package\ClassroomChat | Out-Null
           Copy-Item build\plugins\classroomchat\classroomchat.dll package\ClassroomChat\ClassroomChat.dll
           Copy-Item packaging\installers\ClassroomChat.iss package\ClassroomChat\ClassroomChat.iss
+          Copy-Item packaging\installers\ClassroomChatLogo.svg package\ClassroomChat\ClassroomChatLogo.svg
+
+      - name: Render installer artwork from SVG
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          rsvg-convert -w 492 -h 942 package/ClassroomChat/ClassroomChatLogo.svg -o package/ClassroomChat/ClassroomChatWizard.png
+          rsvg-convert -w 320 -h 320 package/ClassroomChat/ClassroomChatLogo.svg -o package/ClassroomChat/ClassroomChatWizardSmall.png
+          file package/ClassroomChat/ClassroomChatWizard.png package/ClassroomChat/ClassroomChatWizardSmall.png
+          test -s package/ClassroomChat/ClassroomChatWizard.png
+          test -s package/ClassroomChat/ClassroomChatWizardSmall.png
 
       - name: Install Inno Setup
         shell: pwsh

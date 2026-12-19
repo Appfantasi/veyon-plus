@@ -124,7 +124,7 @@ jobs:
               export CMAKE_FLAGS
 
               SYSROOT=/usr/x86_64-w64-mingw32
-              mkdir -p "$SYSROOT" /tmp/lzo-package-root /tmp/qca-package-root
+              mkdir -p "$SYSROOT" /tmp/lzo-package-root /tmp/qca-package-root /tmp/openssl-package-root
 
               echo "=== Qt wrapper before package installation ==="
               ls -la "$SYSROOT/lib/qt6/bin" || true
@@ -168,6 +168,19 @@ jobs:
               echo "=== Qt wrapper immediately after QCA path relocation ==="
               ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
               test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+              # Install the pinned MinGW64 OpenSSL runtime package as the image currently
+              # provides the import libraries but not the matching runtime DLLs.
+              OPENSSL_PACKAGE=/tmp/mingw-w64-x86_64-openssl-4.1.1-2-any.pkg.tar.zst
+              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-openssl-4.1.1-2-any.pkg.tar.zst -o "$OPENSSL_PACKAGE"
+              echo "6171594ac10c715c91b3681e20344c838235bdfc043cbade3968349d1179bfb4  $OPENSSL_PACKAGE" | sha256sum -c -
+              test -s "$OPENSSL_PACKAGE"
+              tar --zstd -xf "$OPENSSL_PACKAGE" --directory=/tmp/openssl-package-root --strip-components=1
+              cp -rn /tmp/openssl-package-root/. "$SYSROOT/"
+              test -s "$SYSROOT/bin/libcrypto-4-x64.dll"
+              test -s "$SYSROOT/bin/libssl-4-x64.dll"
+              echo "=== Verified MinGW OpenSSL runtime DLLs ==="
+              ls -l "$SYSROOT/bin/libcrypto-4-x64.dll" "$SYSROOT/bin/libssl-4-x64.dll"
+
               test -f "$SYSROOT/lib/libqca-qt6.dll.a"
               echo "=== QCA exported path check ==="
               if grep -R -n "/mingw64" "$SYSROOT/lib/cmake/Qca-qt6"; then

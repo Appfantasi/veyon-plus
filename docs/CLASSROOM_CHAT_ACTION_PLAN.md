@@ -174,3 +174,12 @@ Queste modifiche rafforzano il canale docente–studente e completano l'audit de
 - Il pacchetto MSYS2 MinGW64 corrente elenca invece `libcrypto-4-x64.dll` e `libssl-4-x64.dll`. Il pattern precedente non copriva il nuovo ABI OpenSSL. Riferimento: https://packages.msys2.org/packages/mingw-w64-x86_64-openssl
 - Correzione: ricerca separata delle DLL `libcrypto-*.dll` e `libssl-*.dll` nella directory MinGW durante la configurazione; il target copia l'elenco già risolto. Se uno dei gruppi manca, CMake interrompe la configurazione con un messaggio diagnostico invece di generare un pacchetto incompleto.
 - La nuova CI deve confermare il completamento del packaging Windows x64, la generazione dell'installer NSIS e l'upload dell'artefatto.
+
+
+### Inizializzazione toolchain MinGW e runtime OpenSSL — 19 dicembre 2026
+
+- La run `50480682079` ha evidenziato che `MINGW_TARGET` era vuoto: lo script `.ci/windows/build.sh` invocava `qt-cmake` senza specificare `Win64Toolchain.cmake`. Di conseguenza `MINGW_PREFIX` diventava `/`, `DLLDIR` diventava `/bin` e la directory GCC veniva generata come `/usr/lib/gcc//...`.
+- Correzione nello script: selezionare il toolchain file Veyon corrispondente a `x86_64` o `i686` e passarlo esplicitamente come `CMAKE_TOOLCHAIN_FILE`.
+- Correzione workflow: installare nel sysroot MinGW il pacchetto OpenSSL 4.1.1-2 ufficiale con SHA-256 verificato. Il pacchetto contiene `bin/libcrypto-4-x64.dll` e `bin/libssl-4-x64.dll`; i file vengono verificati prima di proseguire.
+- Con il toolchain caricato, `MINGW_PREFIX` deve risolversi in `/usr/x86_64-w64-mingw32/`, quindi il packaging cerca librerie e runtime nel sysroot corretto, non in `/bin` e `/lib` dell'immagine host.
+- La nuova CI deve verificare l'intera sequenza: configurazione con toolchain, compilazione, staging delle DLL, creazione NSIS e upload dell'installer.

@@ -150,3 +150,11 @@ Il codice attuale implementa uno scheletro di chat docente–studente e richiest
 - [ ] Pubblicazione/distribuzione solo dopo i test di laboratorio. Nessun merge su `main`.
 
 Queste modifiche rafforzano il canale docente–studente e completano l'audit dell'identità della connessione; non implementano ancora la chat tra studenti né costituiscono una validazione funzionale in laboratorio.
+
+
+## Correzione packaging Windows — 19 dicembre 2026
+
+- La run `50479028576` ha confermato che la configurazione CMake e la compilazione dei target arrivano al packaging; il job `build-windows-x64` falliva perché la ricerca degli eseguibili includeva anche la directory di staging appena creata e tentava di copiare i file su se stessi.
+- La stessa run interrompeva il packaging per un percorso hard-coded `/bin/libpng16-16.dll` assente nell'immagine MinGW. La pipeline ha rilevato `libpng.dll.a` nel sysroot ma non quel runtime DLL al percorso atteso.
+- Correzione applicata: `find` esclude con `-prune` la cartella di staging; il runtime PNG viene cercato tramite glob `libpng*.dll` e copiato solo quando disponibile, senza assumere un nome ABI o un file che l'immagine potrebbe non fornire.
+- La correzione deve ancora essere confermata da una nuova CI Windows x64; non dichiarare completato l'installer Veyon Plus finché il job di packaging e l'upload dell'artefatto non risultano riusciti.

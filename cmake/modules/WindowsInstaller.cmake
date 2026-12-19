@@ -39,14 +39,24 @@ add_custom_target(windows-binaries
 	COMMAND cp ${CMAKE_SOURCE_DIR}/3rdparty/interception/* ${WINDOWS_INSTALL_FILES}/interception
 	COMMAND cp ${CMAKE_SOURCE_DIR}/3rdparty/ddengine/${DLL_DDENGINE} ${WINDOWS_INSTALL_FILES}
 	COMMAND cp core/veyon-core.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND find . -mindepth 2 -name 'veyon-*.exe' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/ '\;'
+	# Exclude the staging directory: it contains already-copied Veyon binaries and must not be copied onto itself.
+	COMMAND find . -path "./${WINDOWS_INSTALL_FILES}" -prune -o -type f -name 'veyon-*.exe' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/ '\;'
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/plugins
 	COMMAND find plugins/ -name '*.dll' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/plugins/ '\;'
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/vnchooks.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/translations
 	COMMAND cp translations/*qm ${WINDOWS_INSTALL_FILES}/translations/
-	COMMAND cp ${DLLDIR}/libpng16-16.dll ${WINDOWS_INSTALL_FILES}
+	# MinGW toolchains differ in whether a separate PNG runtime DLL is shipped and how it is named.
+	# Bundle any PNG runtime DLLs available in the toolchain instead of requiring libpng16-16.dll.
+	file(GLOB PNG_RUNTIME_DLLS "${DLLDIR}/libpng*.dll")
+	set(PNG_INSTALL_COMMANDS)
+	if(PNG_RUNTIME_DLLS)
+		set(PNG_INSTALL_COMMANDS COMMAND cp ${PNG_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+	else()
+		message(STATUS "No separate MinGW PNG runtime DLL found; skipping optional PNG runtime copy")
+	endif()
 	${JPEG_INSTALL_COMMANDS}
+	${PNG_INSTALL_COMMANDS}
 	COMMAND cp ${DLLDIR}/libcrypto-3*.dll ${DLLDIR}/libssl-3*.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/libqca-qt6.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/libsasl2-3.dll ${WINDOWS_INSTALL_FILES}

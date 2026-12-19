@@ -119,6 +119,24 @@ if(NOT QCA_OPENSSL_PLUGIN_DLLS)
 endif()
 message(STATUS "Using QCA OpenSSL plugin: ${QCA_OPENSSL_PLUGIN_DLLS}")
 
+# Qt6HttpServer is required only when the optional WebAPI plugin is built.
+# The Windows CI cross-build disables WITH_WEBAPI, so do not stage a DLL
+# that is neither built nor needed in that configuration.
+set(QT_HTTP_SERVER_INSTALL_COMMANDS)
+if(WITH_WEBAPI)
+	file(GLOB QT_HTTP_SERVER_RUNTIME_DLLS
+		"${DLLDIR}/Qt6HttpServer.dll"
+		"${MINGW_PREFIX}/lib/qt6/bin/Qt6HttpServer.dll"
+	)
+	if(NOT QT_HTTP_SERVER_RUNTIME_DLLS)
+		message(FATAL_ERROR "WITH_WEBAPI=ON, but Qt6HttpServer.dll was not found in ${DLLDIR} or ${MINGW_PREFIX}/lib/qt6/bin")
+	endif()
+	set(QT_HTTP_SERVER_INSTALL_COMMANDS COMMAND cp ${QT_HTTP_SERVER_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+	message(STATUS "Using Qt HTTP Server runtime DLL: ${QT_HTTP_SERVER_RUNTIME_DLLS}")
+else()
+	message(STATUS "WITH_WEBAPI=OFF: skipping Qt6HttpServer.dll")
+endif()
+
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
@@ -152,9 +170,9 @@ add_custom_target(windows-binaries
 				${DLLDIR}/Qt6Widgets.dll
 				${DLLDIR}/Qt6Network.dll
 				${DLLDIR}/Qt6Concurrent.dll
-				${DLLDIR}/Qt6HttpServer.dll
 				${DLLDIR}/Qt6WebSockets.dll
 			${WINDOWS_INSTALL_FILES}
+	${QT_HTTP_SERVER_INSTALL_COMMANDS}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/imageformats
 	COMMAND cp ${MINGW_PREFIX}/plugins/imageformats/qjpeg.dll ${WINDOWS_INSTALL_FILES}/imageformats
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/platforms

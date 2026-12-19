@@ -108,13 +108,14 @@ endif()
 # OpenSSL provider from the supported Qt/QCA plugin locations instead of
 # assuming the legacy lib/qca-qt6 directory.
 file(GLOB QCA_OPENSSL_PLUGIN_DLLS
+	"${MINGW_PREFIX}/share/qt6/plugins/crypto/libqca-ossl.dll"
 	"${MINGW_PREFIX}/lib/qca-qt6/crypto/libqca-ossl.dll"
 	"${MINGW_PREFIX}/lib/qt6/plugins/crypto/libqca-ossl.dll"
 	"${MINGW_PREFIX}/plugins/crypto/libqca-ossl.dll"
 	"${DLLDIR}/libqca-ossl.dll"
 )
 if(NOT QCA_OPENSSL_PLUGIN_DLLS)
-	message(FATAL_ERROR "QCA OpenSSL plugin libqca-ossl.dll was not found. Checked ${MINGW_PREFIX}/lib/qca-qt6/crypto, ${MINGW_PREFIX}/lib/qt6/plugins/crypto, ${MINGW_PREFIX}/plugins/crypto and ${DLLDIR}")
+	message(FATAL_ERROR "QCA OpenSSL plugin libqca-ossl.dll was not found. Checked ${MINGW_PREFIX}/share/qt6/plugins/crypto, ${MINGW_PREFIX}/lib/qca-qt6/crypto, ${MINGW_PREFIX}/lib/qt6/plugins/crypto, ${MINGW_PREFIX}/plugins/crypto and ${DLLDIR}")
 endif()
 message(STATUS "Using QCA OpenSSL plugin: ${QCA_OPENSSL_PLUGIN_DLLS}")
 

@@ -192,3 +192,15 @@ Queste modifiche rafforzano il canale docente–studente e completano l'audit de
 - Correzione: sostituire le continuazioni multi-riga con un array Bash `CMAKE_ARGS`, aggiungere il toolchain file e i flag obbligatori, incorporare gli eventuali parametri extra di `CMAKE_FLAGS`, e applicare alla fine `WITH_LDAP=OFF` e `WITH_WEBAPI=OFF`.
 - La stampa degli argomenti effettivi permette di verificare nel log che la configurazione riceva il toolchain Win64 e le opzioni corrette.
 - La nuova CI deve dimostrare il superamento della configurazione e del packaging completo; non è ancora disponibile un installer completo validato.
+
+
+### Incremento UI docente — 19 dicembre 2026
+
+- [x] Separata la cronologia visualizzata per computer studente: il selettore cambia il transcript attivo e i messaggi in ingresso vengono registrati nel PC corretto.
+- [x] I messaggi inviati dal docente vengono registrati soltanto nella cronologia dello studente selezionato.
+- [x] Applicato un limite di 500 righe per PC; la cronologia resta in memoria e viene eliminata alla chiusura della finestra docente.
+- [ ] Aggiungere indicatori di stato/disconnessione e una casella dedicata alle richieste di aiuto.
+- [ ] Estendere il pannello al broadcast e ai gruppi dopo aver definito un routing sicuro per destinatari multipli.
+- [ ] Implementare sospensione, ripresa e chiusura lato server prima di esporre i relativi comandi nell'interfaccia.
+
+Questa modifica corregge la commistione visiva tra chat differenti, ma non implementa ancora broadcast, gruppi o chat tra studenti.

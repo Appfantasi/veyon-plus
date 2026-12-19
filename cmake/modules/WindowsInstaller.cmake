@@ -84,18 +84,40 @@ file(GLOB FREETYPE_RUNTIME_DLLS
 if(NOT FREETYPE_RUNTIME_DLLS)
 	message(FATAL_ERROR "libfreetype-6.dll was not found in ${DLLDIR} or ${DLLDIR_LIB}; Qt Gui runtime would be incomplete")
 endif()
-set(FREETYPE_SUPPORT_RUNTIME_DLLS)
-file(GLOB FREETYPE_SUPPORT_RUNTIME_DLLS
-	"${DLLDIR}/libbz2-*.dll"
-	"${DLLDIR_LIB}/libbz2-*.dll"
-	"${DLLDIR}/libbrotli*.dll"
-	"${DLLDIR_LIB}/libbrotli*.dll"
+# Bundle the complete text-rendering dependency chain. Qt/FreeType may load
+# HarfBuzz, Brotli and Zstandard dynamically at runtime.
+set(TEXT_RENDERING_RUNTIME_DLLS)
+foreach(_runtime_pattern IN ITEMS
+	"libbz2-*.dll"
+	"libbrotli*.dll"
+	"libzstd*.dll"
+	"libharfbuzz*.dll"
 )
-set(FREETYPE_INSTALL_COMMANDS COMMAND cp ${FREETYPE_RUNTIME_DLLS} ${FREETYPE_SUPPORT_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+	file(GLOB _runtime_matches
+		"${DLLDIR}/${_runtime_pattern}"
+		"${DLLDIR_LIB}/${_runtime_pattern}"
+		"${MINGW_PREFIX}/lib/qt6/bin/${_runtime_pattern}"
+	)
+	if(_runtime_matches)
+		list(APPEND TEXT_RENDERING_RUNTIME_DLLS ${_runtime_matches})
+	endif()
+endforeach()
+foreach(_required_runtime IN ITEMS libbrotlidec libzstd libharfbuzz-0)
+	set(_found_required FALSE)
+	foreach(_runtime_dll IN LISTS TEXT_RENDERING_RUNTIME_DLLS)
+		get_filename_component(_runtime_name "${_runtime_dll}" NAME)
+		if(_runtime_name MATCHES "^ ${_required_runtime}([.-]|\\.dll)")
+			set(_found_required TRUE)
+		endif()
+	endforeach()
+	if(NOT _found_required)
+		message(FATAL_ERROR "Required text-rendering runtime ${_required_runtime} DLL was not found in ${DLLDIR}, ${DLLDIR_LIB} or ${MINGW_PREFIX}/lib/qt6/bin")
+	endif()
+endforeach()
+list(REMOVE_DUPLICATES TEXT_RENDERING_RUNTIME_DLLS)
+set(FREETYPE_INSTALL_COMMANDS COMMAND cp ${FREETYPE_RUNTIME_DLLS} ${TEXT_RENDERING_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 message(STATUS "Using FreeType runtime DLL: ${FREETYPE_RUNTIME_DLLS}")
-if(FREETYPE_SUPPORT_RUNTIME_DLLS)
-	message(STATUS "Bundling FreeType support DLLs: ${FREETYPE_SUPPORT_RUNTIME_DLLS}")
-endif()
+message(STATUS "Bundling text-rendering runtime DLLs: ${TEXT_RENDERING_RUNTIME_DLLS}")
 
 # MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
 # the toolchain image. Resolve both locations instead of assuming lib/.

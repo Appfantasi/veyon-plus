@@ -18,7 +18,7 @@ function(create_translations name ts_files source_files)
 	set(lupdate_sources_file "${CMAKE_CURRENT_BINARY_DIR}/${name}_lupdate_sources.lst")
 	file(WRITE "${lupdate_sources_file}" "")
 	foreach(source_file ${source_files})
-		file(APPEND "${lupdate_sources_file}" "${source_file}\\n")
+		file(APPEND "${lupdate_sources_file}" "${source_file}\n")
 	endforeach()
 
 	foreach(ts_file ${ts_files})

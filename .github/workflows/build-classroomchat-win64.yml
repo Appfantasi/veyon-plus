@@ -131,6 +131,56 @@ jobs:
         run: |
           ISCC.exe /O"$PWD\package\ClassroomChat" "$PWD\package\ClassroomChat\ClassroomChat.iss"
 
+      - name: Sign plugin and installer with Authenticode
+        if: env.WINDOWS_CODESIGN_CERT_BASE64 != '' && env.WINDOWS_CODESIGN_CERT_PASSWORD != ''
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_CERT_BASE64: ${{ secrets.WINDOWS_CODESIGN_CERT_BASE64 }}
+          WINDOWS_CODESIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $certPath = Join-Path $env:RUNNER_TEMP 'veyonplus-codesign.pfx'
+          try {
+            $certBytes = [Convert]::FromBase64String($env:WINDOWS_CODESIGN_CERT_BASE64)
+            [IO.File]::WriteAllBytes($certPath, $certBytes)
+            $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' |
+              Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw 'Windows SDK signtool.exe was not found on the runner.' }
+            $files = @(
+              (Join-Path $PWD 'package\ClassroomChat\ClassroomChat.dll'),
+              (Join-Path $PWD 'package\ClassroomChat\VeyonPlus-ClassroomChat-1.0.0-win64-setup.exe')
+            )
+            foreach ($file in $files) {
+              & $signtool.FullName sign /fd SHA256 /td SHA256 /tr 'http://timestamp.digicert.com' /f $certPath /p $env:WINDOWS_CODESIGN_CERT_PASSWORD $file
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signing failed for $file" }
+              & $signtool.FullName verify /pa /all /v $file
+              if ($LASTEXITCODE -ne 0) { throw "Authenticode signature verification failed for $file" }
+            }
+          }
+          finally {
+            if (Test-Path $certPath) { Remove-Item -Force $certPath }
+          }
+
+      - name: Warn when Authenticode certificate is not configured
+        if: env.WINDOWS_CODESIGN_CERT_BASE64 == '' || env.WINDOWS_CODESIGN_CERT_PASSWORD == ''
+        shell: pwsh
+        run: |
+          Write-Warning 'The installer and DLL are NOT Authenticode-signed. Chrome/Safe Browsing may continue to warn about this new executable.'
+          Write-Host 'Configure repository Actions secrets WINDOWS_CODESIGN_CERT_BASE64 and WINDOWS_CODESIGN_CERT_PASSWORD with a trusted code-signing certificate.'
+
+      - name: Create SHA256 checksums
+        shell: pwsh
+        run: |
+          $files = @(
+            'package\ClassroomChat\ClassroomChat.dll',
+            'package\ClassroomChat\VeyonPlus-ClassroomChat-1.0.0-win64-setup.exe'
+          )
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          $lines | Set-Content 'package\ClassroomChat\SHA256SUMS.txt' -Encoding ascii
+
       - name: Upload DLL and installer
         uses: actions/upload-artifact@v4
         with:
@@ -138,4 +188,5 @@ jobs:
           path: |
             package/ClassroomChat/ClassroomChat.dll
             package/ClassroomChat/VeyonPlus-ClassroomChat-1.0.0-win64-setup.exe
+            package/ClassroomChat/SHA256SUMS.txt
           if-no-files-found: error

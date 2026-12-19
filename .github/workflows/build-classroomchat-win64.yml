@@ -84,12 +84,27 @@ jobs:
         shell: msys2 {0}
         run: |
           set -euo pipefail
-          mkdir -p .ci-tmp/interception
-          curl -fL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o .ci-tmp/interception/Interception.zip
           mkdir -p .ci-tmp/interception/extracted
+          curl -fL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o .ci-tmp/interception/Interception.zip
           unzip -q .ci-tmp/interception/Interception.zip -d .ci-tmp/interception/extracted
-          dll_path="$(find .ci-tmp/interception/extracted -type f -iname 'interception.dll' | grep -Ei '/(x64|amd64)/interception\.dll
-
+          echo "Interception DLL candidates in release archive:"
+          find .ci-tmp/interception/extracted -type f -iname '*interception*.dll' -print
+          dll_path=""
+          while IFS= read -r candidate; do
+            if objdump -f "$candidate" 2>/dev/null | grep -q 'pei-x86-64'; then
+              dll_path="$candidate"
+              break
+            fi
+          done < <(find .ci-tmp/interception/extracted -type f -iname '*interception*.dll')
+          if [ -z "$dll_path" ]; then
+            echo "No 64-bit Interception DLL found. Archive contents:"
+            unzip -l .ci-tmp/interception/Interception.zip
+            exit 1
+          fi
+          echo "Selected x64 DLL: $dll_path"
+          install -m 0644 "$dll_path" "$MINGW_PREFIX/bin/interception.dll"
+          test -s "$MINGW_PREFIX/bin/interception.dll"
+          objdump -f "$MINGW_PREFIX/bin/interception.dll"
       - name: Configure Veyon and Classroom Chat
         shell: msys2 {0}
         run: |

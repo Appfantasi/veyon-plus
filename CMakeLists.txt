@@ -20,6 +20,7 @@ option(WITH_FUZZERS "Build LLVM fuzzer tests (implies WITH_TESTS=ON)" OFF)
 option(WITH_BUNDLED_LIBVNC "Build with bundled LibVNCServer/Client" ON)
 option(WITH_WEBAPI "Build WebAPI plugin" ON)
 option(WITH_LDAP "Build LDAP directory plugin" ON)
+option(WITH_WINDOWS_INSTALLER "Build Windows installer targets" ON)
 
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/modules ${CMAKE_MODULE_PATH})
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -384,7 +385,7 @@ endif()
 #
 # add Windows installer related targets
 #
-if(WIN32)
+if(WIN32 AND WITH_WINDOWS_INSTALLER)
 	include(WindowsInstaller)
 endif()
 

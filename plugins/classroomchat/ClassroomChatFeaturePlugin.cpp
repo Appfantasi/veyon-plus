@@ -197,12 +197,29 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		}
 	});
 	connect(removeHelpButton, &QPushButton::clicked, this, [this, helpQueue]() {
-		delete helpQueue->takeItem(helpQueue->currentRow());
+		const auto row = helpQueue->currentRow();
+		if (row < 0)
+		{
+			return;
+		}
+		auto item = helpQueue->takeItem(row);
+		const auto computerName = item->data(Qt::UserRole).toString();
+		const auto requestText = item->data(Qt::UserRole + 1).toString();
+		delete item;
+		for (auto it = m_pendingMasterHelpRequests.begin(); it != m_pendingMasterHelpRequests.end(); ++it)
+		{
+			if (it->first == computerName && it->second == requestText)
+			{
+				m_pendingMasterHelpRequests.erase(it);
+				break;
+			}
+		}
 	});
 	for (const auto& request : std::as_const(m_pendingMasterHelpRequests))
 	{
 		auto item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(request.first, request.second), helpQueue);
 		item->setData(Qt::UserRole, request.first);
+		item->setData(Qt::UserRole + 1, request.second);
 		item->setToolTip(request.second);
 	}
 	connect(dialog, &QDialog::finished, this, [this](int) {
@@ -445,6 +462,7 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 	{
 		auto item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(computerName, text), m_masterHelpQueue);
 		item->setData(Qt::UserRole, computerName);
+		item->setData(Qt::UserRole + 1, text);
 		item->setToolTip(text);
 	}
 	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);

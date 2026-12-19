@@ -228,7 +228,7 @@ jobs:
                 exit 1
               fi
               install -m 0644 "$INTERCEPTION_DLL" /workspace/3rdparty/interception/interception.dll
-              # WindowsInstaller.cmake stages the runtime DLL from MinGW's bin directory.
+              # WindowsInstaller.cmake stages the runtime DLL from the MinGW bin directory.
               mkdir -p "$SYSROOT/bin"
               install -m 0644 "$INTERCEPTION_DLL" "$SYSROOT/bin/interception.dll"
               test -s /workspace/3rdparty/interception/interception.dll

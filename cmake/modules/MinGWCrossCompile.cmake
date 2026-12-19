@@ -3,6 +3,10 @@ set(CMAKE_SYSTEM_NAME Windows)
 #this one not so much
 set(CMAKE_SYSTEM_VERSION 1)
 
+# Cross-compilers may not be able to link executables during CMake's compiler
+# feature/ABI probes. Build a static library for try_compile instead.
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
 set(MINGW_PREFIX /usr/${MINGW_TARGET}/)
 
 # where is the target environment 

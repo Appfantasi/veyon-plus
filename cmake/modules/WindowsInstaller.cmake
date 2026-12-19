@@ -137,6 +137,48 @@ else()
 	message(STATUS "WITH_WEBAPI=OFF: skipping Qt6HttpServer.dll")
 endif()
 
+# Qt 6 plugin directories vary between MinGW image revisions. Resolve
+# plugins from the standard MSYS2 share/, Qt lib/, and legacy plugin roots.
+set(QT_PLUGIN_ROOTS
+	"${MINGW_PREFIX}/share/qt6/plugins"
+	"${MINGW_PREFIX}/lib/qt6/plugins"
+	"${MINGW_PREFIX}/plugins"
+)
+set(QT_IMAGEFORMAT_PLUGIN)
+set(QT_PLATFORM_PLUGIN)
+set(QT_OPENSSL_PLUGIN)
+set(QT_STYLE_PLUGINS)
+foreach(_qt_plugin_root IN LISTS QT_PLUGIN_ROOTS)
+	file(GLOB _qt_imageformat_candidate "${_qt_plugin_root}/imageformats/qjpeg.dll")
+	file(GLOB _qt_platform_candidate "${_qt_plugin_root}/platforms/qwindows.dll")
+	file(GLOB _qt_openssl_candidate "${_qt_plugin_root}/tls/qopensslbackend.dll")
+	file(GLOB _qt_style_candidates "${_qt_plugin_root}/styles/*.dll")
+	if(_qt_imageformat_candidate)
+		list(APPEND QT_IMAGEFORMAT_PLUGIN ${_qt_imageformat_candidate})
+	endif()
+	if(_qt_platform_candidate)
+		list(APPEND QT_PLATFORM_PLUGIN ${_qt_platform_candidate})
+	endif()
+	if(_qt_openssl_candidate)
+		list(APPEND QT_OPENSSL_PLUGIN ${_qt_openssl_candidate})
+	endif()
+	if(_qt_style_candidates)
+		list(APPEND QT_STYLE_PLUGINS ${_qt_style_candidates})
+	endif()
+endforeach()
+if(NOT QT_IMAGEFORMAT_PLUGIN)
+	message(FATAL_ERROR "Qt JPEG imageformat plugin qjpeg.dll was not found. Checked: ${QT_PLUGIN_ROOTS}")
+endif()
+if(NOT QT_PLATFORM_PLUGIN)
+	message(FATAL_ERROR "Qt Windows platform plugin qwindows.dll was not found. Checked: ${QT_PLUGIN_ROOTS}")
+endif()
+if(NOT QT_OPENSSL_PLUGIN)
+	message(FATAL_ERROR "Qt OpenSSL TLS plugin qopensslbackend.dll was not found. Checked: ${QT_PLUGIN_ROOTS}")
+endif()
+message(STATUS "Using Qt JPEG plugin: ${QT_IMAGEFORMAT_PLUGIN}")
+message(STATUS "Using Qt Windows platform plugin: ${QT_PLATFORM_PLUGIN}")
+message(STATUS "Using Qt OpenSSL TLS plugin: ${QT_OPENSSL_PLUGIN}")
+
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
@@ -174,13 +216,13 @@ add_custom_target(windows-binaries
 			${WINDOWS_INSTALL_FILES}
 	${QT_HTTP_SERVER_INSTALL_COMMANDS}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/imageformats
-	COMMAND cp ${MINGW_PREFIX}/plugins/imageformats/qjpeg.dll ${WINDOWS_INSTALL_FILES}/imageformats
+	COMMAND cp ${QT_IMAGEFORMAT_PLUGIN} ${WINDOWS_INSTALL_FILES}/imageformats
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/platforms
-	COMMAND cp ${MINGW_PREFIX}/plugins/platforms/qwindows.dll ${WINDOWS_INSTALL_FILES}/platforms
+	COMMAND cp ${QT_PLATFORM_PLUGIN} ${WINDOWS_INSTALL_FILES}/platforms
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/styles
-	COMMAND cp ${MINGW_PREFIX}/plugins/styles/*.dll ${WINDOWS_INSTALL_FILES}/styles
+	COMMAND cp ${QT_STYLE_PLUGINS} ${WINDOWS_INSTALL_FILES}/styles
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/tls
-	COMMAND cp ${MINGW_PREFIX}/plugins/tls/qopensslbackend.dll ${WINDOWS_INSTALL_FILES}/tls
+	COMMAND cp ${QT_OPENSSL_PLUGIN} ${WINDOWS_INSTALL_FILES}/tls
 	COMMAND ${MINGW_TOOL_PREFIX}strip ${WINDOWS_INSTALL_FILES}/*.dll ${WINDOWS_INSTALL_FILES}/*.exe ${WINDOWS_INSTALL_FILES}/plugins/*.dll ${WINDOWS_INSTALL_FILES}/platforms/*.dll ${WINDOWS_INSTALL_FILES}/styles/*.dll ${WINDOWS_INSTALL_FILES}/crypto/*.dll
 	COMMAND cp ${CMAKE_SOURCE_DIR}/COPYING ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${CMAKE_SOURCE_DIR}/COPYING ${WINDOWS_INSTALL_FILES}/LICENSE.TXT

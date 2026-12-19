@@ -110,6 +110,7 @@ private:
 	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
 	void refreshMasterTranscript();
 	void setMasterConversationSuspended(bool suspended);
+	void setMasterConversationClosed(bool closed);
 	void addMasterHelpRequest(const QString& computerName, const QString& text);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
@@ -131,6 +132,8 @@ private:
 	QPointer<QPushButton> m_masterSendButton;
 	QPointer<QPushButton> m_masterPauseButton;
 	QPointer<QPushButton> m_masterResumeButton;
+	QPointer<QPushButton> m_masterCloseButton;
+	QPointer<QPushButton> m_masterReopenButton;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
 	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QString, QUuid> m_masterConversationIds;
@@ -151,6 +154,7 @@ private:
 	QSet<QObject*> m_observedMasterConnections;
 	QSet<QUuid> m_suspendedConversations;
 	QSet<QString> m_masterSuspendedComputers;
+	QSet<QString> m_masterClosedComputers;
 	bool m_studentConversationSuspended{false};
 	QMap<QUuid, QList<qint64>> m_conversationMessageTimes;
 	QList<qint64> m_helpRequestTimes;

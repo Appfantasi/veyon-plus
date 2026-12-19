@@ -12,43 +12,6 @@ else()
 	set(DLL_DDENGINE "ddengine.dll")
 endif()
 
-# MinGW runtime DLLs are installed in different directories across toolchain images.
-# Search the configured prefix and GCC's versioned runtime directories instead of
-# assuming that every runtime DLL lives in the same GCC version directory.
-file(GLOB LIBSTDCXX_RUNTIME_DLLS
-	"${DLLDIR}/libstdc++-6.dll"
-	"${DLLDIR_LIB}/libstdc++-6.dll"
-	"${DLLDIR_GCC}/libstdc++-6.dll"
-	"/usr/${MINGW_TARGET}/bin/libstdc++-6.dll"
-	"/usr/lib/gcc/${MINGW_TARGET}/*/libstdc++-6.dll")
-if(NOT LIBSTDCXX_RUNTIME_DLLS)
-	message(FATAL_ERROR "libstdc++-6.dll was not found in the MinGW runtime directories")
-endif()
-set(LIBSTDCXX_INSTALL_COMMANDS COMMAND cp ${LIBSTDCXX_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
-
-file(GLOB LIBGCC_RUNTIME_DLLS
-	"${DLLDIR}/${DLL_GCC}"
-	"${DLLDIR_LIB}/${DLL_GCC}"
-	"${DLLDIR_GCC}/${DLL_GCC}"
-	"/usr/${MINGW_TARGET}/bin/${DLL_GCC}"
-	"/usr/lib/gcc/${MINGW_TARGET}/*/${DLL_GCC}")
-if(NOT LIBGCC_RUNTIME_DLLS)
-	message(FATAL_ERROR "${DLL_GCC} was not found in the MinGW runtime directories")
-endif()
-set(LIBGCC_INSTALL_COMMANDS COMMAND cp ${LIBGCC_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
-
-# GCC 16 toolchains may no longer ship libssp as a separate runtime DLL.
-file(GLOB LIBSSP_RUNTIME_DLLS
-	"${DLLDIR}/libssp-0.dll"
-	"${DLLDIR_LIB}/libssp-0.dll"
-	"${DLLDIR_GCC}/libssp-0.dll"
-	"/usr/${MINGW_TARGET}/bin/libssp-0.dll"
-	"/usr/lib/gcc/${MINGW_TARGET}/*/libssp-0.dll")
-set(LIBSSP_INSTALL_COMMANDS)
-if(LIBSSP_RUNTIME_DLLS)
-	set(LIBSSP_INSTALL_COMMANDS COMMAND cp ${LIBSSP_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
-endif()
-
 if(WITH_BUNDLED_LIBVNC)
 	# the bundled LibVNCServer/LibVNCClient are linked statically; the TurboJPEG library is needed if it
 	# was found instead of using LibVNCServer's TurboJPEG shim on top of libjpeg
@@ -87,8 +50,8 @@ if(NOT OPENSSL_CRYPTO_RUNTIME_DLLS OR NOT OPENSSL_SSL_RUNTIME_DLLS)
 endif()
 set(OPENSSL_INSTALL_COMMANDS COMMAND cp ${OPENSSL_CRYPTO_RUNTIME_DLLS} ${OPENSSL_SSL_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 
-# MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
-# the toolchain image. Resolve both locations instead of assuming lib.
+// MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
+// the toolchain image. Resolve both locations instead of assuming lib/.
 file(GLOB ZLIB_RUNTIME_DLLS "${DLLDIR}/zlib1.dll" "${DLLDIR_LIB}/zlib1.dll")
 if(NOT ZLIB_RUNTIME_DLLS)
 	message(FATAL_ERROR "zlib1.dll was not found in ${DLLDIR} or ${DLLDIR_LIB}")
@@ -140,9 +103,9 @@ add_custom_target(windows-binaries
 	${LIBVNC_INSTALL_COMMANDS}
 	${ZLIB_INSTALL_COMMANDS}
 	${WINPTHREAD_INSTALL_COMMANDS}
-	${LIBSTDCXX_INSTALL_COMMANDS}
-	${LIBSSP_INSTALL_COMMANDS}
-	${LIBGCC_INSTALL_COMMANDS}
+	COMMAND cp ${DLLDIR_GCC}/libstdc++-6.dll ${WINDOWS_INSTALL_FILES}
+	COMMAND cp ${DLLDIR_GCC}/libssp-0.dll ${WINDOWS_INSTALL_FILES}
+	COMMAND cp ${DLLDIR_GCC}/${DLL_GCC} ${WINDOWS_INSTALL_FILES}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND cp ${DLLDIR_LIB}/qca-qt6/crypto/libqca-ossl.dll ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND cp ${DLLDIR}/Qt6Core.dll

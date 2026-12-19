@@ -11,6 +11,7 @@ on:
       - 'packaging/installers/ClassroomChatLogo.svg'
       - 'CMakeLists.txt'
       - 'core/**'
+      - 'server/**'
       - 'cmake/**'
       - '.github/workflows/build-classroomchat-win64.yml'
 

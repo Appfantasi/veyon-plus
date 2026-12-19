@@ -6,7 +6,9 @@
 #include <QList>
 #include <QMap>
 #include <QPointer>
+#include <QPair>
 #include <QSet>
+#include <QStringList>
 #include <QTextEdit>
 
 #include "FeatureProviderInterface.h"

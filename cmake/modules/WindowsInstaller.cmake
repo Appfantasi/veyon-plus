@@ -50,6 +50,20 @@ if(NOT OPENSSL_CRYPTO_RUNTIME_DLLS OR NOT OPENSSL_SSL_RUNTIME_DLLS)
 endif()
 set(OPENSSL_INSTALL_COMMANDS COMMAND cp ${OPENSSL_CRYPTO_RUNTIME_DLLS} ${OPENSSL_SSL_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 
+// MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
+// the toolchain image. Resolve both locations instead of assuming lib/.
+file(GLOB ZLIB_RUNTIME_DLLS "${DLLDIR}/zlib1.dll" "${DLLDIR_LIB}/zlib1.dll")
+if(NOT ZLIB_RUNTIME_DLLS)
+	message(FATAL_ERROR "zlib1.dll was not found in ${DLLDIR} or ${DLLDIR_LIB}")
+endif()
+set(ZLIB_INSTALL_COMMANDS COMMAND cp ${ZLIB_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+
+file(GLOB WINPTHREAD_RUNTIME_DLLS "${DLLDIR}/libwinpthread-1.dll" "${DLLDIR_LIB}/libwinpthread-1.dll")
+if(NOT WINPTHREAD_RUNTIME_DLLS)
+	message(FATAL_ERROR "libwinpthread-1.dll was not found in ${DLLDIR} or ${DLLDIR_LIB}")
+endif()
+set(WINPTHREAD_INSTALL_COMMANDS COMMAND cp ${WINPTHREAD_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+
 # LDAP is optional. Do not stage LDAP/Cyrus SASL runtime libraries when the
 # LDAP plugin is disabled (the Windows cross-build intentionally uses this mode).
 set(LDAP_INSTALL_COMMANDS)
@@ -87,8 +101,8 @@ add_custom_target(windows-binaries
 	COMMAND cp ${DLLDIR}/interception.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR}/liblzo2-2.dll ${WINDOWS_INSTALL_FILES}
 	${LIBVNC_INSTALL_COMMANDS}
-	COMMAND cp ${DLLDIR_LIB}/zlib1.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR_LIB}/libwinpthread-1.dll ${WINDOWS_INSTALL_FILES}
+	${ZLIB_INSTALL_COMMANDS}
+	${WINPTHREAD_INSTALL_COMMANDS}
 	COMMAND cp ${DLLDIR_GCC}/libstdc++-6.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR_GCC}/libssp-0.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND cp ${DLLDIR_GCC}/${DLL_GCC} ${WINDOWS_INSTALL_FILES}

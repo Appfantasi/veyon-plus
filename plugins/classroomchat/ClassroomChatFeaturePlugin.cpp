@@ -40,7 +40,7 @@ protected:
 		event->ignore();
 	}
 
-public slots:
+public:
 	void reject() override
 	{
 		// Escape must not terminate the student's chat session either.
@@ -408,7 +408,10 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 		trayIcon->setIcon(icon);
 		trayIcon->setToolTip(tr("Veyon Plus - Classroom Chat"));
 
-		auto trayMenu = new QMenu(trayIcon);
+		auto trayMenu = new QMenu(dialog);
+		connect(dialog, &QObject::destroyed, trayIcon, [trayIcon]() {
+			trayIcon->setContextMenu(nullptr);
+		});
 		auto openAction = trayMenu->addAction(tr("Apri chat"));
 		auto hideAction = trayMenu->addAction(tr("Nascondi chat"));
 		connect(openAction, &QAction::triggered, this, [this]() {

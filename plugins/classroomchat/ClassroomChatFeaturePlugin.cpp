@@ -87,7 +87,8 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 				  Feature::Uid("decbf2f1-5b13-4f4a-9c2c-cd3f0b5d17e1"),
 				  Feature::Uid(),
 				  tr("Classroom Chat"), {},
-				  tr("Open a private chat with the selected student computers.")),
+				  tr("Open a private chat with the selected student computers."),
+				  QStringLiteral(":/classroomchat/ClassroomChatLogo.svg"))),
 	m_features({m_chatFeature})
 {
 }
@@ -991,6 +992,8 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	auto dialog = new StudentChatDialog;
 	dialog->setWindowTitle(tr("Veyon Plus - Chat dello studente"));
 	dialog->setMinimumSize(420, 300);
+	dialog->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
 
 	auto layout = new QVBoxLayout(dialog);
 	layout->addWidget(new QLabel(tr("Chat con il docente - puoi chiedere aiuto in qualsiasi momento."), dialog));
@@ -1022,7 +1025,11 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	if (m_studentTrayIcon == nullptr)
 	{
 		auto trayIcon = new QSystemTrayIcon(this);
-		auto icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));
+		auto icon = QIcon(QStringLiteral(":/classroomchat/ClassroomChatLogo.svg"));
+		if (icon.isNull())
+		{
+			icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));
+		}
 		if (icon.isNull())
 		{
 			icon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation);

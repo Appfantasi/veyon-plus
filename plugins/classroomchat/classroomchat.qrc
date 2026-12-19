@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/classroomchat">
+        <file>ClassroomChatLogo.svg</file>
+    </qresource>
+</RCC>

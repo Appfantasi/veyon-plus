@@ -5,4 +5,5 @@ build_veyon_plugin(classroomchat
 	SOURCES
 	ClassroomChatFeaturePlugin.cpp
 	ClassroomChatFeaturePlugin.h
+	classroomchat.qrc
 )

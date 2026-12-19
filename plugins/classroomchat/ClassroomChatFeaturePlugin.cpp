@@ -654,9 +654,10 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 	m_pendingMasterHelpRequests.append(qMakePair(computerName, text));
 	if (m_masterHelpQueue)
 	{
-		auto item = new QListWidgetItem(QStringLiteral("%1 — %2").arg(computerName, text), m_masterHelpQueue);
+		auto item = new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), computerName, text), m_masterHelpQueue);
 		item->setData(Qt::UserRole, computerName);
 		item->setData(Qt::UserRole + 1, text);
+		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
 		item->setToolTip(text);
 	}
 	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);

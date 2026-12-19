@@ -5,6 +5,7 @@
 
 #include <QDateTime>
 #include <QApplication>
+#include <QAbstractItemView>
 #include <QCloseEvent>
 
 #include <QComboBox>
@@ -152,6 +153,23 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto studentSelector = new QComboBox(dialog);
 	layout->addWidget(studentSelector);
 	m_masterStudentSelector = studentSelector;
+	layout->addWidget(new QLabel(tr("Stato dei computer — seleziona uno o più PC per le azioni di gruppo"), dialog));
+	auto roster = new QListWidget(dialog);
+	roster->setSelectionMode(QAbstractItemView::ExtendedSelection);
+	roster->setMinimumHeight(110);
+	layout->addWidget(roster);
+	m_masterRoster = roster;
+
+	auto rosterControls = new QHBoxLayout;
+	auto pauseSelectedButton = new QPushButton(tr("Sospendi selezionati"), dialog);
+	auto resumeSelectedButton = new QPushButton(tr("Riprendi selezionati"), dialog);
+	auto closeSelectedButton = new QPushButton(tr("Chiudi selezionati"), dialog);
+	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
+	rosterControls->addWidget(pauseSelectedButton);
+	rosterControls->addWidget(resumeSelectedButton);
+	rosterControls->addWidget(closeSelectedButton);
+	rosterControls->addWidget(reopenSelectedButton);
+	layout->addLayout(rosterControls);
 
 	auto conversationLayout = new QHBoxLayout;
 	auto transcript = new QTextEdit(dialog);
@@ -213,6 +231,76 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(reopenButton, &QPushButton::clicked, this, [this]() { setMasterConversationClosed(false); });
 	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
 			this, [this](int) { refreshMasterTranscript(); });
+	const auto refreshRoster = [this, roster]() {
+		for (int row = 0; row < roster->count(); ++row)
+		{
+			auto item = roster->item(row);
+			const auto computerName = item->data(Qt::UserRole).toString();
+			QString status = tr("ATTIVA");
+			if (m_masterClosedComputers.contains(computerName)) status = tr("CHIUSA");
+			else if (m_masterSuspendedComputers.contains(computerName)) status = tr("SOSPESA");
+			item->setText(QStringLiteral("%1 — %2").arg(computerName, status));
+		}
+	};
+	connect(roster, &QListWidget::itemSelectionChanged, this, [this, roster]() {
+		if (roster->selectedItems().size() == 1 && m_masterStudentSelector)
+		{
+			const auto computerName = roster->selectedItems().first()->data(Qt::UserRole).toString();
+			const auto index = m_masterStudentSelector->findData(computerName);
+			if (index >= 0) m_masterStudentSelector->setCurrentIndex(index);
+		}
+	});
+	const auto applyRosterAction = [this, roster, refreshRoster](Command command) {
+		const auto selectedItems = roster->selectedItems();
+		if (selectedItems.isEmpty()) return;
+		for (auto* item : selectedItems)
+		{
+			const auto computerName = item->data(Qt::UserRole).toString();
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (!controlInterface || controlInterface->computerName() != computerName) continue;
+				if (command == Command::PauseConversation || command == Command::ResumeConversation)
+				{
+					const auto conversationId = m_masterConversationIds.value(computerName);
+					if (conversationId.isNull() || m_masterClosedComputers.contains(computerName)) break;
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
+						.addArgument(Argument::ConversationId, conversationId));
+					if (command == Command::PauseConversation) m_masterSuspendedComputers.insert(computerName);
+					else m_masterSuspendedComputers.remove(computerName);
+				}
+				else if (command == Command::CloseConversation)
+				{
+					const auto conversationId = m_masterConversationIds.value(computerName);
+					if (!conversationId.isNull() && !m_masterClosedComputers.contains(computerName))
+					{
+						controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+							.addArgument(Argument::ConversationId, conversationId));
+						m_masterClosedComputers.insert(computerName);
+						m_masterSuspendedComputers.remove(computerName);
+						appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
+					}
+				}
+				else if (command == Command::OpenConversation && m_masterClosedComputers.contains(computerName))
+				{
+					const auto conversationId = QUuid::createUuid();
+					m_masterConversationIds.insert(computerName, conversationId);
+					m_masterClosedComputers.remove(computerName);
+					m_masterSuspendedComputers.remove(computerName);
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::Sender, QStringLiteral("Docente")));
+					appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione riaperta dal docente."));
+				}
+				break;
+			}
+		}
+		refreshRoster();
+		refreshMasterTranscript();
+	};
+	connect(pauseSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::PauseConversation); });
+	connect(resumeSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::ResumeConversation); });
+	connect(closeSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::CloseConversation); });
+	connect(reopenSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::OpenConversation); });
 	connect(helpQueue, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
 		if (item == nullptr || m_masterStudentSelector == nullptr)
 		{
@@ -289,6 +377,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterTranscript = nullptr;
 		m_masterInput = nullptr;
 		m_masterStudentSelector = nullptr;
+		m_masterRoster = nullptr;
 		m_masterHelpQueue = nullptr;
 		m_masterSendButton = nullptr;
 		m_masterPauseButton = nullptr;
@@ -316,6 +405,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		const auto conversationId = QUuid::createUuid();
 		m_masterConversationIds.insert(computerName, conversationId);
 		m_masterStudentSelector->addItem(computerName, computerName);
+		auto rosterItem = new QListWidgetItem(QStringLiteral("%1 — %2").arg(computerName, tr("ATTIVA")), roster);
+		rosterItem->setData(Qt::UserRole, computerName);
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
 													.addArgument(Argument::ConversationId, conversationId)
 													.addArgument(Argument::Sender, QStringLiteral("Docente")));

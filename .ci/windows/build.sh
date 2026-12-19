@@ -23,8 +23,9 @@ if [ ! -x "$QT_CMAKE" ]; then
 	exit 127
 fi
 
-# Explicitly load Veyon's matching MinGW toolchain file.
-# Without it MINGW_TARGET stays empty and runtime DLL paths are incorrect.
+# qt-cmake owns CMAKE_TOOLCHAIN_FILE for Qt cross-builds. Chainload Veyon's
+# MinGW toolchain through Qt instead, so it is also active in nested try_compile
+# projects (including the compiler ABI checks).
 case "$1" in
 	x86_64) TOOLCHAIN_FILE="$BASEDIR/cmake/modules/Win64Toolchain.cmake" ;;
 	i686) TOOLCHAIN_FILE="$BASEDIR/cmake/modules/Win32Toolchain.cmake" ;;
@@ -62,7 +63,7 @@ test -x "${MINGW_TOOL_PREFIX}g++" || {
 # Pass the compilers explicitly as cache entries as well as through the toolchain.
 CMAKE_ARGS=(
 	-G "Unix Makefiles"
-	"-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN_FILE"
+	"-DQT_CHAINLOAD_TOOLCHAIN_FILE=$TOOLCHAIN_FILE"
 	"-DCMAKE_C_COMPILER=${MINGW_TOOL_PREFIX}gcc"
 	"-DCMAKE_CXX_COMPILER=${MINGW_TOOL_PREFIX}g++"
 	"-DQT_TRANSLATIONS_DIR=$PREFIX/translations"

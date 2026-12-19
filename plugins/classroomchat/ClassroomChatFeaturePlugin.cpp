@@ -1,0 +1,1749 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <algorithm>
+#include <utility>
+
+#include <QDateTime>
+#include <QFile>
+#include <QFileDialog>
+#include <QApplication>
+#include <QAbstractItemView>
+#include <QCloseEvent>
+
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QMenu>
+#include <QStyle>
+#include <QSettings>
+#include <QInputDialog>
+#include <QSignalBlocker>
+#include <QSystemTrayIcon>
+#include <QPushButton>
+#include <QTextCursor>
+#include <QVBoxLayout>
+
+#include "ClassroomChatFeaturePlugin.h"
+#include "FeatureWorkerManager.h"
+#include "ComputerControlInterface.h"
+#include "VeyonMasterInterface.h"
+#include "VeyonServerInterface.h"
+
+namespace
+{
+class StudentChatDialog final : public QDialog
+{
+public:
+	using QDialog::QDialog;
+
+protected:
+	void closeEvent(QCloseEvent* event) override
+	{
+		// Closing the window hides it; the worker and conversation remain active.
+		hide();
+		event->ignore();
+	}
+
+public:
+	void reject() override
+	{
+		// Escape must not terminate the student's chat session either.
+		hide();
+	}
+};
+
+class TeacherChatDialog final : public QDialog
+{
+public:
+	using QDialog::QDialog;
+
+protected:
+	void closeEvent(QCloseEvent* event) override
+	{
+		// Keep the teacher console and conversations alive; the Veyon toolbar reopens it.
+		hide();
+		event->ignore();
+	}
+
+public:
+	void reject() override
+	{
+		// Escape has the same non-destructive behavior as the window close button.
+		hide();
+	}
+};
+
+void appendPlainText(QTextEdit* view, const QString& sender, const QString& text)
+{
+	if (view == nullptr)
+	{
+		return;
+	}
+
+	auto cursor = view->textCursor();
+	cursor.movePosition(QTextCursor::End);
+	cursor.insertText(QStringLiteral("[%1] %2\n").arg(sender, text));
+	view->setTextCursor(cursor);
+	view->ensureCursorVisible();
+}
+
+QString boundedMessage(const QString& text)
+{
+	return text.left(2000).trimmed();
+}
+
+bool isValidMessage(const QString& text)
+{
+	const auto normalizedText = text.trimmed();
+	return normalizedText.isEmpty() == false && normalizedText.size() <= 2000;
+}
+}
+
+
+ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
+	QObject(parent),
+	m_chatFeature(QStringLiteral("ClassroomChat"),
+				  Feature::Flag::Action | Feature::Flag::AllComponents,
+				  Feature::Uid("decbf2f1-5b13-4f4a-9c2c-cd3f0b5d17e1"),
+				  Feature::Uid(),
+				  tr("Classroom Chat"), {},
+				  tr("Open a private chat with the selected student computers."),
+				  QStringLiteral(":/classroomchat/ClassroomChatLogo.png")),
+	m_features({m_chatFeature})
+{
+}
+
+
+const FeatureList& ClassroomChatFeaturePlugin::featureList() const
+{
+	return m_features;
+}
+
+
+QStringList ClassroomChatFeaturePlugin::sensitiveArguments(Feature::Uid featureUid) const
+{
+	// Chat contents are private classroom communications and must never appear in debug logs.
+	if (featureUid == m_chatFeature.uid())
+	{
+		return sensitiveArgumentKeys({Argument::Text});
+	}
+
+	return {};
+}
+
+
+bool ClassroomChatFeaturePlugin::controlFeature(Feature::Uid featureUid, Operation operation,
+												const QVariantMap& arguments,
+												const ComputerControlInterfaceList& computerControlInterfaces)
+{
+	Q_UNUSED(featureUid)
+	Q_UNUSED(operation)
+	Q_UNUSED(arguments)
+	Q_UNUSED(computerControlInterfaces)
+
+	// Classroom Chat conversations are bound to a specific authenticated VNC connection.
+	// Never use the generic control path, which could broadcast one conversation ID to several PCs.
+	return false;
+}
+
+bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature& feature,
+											  const ComputerControlInterfaceList& computerControlInterfaces)
+{
+	if (feature.uid() != m_chatFeature.uid())
+	{
+		return false;
+	}
+
+	if (m_masterDialog)
+	{
+		m_masterDialog->showNormal();
+		m_masterDialog->raise();
+		m_masterDialog->activateWindow();
+		return true;
+	}
+
+	m_masterConversationIds.clear();
+	m_masterSuspendedComputers.clear();
+	m_masterClosedComputers.clear();
+	m_masterComputerInterfaces = computerControlInterfaces;
+
+	auto dialog = new TeacherChatDialog(master.mainWindow());
+	dialog->setWindowTitle(tr("Veyon Plus - Classroom Chat"));
+	dialog->setMinimumSize(520, 360);
+	dialog->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+
+	auto layout = new QVBoxLayout(dialog);
+
+	// Keep the dialog header crisp and lightweight; the logo remains in the Veyon toolbar.
+	auto titleLabel = new QLabel(tr("Classroom Chat"), dialog);
+	auto titleFont = titleLabel->font();
+	titleFont.setBold(true);
+	titleFont.setPointSize(titleFont.pointSize() + 2);
+	titleLabel->setFont(titleFont);
+	titleLabel->setAlignment(Qt::AlignCenter);
+	layout->addWidget(titleLabel);
+
+	layout->addWidget(new QLabel(tr("Seleziona lo studente per aprire una chat privata"), dialog));
+	auto studentSelector = new QComboBox(dialog);
+	layout->addWidget(studentSelector);
+	m_masterStudentSelector = studentSelector;
+	layout->addWidget(new QLabel(tr("Stato dei computer — seleziona uno o più PC per le azioni di gruppo"), dialog));
+	auto roster = new QListWidget(dialog);
+	roster->setSelectionMode(QAbstractItemView::ExtendedSelection);
+	roster->setMinimumHeight(110);
+	layout->addWidget(roster);
+	m_masterRoster = roster;
+
+	auto rosterControls = new QHBoxLayout;
+	auto pauseSelectedButton = new QPushButton(tr("Sospendi selezionati"), dialog);
+	auto resumeSelectedButton = new QPushButton(tr("Riprendi selezionati"), dialog);
+	auto closeSelectedButton = new QPushButton(tr("Chiudi selezionati"), dialog);
+	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
+	rosterControls->addWidget(pauseSelectedButton);
+	rosterControls->addWidget(resumeSelectedButton);
+	rosterControls->addWidget(closeSelectedButton);
+	rosterControls->addWidget(reopenSelectedButton);
+	layout->addLayout(rosterControls);
+
+	auto groupControls = new QHBoxLayout;
+	auto groupSelector = new QComboBox(dialog);
+	groupSelector->addItem(tr("Gruppi salvati"), QString());
+	auto saveGroupButton = new QPushButton(tr("Salva selezione come gruppo"), dialog);
+	auto deleteGroupButton = new QPushButton(tr("Elimina gruppo"), dialog);
+	groupControls->addWidget(groupSelector, 1);
+	groupControls->addWidget(saveGroupButton);
+	groupControls->addWidget(deleteGroupButton);
+	layout->addLayout(groupControls);
+
+	auto conversationLayout = new QHBoxLayout;
+	auto transcript = new QTextEdit(dialog);
+	transcript->setReadOnly(true);
+	conversationLayout->addWidget(transcript, 1);
+
+	auto helpLayout = new QVBoxLayout;
+	helpLayout->addWidget(new QLabel(tr("Richieste di aiuto"), dialog));
+	auto helpQueue = new QListWidget(dialog);
+	helpQueue->setMinimumWidth(190);
+	helpLayout->addWidget(helpQueue, 1);
+	auto takeHelpButton = new QPushButton(tr("Prendi in carico"), dialog);
+	auto resolveHelpButton = new QPushButton(tr("Segna risolta"), dialog);
+	auto reopenHelpButton = new QPushButton(tr("Rimetti in attesa"), dialog);
+	auto removeHelpButton = new QPushButton(tr("Rimuovi richiesta"), dialog);
+	helpLayout->addWidget(takeHelpButton);
+	helpLayout->addWidget(resolveHelpButton);
+	helpLayout->addWidget(reopenHelpButton);
+	helpLayout->addWidget(removeHelpButton);
+	conversationLayout->addLayout(helpLayout);
+	layout->addLayout(conversationLayout, 1);
+
+	auto inputLayout = new QHBoxLayout;
+	auto input = new QLineEdit(dialog);
+	input->setMaxLength(MaximumMessageLength);
+	input->setPlaceholderText(tr("Scrivi un messaggio..."));
+	auto sendButton = new QPushButton(tr("Invia"), dialog);
+	inputLayout->addWidget(input, 1);
+	inputLayout->addWidget(sendButton);
+	layout->addLayout(inputLayout);
+
+	auto conversationControls = new QHBoxLayout;
+	auto pauseButton = new QPushButton(tr("Sospendi chat"), dialog);
+	auto resumeButton = new QPushButton(tr("Riprendi chat"), dialog);
+	auto closeButton = new QPushButton(tr("Chiudi chat"), dialog);
+	auto reopenButton = new QPushButton(tr("Riapri chat"), dialog);
+	conversationControls->addWidget(pauseButton);
+	conversationControls->addWidget(resumeButton);
+	conversationControls->addWidget(closeButton);
+	conversationControls->addWidget(reopenButton);
+	auto exportButton = new QPushButton(tr("Esporta conversazione"), dialog);
+	conversationControls->addWidget(exportButton);
+	conversationControls->addStretch(1);
+	layout->addLayout(conversationControls);
+
+	m_masterDialog = dialog;
+	m_masterTranscript = transcript;
+	m_masterHelpQueue = helpQueue;
+	m_masterInput = input;
+	m_masterSendButton = sendButton;
+	m_masterPauseButton = pauseButton;
+	m_masterResumeButton = resumeButton;
+	m_masterCloseButton = closeButton;
+	m_masterReopenButton = reopenButton;
+	m_masterExportButton = exportButton;
+
+	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
+	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
+	connect(pauseButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(true); });
+	connect(resumeButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(false); });
+	connect(closeButton, &QPushButton::clicked, this, [this]() { setMasterConversationClosed(true); });
+	connect(reopenButton, &QPushButton::clicked, this, [this]() { setMasterConversationClosed(false); });
+	connect(exportButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::exportMasterTranscript);
+	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
+			this, [this](int) { refreshMasterTranscript(); });
+	const auto refreshRoster = [this, roster]() {
+		for (int row = 0; row < roster->count(); ++row)
+		{
+			auto item = roster->item(row);
+			const auto computerName = item->data(Qt::UserRole).toString();
+			QString status = tr("ATTIVA");
+			if (m_masterClosedComputers.contains(computerName)) status = tr("CHIUSA");
+			else if (m_masterSuspendedComputers.contains(computerName)) status = tr("SOSPESA");
+			item->setText(QStringLiteral("%1 — %2").arg(computerName, status));
+		}
+	};
+	connect(roster, &QListWidget::itemSelectionChanged, this, [this, roster, studentSelector]() {
+		const auto selectedItems = roster->selectedItems();
+		const auto selectedIndex = studentSelector->findData(QStringLiteral("__roster_selected__"));
+		if (!selectedItems.isEmpty() && selectedIndex >= 0)
+		{
+			studentSelector->setItemText(selectedIndex,
+				tr("Solo PC evidenziati (%1)").arg(selectedItems.size()));
+			studentSelector->setCurrentIndex(selectedIndex);
+		}
+		else if (selectedItems.isEmpty() &&
+				 studentSelector->currentData().toString() == QStringLiteral("__roster_selected__"))
+		{
+			const auto allIndex = studentSelector->findData(QStringLiteral("__all_selected__"));
+			if (allIndex >= 0) studentSelector->setCurrentIndex(allIndex);
+		}
+	});
+	const auto applyRosterAction = [this, roster, refreshRoster](Command command) {
+		const auto selectedItems = roster->selectedItems();
+		if (selectedItems.isEmpty()) return;
+		for (auto* item : selectedItems)
+		{
+			const auto computerName = item->data(Qt::UserRole).toString();
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (!controlInterface || controlInterface->computerName() != computerName) continue;
+				if (command == Command::PauseConversation || command == Command::ResumeConversation)
+				{
+					const auto conversationId = m_masterConversationIds.value(computerName);
+					if (conversationId.isNull() || m_masterClosedComputers.contains(computerName)) break;
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
+						.addArgument(Argument::ConversationId, conversationId));
+					if (command == Command::PauseConversation) m_masterSuspendedComputers.insert(computerName);
+					else m_masterSuspendedComputers.remove(computerName);
+				}
+				else if (command == Command::CloseConversation)
+				{
+					const auto conversationId = m_masterConversationIds.value(computerName);
+					if (!conversationId.isNull() && !m_masterClosedComputers.contains(computerName))
+					{
+						controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+							.addArgument(Argument::ConversationId, conversationId));
+						m_masterClosedComputers.insert(computerName);
+						m_masterSuspendedComputers.remove(computerName);
+						appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
+					}
+				}
+				else if (command == Command::OpenConversation && m_masterClosedComputers.contains(computerName))
+				{
+					const auto conversationId = QUuid::createUuid();
+					m_masterConversationIds.insert(computerName, conversationId);
+					m_masterClosedComputers.remove(computerName);
+					m_masterSuspendedComputers.remove(computerName);
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::Sender, QStringLiteral("Docente")));
+					appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione riaperta dal docente."));
+				}
+				break;
+			}
+		}
+		refreshRoster();
+		refreshMasterTranscript();
+	};
+	connect(pauseSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::PauseConversation); });
+	connect(resumeSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::ResumeConversation); });
+	const auto loadSavedGroups = [groupSelector]() {
+		groupSelector->clear();
+		groupSelector->addItem(QObject::tr("Gruppi salvati"), QString());
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		const auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+		for (auto it = groups.cbegin(); it != groups.cend(); ++it)
+		{
+			groupSelector->addItem(it.key(), it.key());
+		}
+	};
+	connect(saveGroupButton, &QPushButton::clicked, this, [this, roster, loadSavedGroups]() {
+		const auto selectedItems = roster->selectedItems();
+		if (selectedItems.isEmpty())
+		{
+			QMessageBox::information(m_masterDialog, tr("Gruppi"), tr("Seleziona prima i PC da inserire nel gruppo."));
+			return;
+		}
+		bool accepted = false;
+		const auto groupName = QInputDialog::getText(m_masterDialog, tr("Salva gruppo"),
+			tr("Nome del gruppo:"), QLineEdit::Normal, QString(), &accepted).trimmed();
+		if (!accepted || groupName.isEmpty()) return;
+		QStringList computers;
+		for (const auto* item : selectedItems)
+		{
+			const auto computerName = item ? item->data(Qt::UserRole).toString() : QString();
+			if (!computerName.isEmpty() && !computers.contains(computerName)) computers.append(computerName);
+		}
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+		groups.insert(groupName, computers);
+		settings.setValue(QStringLiteral("classroomChat/groups"), groups);
+		loadSavedGroups();
+		QMessageBox::information(m_masterDialog, tr("Gruppi"),
+			tr("Gruppo '%1' salvato con %2 PC.").arg(groupName).arg(computers.size()));
+	});
+	connect(groupSelector, qOverload<int>(&QComboBox::currentIndexChanged), this,
+			[this, groupSelector, roster, studentSelector]() {
+				const auto groupName = groupSelector->currentData().toString();
+				if (groupName.isEmpty()) return;
+				QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+				const auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+				const auto computers = groups.value(groupName).toStringList();
+				const QSignalBlocker blocker(roster);
+				roster->clearSelection();
+				for (int row = 0; row < roster->count(); ++row)
+				{
+					auto* item = roster->item(row);
+					if (computers.contains(item->data(Qt::UserRole).toString())) item->setSelected(true);
+				}
+				const auto selectedCount = roster->selectedItems().size();
+				const auto selectedIndex = studentSelector->findData(QStringLiteral("__roster_selected__"));
+				if (selectedIndex >= 0)
+				{
+					studentSelector->setItemText(selectedIndex, tr("Solo PC evidenziati (%1)").arg(selectedCount));
+					studentSelector->setCurrentIndex(selectedIndex);
+				}
+				if (selectedCount == 0)
+				{
+					QMessageBox::information(m_masterDialog, tr("Gruppi"),
+						tr("Nessuno dei PC salvati nel gruppo è attualmente presente nella selezione Veyon."));
+				}
+			});
+	connect(deleteGroupButton, &QPushButton::clicked, this, [this, groupSelector, loadSavedGroups, studentSelector]() {
+			const auto groupName = groupSelector->currentData().toString();
+			if (groupName.isEmpty()) return;
+			if (QMessageBox::question(m_masterDialog, tr("Elimina gruppo"),
+				tr("Eliminare il gruppo '%1'?").arg(groupName), QMessageBox::Yes | QMessageBox::No,
+				QMessageBox::No) != QMessageBox::Yes) return;
+			QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+			auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+			groups.remove(groupName);
+			settings.setValue(QStringLiteral("classroomChat/groups"), groups);
+			loadSavedGroups();
+			const auto allIndex = studentSelector->findData(QStringLiteral("__all_selected__"));
+			if (allIndex >= 0) studentSelector->setCurrentIndex(allIndex);
+		});
+	connect(closeSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::CloseConversation); });
+	connect(reopenSelectedButton, &QPushButton::clicked, this, [applyRosterAction]() { applyRosterAction(Command::OpenConversation); });
+	connect(helpQueue, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+		if (item == nullptr || m_masterStudentSelector == nullptr)
+		{
+			return;
+		}
+		const auto computerName = item->data(Qt::UserRole).toString();
+		const auto index = m_masterStudentSelector->findData(computerName);
+		if (index >= 0)
+		{
+			m_masterStudentSelector->setCurrentIndex(index);
+		}
+	});
+	connect(takeHelpButton, &QPushButton::clicked, this, [this]() { updateSelectedHelpRequestStatus(tr("PRESA IN CARICO")); });
+	connect(resolveHelpButton, &QPushButton::clicked, this, [this]() { updateSelectedHelpRequestStatus(tr("RISOLTA")); });
+	connect(reopenHelpButton, &QPushButton::clicked, this, [this]() { updateSelectedHelpRequestStatus(tr("IN ATTESA")); });
+	connect(removeHelpButton, &QPushButton::clicked, this, [this, helpQueue]() {
+		const auto row = helpQueue->currentRow();
+		if (row < 0)
+		{
+			return;
+		}
+		auto item = helpQueue->takeItem(row);
+		const auto computerName = item->data(Qt::UserRole).toString();
+		const auto requestText = item->data(Qt::UserRole + 1).toString();
+		const auto requestId = item->data(Qt::UserRole + 3).toUuid();
+		if (requestId.isNull() == false)
+		{
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (controlInterface && controlInterface->computerName() == computerName)
+				{
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+						.addArgument(Argument::RequestId, requestId)
+						.addArgument(Argument::Status, QStringLiteral("ARCHIVIATA")));
+					break;
+				}
+			}
+		}
+		m_masterHelpRequestDetails.remove(requestId);
+		delete item;
+		for (auto it = m_pendingMasterHelpRequests.begin(); it != m_pendingMasterHelpRequests.end(); ++it)
+		{
+			if (it->first == computerName && it->second == requestText)
+			{
+				m_pendingMasterHelpRequests.erase(it);
+				break;
+			}
+		}
+	});
+	for (auto it = m_masterHelpRequestDetails.cbegin(); it != m_masterHelpRequestDetails.cend(); ++it)
+	{
+		const auto& request = it.value();
+		auto item = new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), request.first, request.second), helpQueue);
+		item->setData(Qt::UserRole, request.first);
+		item->setData(Qt::UserRole + 1, request.second);
+		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
+		item->setData(Qt::UserRole + 3, it.key());
+		item->setToolTip(request.second);
+	}
+	connect(dialog, &QDialog::finished, this, [this](int) {
+		for (auto it = m_masterConversationIds.cbegin(); it != m_masterConversationIds.cend(); ++it)
+		{
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (controlInterface && controlInterface->computerName() == it.key())
+				{
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+																	.addArgument(Argument::ConversationId, it.value()));
+					break;
+				}
+			}
+		}
+		m_masterDialog = nullptr;
+		m_masterTranscript = nullptr;
+		m_masterInput = nullptr;
+		m_masterStudentSelector = nullptr;
+		m_masterRoster = nullptr;
+		m_masterHelpQueue = nullptr;
+		m_masterSendButton = nullptr;
+		m_masterPauseButton = nullptr;
+		m_masterResumeButton = nullptr;
+		m_masterCloseButton = nullptr;
+		m_masterReopenButton = nullptr;
+		m_masterConversationIds.clear();
+		m_masterSuspendedComputers.clear();
+		m_masterClosedComputers.clear();
+		m_masterComputerInterfaces.clear();
+	});
+
+	appendMasterMessage(QStringLiteral("__system__"), tr("Sistema"), tr("Chat pronta. Ogni studente dispone di una conversazione separata."));
+	for (const auto& controlInterface : m_masterComputerInterfaces)
+	{
+		if (controlInterface == nullptr)
+		{
+			continue;
+		}
+		const auto computerName = controlInterface->computerName();
+		if (computerName.isEmpty() || m_masterConversationIds.contains(computerName))
+		{
+			continue;
+		}
+		const auto conversationId = QUuid::createUuid();
+		m_masterConversationIds.insert(computerName, conversationId);
+		m_masterStudentSelector->addItem(computerName, computerName);
+		auto rosterItem = new QListWidgetItem(QStringLiteral("%1 — %2").arg(computerName, tr("ATTIVA")), roster);
+		rosterItem->setData(Qt::UserRole, computerName);
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
+													.addArgument(Argument::ConversationId, conversationId)
+													.addArgument(Argument::Sender, QStringLiteral("Docente")));
+	}
+	refreshRoster();
+	loadSavedGroups();
+	if (m_masterStudentSelector->count() > 0)
+	{
+		m_masterStudentSelector->insertItem(0,
+			tr("Tutti i PC selezionati (%1)").arg(m_masterConversationIds.size()),
+			QStringLiteral("__all_selected__"));
+		m_masterStudentSelector->insertItem(1,
+			tr("Solo PC evidenziati (0)"),
+			QStringLiteral("__roster_selected__"));
+		m_masterStudentSelector->setCurrentIndex(0);
+	}
+	if (m_masterStudentSelector->count() == 0)
+	{
+		sendButton->setEnabled(false);
+		input->setEnabled(false);
+		appendMasterMessage(QStringLiteral("__system__"), tr("Sistema"), tr("Nessun computer studente disponibile."));
+	}
+
+	dialog->show();
+	input->setFocus();
+	return true;
+}
+
+
+void ClassroomChatFeaturePlugin::sendTeacherMessage()
+{
+	if (m_masterInput == nullptr || m_masterStudentSelector == nullptr)
+	{
+		return;
+	}
+
+	const auto text = boundedMessage(m_masterInput->text());
+	if (text.isEmpty())
+	{
+		return;
+	}
+
+	const auto selectedComputer = m_masterStudentSelector->currentData().toString();
+	if (selectedComputer == QStringLiteral("__roster_selected__"))
+	{
+		if (m_masterRoster == nullptr)
+		{
+			return;
+		}
+		QStringList targetComputers;
+		QSet<QString> seenComputers;
+		for (const auto* item : m_masterRoster->selectedItems())
+		{
+			if (item == nullptr) continue;
+			const auto computerName = item->data(Qt::UserRole).toString();
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			if (computerName.isEmpty() || seenComputers.contains(computerName) ||
+				conversationId.isNull() || m_masterSuspendedComputers.contains(computerName) ||
+				m_masterClosedComputers.contains(computerName))
+			{
+				continue;
+			}
+			const bool hasInterface = std::any_of(m_masterComputerInterfaces.cbegin(),
+				m_masterComputerInterfaces.cend(), [&computerName](const auto& controlInterface) {
+					return controlInterface && controlInterface->computerName() == computerName;
+				});
+			if (hasInterface)
+			{
+				seenComputers.insert(computerName);
+				targetComputers.append(computerName);
+			}
+		}
+		if (targetComputers.isEmpty() ||
+			QMessageBox::question(m_masterDialog,
+				tr("Conferma invio ai PC evidenziati"),
+				tr("Inviare questo messaggio a %1 PC selezionati con chat attiva?").arg(targetComputers.size()),
+				QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		{
+			return;
+		}
+		for (const auto& computerName : std::as_const(targetComputers))
+		{
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (!controlInterface || controlInterface->computerName() != computerName) continue;
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Text, text)
+					.addArgument(Argument::Sender, QStringLiteral("Docente")));
+				appendMasterMessage(computerName, tr("Docente · selezione"), text);
+				break;
+			}
+		}
+	}
+	else if (selectedComputer == QStringLiteral("__all_selected__"))
+	{
+		int targetCount = 0;
+		for (const auto& computerName : m_masterConversationIds.keys())
+		{
+			if (m_masterSuspendedComputers.contains(computerName) == false &&
+				m_masterClosedComputers.contains(computerName) == false)
+			{
+				++targetCount;
+			}
+		}
+		if (targetCount == 0 ||
+			QMessageBox::question(m_masterDialog,
+				tr("Conferma invio alla classe"),
+				tr("Inviare questo messaggio ai %1 PC selezionati con chat attiva?").arg(targetCount),
+				QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		{
+			return;
+		}
+
+		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+		{
+			if (!controlInterface)
+			{
+				continue;
+			}
+			const auto computerName = controlInterface->computerName();
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			if (conversationId.isNull() || m_masterSuspendedComputers.contains(computerName) ||
+				m_masterClosedComputers.contains(computerName))
+			{
+				continue;
+			}
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Text, text)
+					.addArgument(Argument::Sender, QStringLiteral("Docente")));
+			appendMasterMessage(computerName, tr("Docente · broadcast"), text);
+		}
+	}
+	else
+	{
+		const auto conversationId = m_masterConversationIds.value(selectedComputer);
+		if (selectedComputer.isEmpty() || conversationId.isNull() ||
+			m_masterClosedComputers.contains(selectedComputer))
+		{
+			return;
+		}
+
+		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+		{
+			if (controlInterface && controlInterface->computerName() == selectedComputer)
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::Text, text)
+						.addArgument(Argument::Sender, QStringLiteral("Docente")));
+				appendMasterMessage(selectedComputer, tr("Docente"), text);
+				break;
+			}
+		}
+	}
+
+	m_masterInput->clear();
+}
+
+
+void ClassroomChatFeaturePlugin::sendStudentMessage()
+{
+	if (m_studentInput == nullptr || m_worker == nullptr || m_studentConversationSuspended)
+	{
+		return;
+	}
+
+	const auto text = boundedMessage(m_studentInput->text());
+	if (text.isEmpty())
+	{
+		return;
+	}
+
+	if (m_studentConversationId.isNull())
+	{
+		FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
+		helpRequest.addArgument(Argument::Text, text)
+			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+		if (m_worker->sendFeatureMessageReply(helpRequest))
+		{
+			appendStudentMessage(tr("Tu"), text);
+			m_studentInput->clear();
+		}
+		return;
+	}
+
+	FeatureMessage reply{m_chatFeature.uid(), Command::StudentText};
+	reply.addArgument(Argument::ConversationId, m_studentConversationId)
+		.addArgument(Argument::Text, text)
+		.addArgument(Argument::Sender, QStringLiteral("Studente"));
+
+	if (m_worker->sendFeatureMessageReply(reply))
+	{
+		appendStudentMessage(tr("Tu"), text);
+		m_studentInput->clear();
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
+{
+	if (m_studentInput == nullptr || m_worker == nullptr)
+	{
+		return;
+	}
+
+	auto text = boundedMessage(m_studentInput->text());
+	if (text.isEmpty())
+	{
+		text = tr("Ho bisogno di aiuto.");
+	}
+
+	const auto requestId = QUuid::createUuid();
+	FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
+	helpRequest.addArgument(Argument::Text, text)
+		.addArgument(Argument::Sender, QStringLiteral("Studente"))
+		.addArgument(Argument::RequestId, requestId);
+
+	if (m_worker->sendFeatureMessageReply(helpRequest))
+	{
+		m_studentHelpRequestIds.insert(requestId);
+		appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
+		m_studentInput->clear();
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender, const QString& text)
+{
+	auto& history = m_masterStudentTranscripts[computerName];
+	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+	history.append(QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text));
+	while (history.size() > 500)
+	{
+		history.removeFirst();
+	}
+	refreshMasterTranscript();
+}
+
+
+void ClassroomChatFeaturePlugin::refreshMasterTranscript()
+{
+	if (m_masterTranscript == nullptr)
+	{
+		return;
+	}
+
+	const auto selectedComputer = m_masterStudentSelector
+		? m_masterStudentSelector->currentData().toString() : QString();
+	QStringList lines;
+	if (selectedComputer == QStringLiteral("__all_selected__") || selectedComputer.isEmpty())
+	{
+		const auto systemHistory = m_masterStudentTranscripts.value(QStringLiteral("__system__"));
+		lines.append(systemHistory);
+		for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
+		{
+			if (it.key() == QStringLiteral("__system__") || it.value().isEmpty())
+			{
+				continue;
+			}
+			lines.append(QStringLiteral("===== %1 =====").arg(it.key()));
+			lines.append(it.value());
+		}
+	}
+	else
+	{
+		lines = m_masterStudentTranscripts.value(selectedComputer);
+	}
+	m_masterTranscript->setPlainText(lines.join(QLatin1Char('\n')));
+	m_masterTranscript->moveCursor(QTextCursor::End);
+
+	const bool broadcastSelected = selectedComputer == QStringLiteral("__all_selected__");
+	const bool singleStudentSelected = selectedComputer.isEmpty() == false && broadcastSelected == false;
+	const bool closed = singleStudentSelected && m_masterClosedComputers.contains(selectedComputer);
+	const bool suspended = singleStudentSelected && m_masterSuspendedComputers.contains(selectedComputer);
+	if (m_masterPauseButton)
+	{
+		m_masterPauseButton->setEnabled(singleStudentSelected && suspended == false && closed == false);
+	}
+	if (m_masterResumeButton)
+	{
+		m_masterResumeButton->setEnabled(singleStudentSelected && suspended && closed == false);
+	}
+	if (m_masterCloseButton)
+	{
+		m_masterCloseButton->setEnabled(singleStudentSelected && closed == false);
+	}
+	if (m_masterReopenButton)
+	{
+		m_masterReopenButton->setEnabled(singleStudentSelected && closed);
+	}
+	if (m_masterInput)
+	{
+		m_masterInput->setEnabled(broadcastSelected || (singleStudentSelected && suspended == false && closed == false));
+	}
+	if (m_masterSendButton)
+	{
+		m_masterSendButton->setEnabled(broadcastSelected || (singleStudentSelected && suspended == false && closed == false));
+	}
+	if (m_masterExportButton)
+	{
+		m_masterExportButton->setEnabled(singleStudentSelected && m_masterStudentTranscripts.value(selectedComputer).isEmpty() == false);
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::exportMasterTranscript()
+{
+	if (m_masterStudentSelector == nullptr || m_masterDialog == nullptr)
+	{
+		return;
+	}
+
+	const auto computerName = m_masterStudentSelector->currentData().toString();
+	if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
+	{
+		QMessageBox::information(m_masterDialog, tr("Esporta conversazione"),
+			tr("Seleziona un singolo studente prima di esportare la conversazione."));
+		return;
+	}
+
+	const auto history = m_masterStudentTranscripts.value(computerName);
+	if (history.isEmpty())
+	{
+		QMessageBox::information(m_masterDialog, tr("Esporta conversazione"),
+			tr("Non ci sono messaggi da esportare per questo studente."));
+		return;
+	}
+
+	const auto defaultName = QStringLiteral("ClassroomChat_%1_%2.txt")
+		.arg(computerName, QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss")));
+	const auto path = QFileDialog::getSaveFileName(m_masterDialog, tr("Esporta conversazione"),
+		defaultName, tr("File di testo (*.txt)"));
+	if (path.isEmpty())
+	{
+		return;
+	}
+
+	QFile file(path);
+	if (file.open(QIODevice::WriteOnly | QIODevice::Text) == false)
+	{
+		QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
+			tr("Impossibile creare il file: %1").arg(file.errorString()));
+		return;
+	}
+
+	const auto exportedAt = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+	QStringList document{
+		tr("Conversazione Classroom Chat"),
+		tr("Computer: %1").arg(computerName),
+		tr("Esportata il: %1").arg(exportedAt),
+		QString()
+	};
+	document.append(history);
+	if (file.write(document.join(QLatin1Char('\n')).toUtf8()) < 0)
+	{
+		QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
+			tr("Errore durante la scrittura del file: %1").arg(file.errorString()));
+		return;
+	}
+	QMessageBox::information(m_masterDialog, tr("Esportazione completata"),
+		tr("La conversazione di %1 è stata esportata.").arg(computerName));
+}
+
+
+void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
+{
+	if (m_masterStudentSelector == nullptr)
+	{
+		return;
+	}
+
+	const auto computerName = m_masterStudentSelector->currentData().toString();
+	const auto conversationId = m_masterConversationIds.value(computerName);
+	if (computerName.isEmpty() || computerName == QStringLiteral("__all_selected__") || conversationId.isNull())
+	{
+		return;
+	}
+
+	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	{
+		if (controlInterface && controlInterface->computerName() == computerName)
+		{
+			const auto command = suspended ? Command::PauseConversation : Command::ResumeConversation;
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
+					.addArgument(Argument::ConversationId, conversationId));
+			if (suspended)
+			{
+				m_masterSuspendedComputers.insert(computerName);
+			}
+			else
+			{
+				m_masterSuspendedComputers.remove(computerName);
+			}
+			refreshMasterTranscript();
+			return;
+		}
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
+{
+	if (m_masterStudentSelector == nullptr)
+	{
+		return;
+	}
+
+	const auto computerName = m_masterStudentSelector->currentData().toString();
+	if (computerName.isEmpty() || computerName == QStringLiteral("__all_selected__"))
+	{
+		return;
+	}
+
+	const auto isClosed = m_masterClosedComputers.contains(computerName);
+	if (isClosed == closed)
+	{
+		return;
+	}
+
+	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	{
+		if (controlInterface == nullptr || controlInterface->computerName() != computerName)
+		{
+			continue;
+		}
+
+		if (closed)
+		{
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			if (conversationId.isNull())
+			{
+				return;
+			}
+
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+				.addArgument(Argument::ConversationId, conversationId));
+			m_masterClosedComputers.insert(computerName);
+			m_masterSuspendedComputers.remove(computerName);
+			appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
+		}
+		else
+		{
+			const auto conversationId = QUuid::createUuid();
+			m_masterConversationIds.insert(computerName, conversationId);
+			m_masterClosedComputers.remove(computerName);
+			m_masterSuspendedComputers.remove(computerName);
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
+				.addArgument(Argument::ConversationId, conversationId)
+				.addArgument(Argument::Sender, QStringLiteral("Docente")));
+			appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione riaperta dal docente."));
+		}
+
+		refreshMasterTranscript();
+		return;
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId)
+{
+	if (computerName.isEmpty() || text.isEmpty() || requestId.isNull())
+	{
+		return;
+	}
+	if (m_pendingMasterHelpRequests.size() >= MaximumPendingHelpRequests)
+	{
+		const auto oldest = m_pendingMasterHelpRequests.takeFirst();
+		for (auto it = m_masterHelpRequestDetails.begin(); it != m_masterHelpRequestDetails.end(); ++it)
+		{
+			if (it.value() == oldest)
+			{
+				m_masterHelpRequestDetails.erase(it);
+				break;
+			}
+		}
+		if (m_masterHelpQueue && m_masterHelpQueue->count() > 0)
+		{
+			delete m_masterHelpQueue->takeItem(0);
+		}
+	}
+	m_pendingMasterHelpRequests.append(qMakePair(computerName, text));
+	m_masterHelpRequestDetails.insert(requestId, qMakePair(computerName, text));
+	if (m_masterHelpQueue)
+	{
+		auto item = new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), computerName, text), m_masterHelpQueue);
+		item->setData(Qt::UserRole + 3, requestId);
+		item->setData(Qt::UserRole, computerName);
+		item->setData(Qt::UserRole + 1, text);
+		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
+		item->setToolTip(text);
+	}
+	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);
+}
+
+
+void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& status)
+{
+	if (m_masterHelpQueue == nullptr)
+	{
+		return;
+	}
+
+	auto item = m_masterHelpQueue->currentItem();
+	if (item == nullptr)
+	{
+		return;
+	}
+
+	const auto computerName = item->data(Qt::UserRole).toString();
+	const auto requestText = item->data(Qt::UserRole + 1).toString();
+	const auto requestId = item->data(Qt::UserRole + 3).toUuid();
+	if (computerName.isEmpty() || requestText.isEmpty() || requestId.isNull())
+	{
+		return;
+	}
+	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	{
+		if (controlInterface && controlInterface->computerName() == computerName)
+		{
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+				.addArgument(Argument::RequestId, requestId)
+				.addArgument(Argument::Status, status));
+			break;
+		}
+	}
+	item->setData(Qt::UserRole + 2, status);
+	item->setText(QStringLiteral("[%1] %2 — %3").arg(status, computerName, requestText));
+	item->setToolTip(QStringLiteral("%1\\n%2 — %3").arg(status, computerName, requestText));
+}
+
+
+void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, const QString& text)
+{
+	appendPlainText(m_studentTranscript, sender, text);
+}
+
+
+void ClassroomChatFeaturePlugin::showStudentDialog()
+{
+	if (m_studentDialog)
+	{
+		m_studentDialog->show();
+		return;
+	}
+
+	auto dialog = new StudentChatDialog;
+	dialog->setWindowTitle(tr("Veyon Plus - Chat dello studente"));
+	dialog->setMinimumSize(420, 300);
+	dialog->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+
+	auto layout = new QVBoxLayout(dialog);
+	layout->addWidget(new QLabel(tr("Chat con il docente - puoi chiedere aiuto in qualsiasi momento."), dialog));
+	auto transcript = new QTextEdit(dialog);
+	transcript->setReadOnly(true);
+	layout->addWidget(transcript, 1);
+
+	auto inputLayout = new QHBoxLayout;
+	auto input = new QLineEdit(dialog);
+	input->setMaxLength(MaximumMessageLength);
+	input->setPlaceholderText(tr("Scrivi al docente..."));
+	auto sendButton = new QPushButton(tr("Invia"), dialog);
+	auto helpButton = new QPushButton(tr("Chiedi aiuto"), dialog);
+	inputLayout->addWidget(input, 1);
+	inputLayout->addWidget(sendButton);
+	inputLayout->addWidget(helpButton);
+	layout->addLayout(inputLayout);
+
+	m_studentDialog = dialog;
+	m_studentTranscript = transcript;
+	m_studentInput = input;
+	m_studentSendButton = sendButton;
+
+	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
+	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
+	connect(helpButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentHelpRequest);
+	// Keep one chat window for the entire worker session. Closing the window
+	// hides it without ending the conversation or destroying its transcript.
+	if (m_studentTrayIcon == nullptr)
+	{
+		auto trayIcon = new QSystemTrayIcon(this);
+		auto icon = QIcon(QStringLiteral(":/classroomchat/ClassroomChatLogo.png"));
+		if (icon.isNull())
+		{
+			icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));
+		}
+		if (icon.isNull())
+		{
+			icon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation);
+		}
+		trayIcon->setIcon(icon);
+		trayIcon->setToolTip(tr("Veyon Plus - Classroom Chat"));
+
+		auto trayMenu = new QMenu(dialog);
+		connect(dialog, &QObject::destroyed, trayIcon, [trayIcon]() {
+			trayIcon->setContextMenu(nullptr);
+		});
+		auto openAction = trayMenu->addAction(tr("Apri chat"));
+		auto hideAction = trayMenu->addAction(tr("Nascondi chat"));
+		connect(openAction, &QAction::triggered, this, [this]() {
+			if (m_studentDialog)
+			{
+				m_studentDialog->showNormal();
+				m_studentDialog->raise();
+				m_studentDialog->activateWindow();
+			}
+		});
+		connect(hideAction, &QAction::triggered, this, [this]() {
+			if (m_studentDialog)
+			{
+				m_studentDialog->hide();
+			}
+		});
+		trayMenu->addSeparator();
+		auto statusAction = trayMenu->addAction(tr("Chat attiva"));
+		statusAction->setEnabled(false);
+		trayIcon->setContextMenu(trayMenu);
+		connect(trayIcon, &QSystemTrayIcon::activated, this,
+				[this](QSystemTrayIcon::ActivationReason reason) {
+					if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
+					{
+						if (m_studentDialog)
+						{
+							m_studentDialog->showNormal();
+							m_studentDialog->raise();
+							m_studentDialog->activateWindow();
+						}
+					}
+				});
+		m_studentTrayIcon = trayIcon;
+		trayIcon->show();
+	}
+
+	appendStudentMessage(tr("Sistema"), tr("Chat disponibile. Puoi inviare un messaggio o chiedere aiuto."));
+	dialog->show();
+}
+
+
+bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+													   const FeatureMessage& message)
+{
+	if (message.featureUid() != m_chatFeature.uid())
+	{
+		return false;
+	}
+
+	const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
+	const auto command = message.command<Command>();
+
+	if (command == Command::StudentText &&
+		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
+	{
+		appendMasterMessage(computerName, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
+	}
+	else if (command == Command::StudentHelpRequest)
+	{
+		const auto text = boundedMessage(message.argument(Argument::Text).toString());
+		addMasterHelpRequest(computerName, text, message.argument(Argument::RequestId).toUuid());
+		if (m_masterDialog == nullptr)
+		{
+			auto notification = new QMessageBox(QMessageBox::Information,
+												tr("Richiesta di aiuto"),
+												tr("%1 chiede aiuto: %2").arg(computerName, text));
+			notification->setAttribute(Qt::WA_DeleteOnClose);
+			notification->show();
+			notification->raise();
+		}
+	}
+	return true;
+}
+
+
+bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
+													  const MessageContext& messageContext,
+													  const FeatureMessage& message)
+{
+	if (message.featureUid() != m_chatFeature.uid())
+	{
+		return false;
+	}
+
+	// The Master-side command must come from the same authenticated and access-controlled
+	// VNC connection that will own the conversation.
+	if (server.isMessageContextAuthorized(messageContext) == false)
+	{
+		return true;
+	}
+
+	observeMasterConnection(messageContext.connection());
+
+	// Remove stale contexts before accepting additional work.
+	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
+	{
+		if (server.isMessageContextAuthorized(it.value()) == false)
+		{
+			m_conversationMessageTimes.remove(it.key());
+			m_suspendedConversations.remove(it.key());
+			it = m_conversationContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	const auto command = message.command<Command>();
+	if (command == Command::HelpRequestStatus)
+	{
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		const auto status = message.argument(Argument::Status).toString();
+		static const QSet<QString> allowedStatuses{
+			QStringLiteral("IN ATTESA"), QStringLiteral("PRESA IN CARICO"),
+			QStringLiteral("RISOLTA"), QStringLiteral("ARCHIVIATA")
+		};
+		if (requestId.isNull() || m_pendingHelpRequestIds.contains(requestId) == false ||
+			allowedStatuses.contains(status) == false)
+		{
+			return true;
+		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+				.addArgument(Argument::RequestId, requestId)
+				.addArgument(Argument::Status, status));
+		if (status == QStringLiteral("ARCHIVIATA"))
+		{
+			m_pendingHelpRequestIds.remove(requestId);
+			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
+			{
+				if (it->argument(Argument::RequestId).toUuid() == requestId)
+				{
+					it = m_pendingHelpRequests.erase(it);
+				}
+				else
+				{
+					++it;
+				}
+			}
+		}
+		return true;
+	}
+	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
+	if (conversationId.isNull())
+	{
+		return true;
+	}
+	switch (command)
+	{
+	case Command::OpenConversation:
+	{
+		if (m_conversationContexts.size() >= MaximumActiveConversations &&
+			m_conversationContexts.contains(conversationId) == false)
+		{
+			return true;
+		}
+
+		const auto existing = m_conversationContexts.constFind(conversationId);
+		if (existing != m_conversationContexts.cend() &&
+			(existing->ioDevice() != messageContext.ioDevice() ||
+			 existing->connection() != messageContext.connection()))
+		{
+			return true;
+		}
+
+		m_conversationContexts.insert(conversationId, messageContext);
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		return true;
+	}
+
+	case Command::TeacherText:
+	{
+		const auto text = message.argument(Argument::Text).toString();
+		if (isValidMessage(text) == false)
+		{
+			return true;
+		}
+
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (m_suspendedConversations.contains(conversationId) ||
+			context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection() ||
+			server.isMessageContextAuthorized(context.value()) == false ||
+			allowConversationMessage(conversationId) == false)
+		{
+			return true;
+		}
+
+		FeatureMessage safeMessage(message);
+		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+			.addArgument(Argument::Sender, QStringLiteral("Docente"));
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(safeMessage);
+		return true;
+	}
+
+	case Command::PauseConversation:
+	case Command::ResumeConversation:
+	{
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection() ||
+			server.isMessageContextAuthorized(context.value()) == false)
+		{
+			return true;
+		}
+
+		if (command == Command::PauseConversation)
+		{
+			m_suspendedConversations.insert(conversationId);
+		}
+		else
+		{
+			m_suspendedConversations.remove(conversationId);
+		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		return true;
+	}
+
+	case Command::CloseConversation:
+	{
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection())
+		{
+			return true;
+		}
+
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		m_conversationContexts.remove(conversationId);
+		m_conversationMessageTimes.remove(conversationId);
+		m_suspendedConversations.remove(conversationId);
+		return true;
+	}
+
+	default:
+		return true;
+	}
+}
+
+bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
+																const FeatureMessage& message)
+{
+	if (message.featureUid() != m_chatFeature.uid())
+	{
+		return false;
+	}
+
+	// FeatureWorkerManager invokes this only after validating the worker's per-feature auth token.
+	const auto command = message.command<Command>();
+	if (command == Command::StudentHelpRequest)
+	{
+		const auto text = message.argument(Argument::Text).toString();
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		if (isValidMessage(text) == false || requestId.isNull() || m_pendingHelpRequestIds.contains(requestId) ||
+			m_pendingHelpRequestIds.size() >= MaximumPendingHelpRequests || allowHelpRequest() == false)
+		{
+			return true;
+		}
+		m_pendingHelpRequestIds.insert(requestId);
+		FeatureMessage safeMessage(message);
+		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+
+		bool delivered = false;
+		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+		{
+			if (server.isMessageContextAuthorized(*it) == false)
+			{
+				it = m_masterContexts.erase(it);
+				continue;
+			}
+
+			delivered = server.sendFeatureMessageReply(*it, safeMessage) || delivered;
+			++it;
+		}
+
+		if (delivered == false)
+		{
+			if (m_pendingHelpRequests.size() >= MaximumPendingHelpRequests)
+			{
+				m_pendingHelpRequests.removeFirst();
+			}
+			m_pendingHelpRequests.append(safeMessage);
+		}
+		return true;
+	}
+
+	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
+	if (conversationId.isNull())
+	{
+		return true;
+	}
+
+	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
+	{
+		if (server.isMessageContextAuthorized(it.value()) == false)
+		{
+			m_conversationMessageTimes.remove(it.key());
+			m_suspendedConversations.remove(it.key());
+			it = m_conversationContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	if (command == Command::CloseConversation)
+	{
+		m_conversationContexts.remove(conversationId);
+		m_conversationMessageTimes.remove(conversationId);
+		m_suspendedConversations.remove(conversationId);
+		return true;
+	}
+
+	if (command == Command::StudentText)
+	{
+		const auto text = message.argument(Argument::Text).toString();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (isValidMessage(text) == false ||
+			m_suspendedConversations.contains(conversationId) ||
+			context == m_conversationContexts.cend() ||
+			server.isMessageContextAuthorized(context.value()) == false ||
+			allowConversationMessage(conversationId) == false)
+		{
+			return true;
+		}
+
+		FeatureMessage safeMessage(message);
+		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+		return server.sendFeatureMessageReply(context.value(), safeMessage);
+	}
+
+	return true;
+}
+
+void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
+													  const MessageContext& messageContext)
+{
+	if (messageContext.ioDevice() == nullptr ||
+		server.isMessageContextAuthorized(messageContext) == false)
+	{
+		return;
+	}
+
+	observeMasterConnection(messageContext.connection());
+
+	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+	{
+		if (server.isMessageContextAuthorized(*it) == false)
+		{
+			it = m_masterContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	const auto alreadyKnown = std::any_of(m_masterContexts.cbegin(), m_masterContexts.cend(),
+										  [&messageContext](const MessageContext& context) {
+		return context.ioDevice() == messageContext.ioDevice() &&
+			context.connection() == messageContext.connection();
+	});
+	if (alreadyKnown == false)
+	{
+		if (m_masterContexts.size() >= MaximumMasterContexts)
+		{
+			m_masterContexts.removeFirst();
+		}
+		m_masterContexts.append(messageContext);
+	}
+
+	for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
+	{
+		if (server.sendFeatureMessageReply(messageContext, *it))
+		{
+			it = m_pendingHelpRequests.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::observeMasterConnection(QObject* connection)
+{
+	if (connection == nullptr || m_observedMasterConnections.contains(connection))
+	{
+		return;
+	}
+
+	m_observedMasterConnections.insert(connection);
+	connect(connection, &QObject::destroyed, this, [this, connection]() {
+		m_observedMasterConnections.remove(connection);
+
+		for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
+		{
+			if (it.value().connection() == nullptr || it.value().ioDevice() == nullptr)
+			{
+				m_conversationMessageTimes.remove(it.key());
+				m_suspendedConversations.remove(it.key());
+				it = m_conversationContexts.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+
+		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+		{
+			if (it->connection() == nullptr || it->ioDevice() == nullptr)
+			{
+				it = m_masterContexts.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+	});
+}
+
+
+bool ClassroomChatFeaturePlugin::allowConversationMessage(const QUuid& conversationId)
+{
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	auto& timestamps = m_conversationMessageTimes[conversationId];
+	while (timestamps.isEmpty() == false && now - timestamps.first() >= MessageRateWindowMs)
+	{
+		timestamps.removeFirst();
+	}
+	if (timestamps.size() >= MaximumMessagesPerWindow)
+	{
+		return false;
+	}
+	timestamps.append(now);
+	return true;
+}
+
+
+bool ClassroomChatFeaturePlugin::allowHelpRequest()
+{
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	while (m_helpRequestTimes.isEmpty() == false && now - m_helpRequestTimes.first() >= HelpRateWindowMs)
+	{
+		m_helpRequestTimes.removeFirst();
+	}
+	if (m_helpRequestTimes.size() >= MaximumHelpRequestsPerWindow)
+	{
+		return false;
+	}
+	m_helpRequestTimes.append(now);
+	return true;
+}
+
+bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const
+{
+	if (featureUid != m_chatFeature.uid())
+	{
+		return false;
+	}
+
+	// Start a session worker as soon as a Master client synchronizes with this computer.
+	// This makes the student's chat/help window available before the teacher opens a conversation.
+	if (server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid()) == false)
+	{
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), Command::Initialize});
+	}
+	return server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid());
+}
+
+
+bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
+													  const FeatureMessage& message)
+{
+	if (message.featureUid() != m_chatFeature.uid())
+	{
+		return false;
+	}
+
+	const auto command = message.command<Command>();
+	if (command == Command::Initialize)
+	{
+		m_worker = &worker;
+		showStudentDialog();
+		return true;
+	}
+	if (command == Command::HelpRequestStatus)
+	{
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		const auto status = message.argument(Argument::Status).toString();
+		static const QSet<QString> allowedStatuses{
+			QStringLiteral("IN ATTESA"), QStringLiteral("PRESA IN CARICO"),
+			QStringLiteral("RISOLTA"), QStringLiteral("ARCHIVIATA")
+		};
+		if (requestId.isNull() || m_studentHelpRequestIds.contains(requestId) == false ||
+			allowedStatuses.contains(status) == false)
+		{
+			return true;
+		}
+		appendStudentMessage(tr("Stato richiesta di aiuto"), status);
+		if (m_studentTrayIcon)
+		{
+			m_studentTrayIcon->showMessage(tr("Aggiornamento richiesta di aiuto"), status,
+										   QSystemTrayIcon::Information, 5000);
+		}
+		if (status == QStringLiteral("ARCHIVIATA"))
+		{
+			m_studentHelpRequestIds.remove(requestId);
+		}
+		return true;
+	}
+
+	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
+	if (conversationId.isNull())
+	{
+		return true;
+	}
+
+	switch (command)
+	{
+	case Command::OpenConversation:
+		m_worker = &worker;
+		m_studentConversationId = conversationId;
+		m_studentConversationSuspended = false;
+		if (m_studentSendButton)
+		{
+			m_studentSendButton->setEnabled(true);
+		}
+		showStudentDialog();
+		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
+		return true;
+
+	case Command::TeacherText:
+		if (conversationId == m_studentConversationId)
+		{
+			const auto text = boundedMessage(message.argument(Argument::Text).toString());
+			const bool wasHidden = m_studentDialog && m_studentDialog->isHidden();
+			appendStudentMessage(tr("Docente"), text);
+			if (m_studentDialog)
+			{
+				if (wasHidden && m_studentTrayIcon)
+				{
+					m_studentTrayIcon->showMessage(tr("Nuovo messaggio dal docente"), text,
+												QSystemTrayIcon::Information, 5000);
+				}
+				m_studentDialog->showNormal();
+				m_studentDialog->raise();
+				m_studentDialog->activateWindow();
+			}
+		}
+		return true;
+
+	case Command::PauseConversation:
+		if (conversationId == m_studentConversationId)
+		{
+			m_studentConversationSuspended = true;
+			if (m_studentSendButton)
+			{
+				m_studentSendButton->setEnabled(false);
+			}
+			appendStudentMessage(tr("Sistema"), tr("Chat sospesa dal docente. Puoi comunque inviare una richiesta di aiuto."));
+		}
+		return true;
+
+	case Command::ResumeConversation:
+		if (conversationId == m_studentConversationId)
+		{
+			m_studentConversationSuspended = false;
+			if (m_studentSendButton)
+			{
+				m_studentSendButton->setEnabled(true);
+			}
+			appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
+		}
+		return true;
+
+	case Command::CloseConversation:
+		if (conversationId == m_studentConversationId)
+		{
+			m_studentConversationId = QUuid{};
+			m_studentConversationSuspended = false;
+			if (m_studentSendButton)
+			{
+				m_studentSendButton->setEnabled(true);
+			}
+			appendStudentMessage(tr("Sistema"), tr("Conversazione terminata. Puoi chiedere aiuto quando vuoi."));
+		}
+		return true;
+
+	default:
+		return true;
+	}
+}

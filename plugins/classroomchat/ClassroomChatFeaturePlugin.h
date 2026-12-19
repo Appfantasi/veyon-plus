@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#pragma once
+
+#include <QDialog>
+#include <QList>
+#include <QMap>
+#include <QPointer>
+#include <QPair>
+#include <QSet>
+#include <QStringList>
+#include <QTextEdit>
+
+#include "FeatureProviderInterface.h"
+#include "VeyonWorkerInterface.h"
+
+class QComboBox;
+class QLineEdit;
+class QListWidget;
+class QSystemTrayIcon;
+class QPushButton;
+class VeyonMasterInterface;
+
+class ClassroomChatFeaturePlugin : public QObject, FeatureProviderInterface, PluginInterface
+{
+	Q_OBJECT
+	Q_PLUGIN_METADATA(IID "io.veyon.Veyon.Plugins.ClassroomChat")
+	Q_INTERFACES(PluginInterface FeatureProviderInterface)
+
+public:
+	enum class Argument {
+		ConversationId,
+		Text,
+		Sender,
+		RequestId,
+		Status
+	};
+	Q_ENUM(Argument)
+
+	enum class Command {
+		OpenConversation = 1,
+		TeacherText,
+		StudentText,
+		StudentHelpRequest,
+		Initialize,
+		CloseConversation,
+		PauseConversation = 7,
+		ResumeConversation = 8,
+		HelpRequestStatus = 9,
+		DismissHelpRequest = 10
+	};
+	Q_ENUM(Command)
+
+	explicit ClassroomChatFeaturePlugin(QObject* parent = nullptr);
+	~ClassroomChatFeaturePlugin() override = default;
+
+	Plugin::Uid uid() const override
+	{
+		return Plugin::Uid{QStringLiteral("bb19f3b2-c80e-4e56-a15b-5296e2d7d1a1")};
+	}
+
+	QVersionNumber version() const override
+	{
+		return QVersionNumber(1, 0);
+	}
+
+	QString name() const override
+	{
+		return QStringLiteral("ClassroomChat");
+	}
+
+	QString description() const override
+	{
+		return tr("Bidirectional teacher-student classroom chat");
+	}
+
+	QString vendor() const override
+	{
+		return QStringLiteral("Appfantasi");
+	}
+
+	QString copyright() const override
+	{
+		return QStringLiteral("Copyright (C) Appfantasi");
+	}
+
+	const FeatureList& featureList() const override;
+	QStringList sensitiveArguments(Feature::Uid featureUid) const override;
+	bool controlFeature(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
+						const ComputerControlInterfaceList& computerControlInterfaces) override;
+
+	bool startFeature(VeyonMasterInterface& master, const Feature& feature,
+					  const ComputerControlInterfaceList& computerControlInterfaces) override;
+
+	bool handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+							  const FeatureMessage& message) override;
+	bool handleFeatureMessage(VeyonServerInterface& server, const MessageContext& messageContext,
+							  const FeatureMessage& message) override;
+	bool handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message) override;
+	bool handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message) override;
+	void sendAsyncFeatureMessages(VeyonServerInterface& server, const MessageContext& messageContext) override;
+	bool isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const override;
+
+private:
+	static constexpr int MaximumMessageLength = 2000;
+	static constexpr int MaximumActiveConversations = 128;
+	static constexpr int MaximumMasterContexts = 32;
+	static constexpr int MaximumPendingHelpRequests = 64;
+	static constexpr int MaximumMessagesPerWindow = 20;
+	static constexpr qint64 MessageRateWindowMs = 10000;
+	static constexpr int MaximumHelpRequestsPerWindow = 5;
+	static constexpr qint64 HelpRateWindowMs = 60000;
+
+	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
+	void refreshMasterTranscript();
+	void exportMasterTranscript();
+	void setMasterConversationSuspended(bool suspended);
+	void setMasterConversationClosed(bool closed);
+	void addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);
+	void updateSelectedHelpRequestStatus(const QString& status);
+	void appendStudentMessage(const QString& sender, const QString& text);
+	void sendTeacherMessage();
+	void sendStudentMessage();
+	void sendStudentHelpRequest();
+	void showStudentDialog();
+	void observeMasterConnection(QObject* connection);
+	bool allowConversationMessage(const QUuid& conversationId);
+	bool allowHelpRequest();
+
+	const Feature m_chatFeature;
+	const FeatureList m_features;
+
+	QPointer<QDialog> m_masterDialog;
+	QPointer<QTextEdit> m_masterTranscript;
+	QPointer<QComboBox> m_masterStudentSelector;
+	QPointer<QListWidget> m_masterRoster;
+	QPointer<QListWidget> m_masterHelpQueue;
+	QPointer<QLineEdit> m_masterInput;
+	QPointer<QPushButton> m_masterSendButton;
+	QPointer<QPushButton> m_masterPauseButton;
+	QPointer<QPushButton> m_masterResumeButton;
+	QPointer<QPushButton> m_masterCloseButton;
+	QPointer<QPushButton> m_masterReopenButton;
+	QPointer<QPushButton> m_masterExportButton;
+	QMap<QString, QStringList> m_masterStudentTranscripts;
+	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
+	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
+	QMap<QString, QUuid> m_masterConversationIds;
+	ComputerControlInterfaceList m_masterComputerInterfaces;
+
+	QPointer<QDialog> m_studentDialog;
+	QPointer<QTextEdit> m_studentTranscript;
+	QPointer<QLineEdit> m_studentInput;
+	QPointer<QPushButton> m_studentSendButton;
+	QUuid m_studentConversationId;
+	VeyonWorkerInterface* m_worker{nullptr};
+	QSystemTrayIcon* m_studentTrayIcon{nullptr};
+
+	// A separate service instance stores the authenticated master connection for each chat session.
+	QMap<QUuid, MessageContext> m_conversationContexts;
+	QList<MessageContext> m_masterContexts;
+	QList<FeatureMessage> m_pendingHelpRequests;
+	QSet<QUuid> m_pendingHelpRequestIds;
+	QSet<QUuid> m_studentHelpRequestIds;
+	QSet<QObject*> m_observedMasterConnections;
+	QSet<QUuid> m_suspendedConversations;
+	QSet<QString> m_masterSuspendedComputers;
+	QSet<QString> m_masterClosedComputers;
+	bool m_studentConversationSuspended{false};
+	QMap<QUuid, QList<qint64>> m_conversationMessageTimes;
+	QList<qint64> m_helpRequestTimes;
+};

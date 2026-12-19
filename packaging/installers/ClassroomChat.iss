@@ -26,4 +26,4 @@ VersionInfoDescription=Veyon Plus Classroom Chat plugin installer
 VersionInfoProductName=Veyon Plus Classroom Chat
 
 [Files]
-Source: "ClassroomChat.dll"; DestDir: "{app}\\plugins"; Flags: ignoreversion
+Source: "ClassroomChat.dll"; DestDir: "{app}\plugins"; Flags: ignoreversion

@@ -10,6 +10,7 @@
 #include "FeatureProviderInterface.h"
 #include "VeyonWorkerInterface.h"
 
+class QComboBox;
 class QLineEdit;
 class VeyonMasterInterface;
 
@@ -101,8 +102,9 @@ private:
 
 	QPointer<QDialog> m_masterDialog;
 	QPointer<QTextEdit> m_masterTranscript;
+	QPointer<QComboBox> m_masterStudentSelector;
 	QPointer<QLineEdit> m_masterInput;
-	QUuid m_masterConversationId;
+	QMap<QString, QUuid> m_masterConversationIds;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 
 	QPointer<QDialog> m_studentDialog;

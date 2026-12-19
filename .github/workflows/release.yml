@@ -1,4 +1,5 @@
-name: "Build and release binaries"
+name: "Build and release Windows x64 installer"
+
 on:
   push:
     tags:
@@ -8,34 +9,316 @@ permissions:
   contents: write
 
 jobs:
-  build-linux:
-    strategy:
-      matrix:
-        dist:
-          - debian.12
-          - debian.13
-          - fedora.44
-          - fedora.45
-          - opensuse.leap.16.0
-          - opensuse.leap.16.1
-          - opensuse.tumbleweed
-          - rhel.8
-          - rhel.9
-          - rhel.10
-          - ubuntu.22.04
-          - ubuntu.24.04
-          - ubuntu.26.04
+  build-windows-x64:
     runs-on: ubuntu-latest
-    container: veyon/ci.linux.${{matrix.dist}}
-    env:
-      CI_COMMIT_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@v6
+      - name: Fetch submodules with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule sync --recursive
+          for attempt in 1 2 3 4 5; do
+            echo "Submodule fetch attempt $attempt/5"
+            if GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 submodule update --init --recursive; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              delay=$((attempt * 15))
+              echo "Submodule fetch failed; retrying in ${delay}s"
+              sleep "$delay"
+            fi
+          done
+          echo "Unable to fetch all submodules after 5 attempts" >&2
+          exit 1
+      - name: Pull public MinGW and Qt 6 build image
+        run: docker pull haffmans/mingw-qt5:qt6
+      - name: Diagnose Windows cross-build toolchain
+        run: |
+          docker run --rm --user root haffmans/mingw-qt5:qt6 bash -lc '
+            set +e
+            echo "=== OS ==="
+            cat /etc/os-release
+            echo "=== PATH ==="
+            echo "$PATH"
+            echo "=== Qt CMake candidates ==="
+            command -v qt-cmake || true
+            find /usr /opt -type f -name qt-cmake 2>/dev/null | head -20
+            echo "=== MinGW compiler candidates ==="
+            command -v x86_64-w64-mingw32-g++ || true
+            find /usr /opt -type f -name "x86_64-w64-mingw32-g++" 2>/dev/null | head -20
+            echo "=== translations candidates ==="
+            find /usr /opt -type d -name translations 2>/dev/null | head -20
+            echo "=== build tools ==="
+            command -v make || true
+            make --version 2>&1 | head -1 || true
+            command -v ninja || true
+            command -v makensis || true
+            command -v cmake || true
+          '
+      - name: Build Windows x64 binaries
+        run: |
+          # Prepare the bind-mounted destination on the GitHub runner host;
+          # the container's root user may be remapped and unable to mkdir there.
+          mkdir -p "$GITHUB_WORKSPACE/3rdparty/interception"
+          mkdir -p "$GITHUB_WORKSPACE/.ci-tmp/interception-extract"
+          mkdir -p "$GITHUB_WORKSPACE/.ci-tmp/interception-prefix/include"
+          mkdir -p "$GITHUB_WORKSPACE/.ci-tmp/interception-prefix/lib"
+          # The container's remapped root cannot write to the runner bind mount.
+          # Download as the runner user and make only the temporary staging paths writable.
+          chmod -R a+rwx "$GITHUB_WORKSPACE/.ci-tmp" "$GITHUB_WORKSPACE/3rdparty/interception"
+          echo "=== Download pinned Interception SDK on runner host ==="
+          curl -fsSL https://github.com/oblitum/Interception/releases/download/v1.0.1/Interception.zip -o "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip"
+          echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" | sha256sum -c -
+          echo "=== Download Interception v1.0.1 API sources from pinned upstream tag ==="
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.h -o "$GITHUB_WORKSPACE/.ci-tmp/interception.h"
+          curl -fsSL https://raw.githubusercontent.com/oblitum/Interception/v1.0.1/library/interception.c -o "$GITHUB_WORKSPACE/.ci-tmp/interception.c"
+          test -s "$GITHUB_WORKSPACE/.ci-tmp/interception.h"
+          test -s "$GITHUB_WORKSPACE/.ci-tmp/interception.c"
+          sha256sum "$GITHUB_WORKSPACE/.ci-tmp/interception.h" "$GITHUB_WORKSPACE/.ci-tmp/interception.c"
+          # Create the container first, copy the verified SDK archive with
+          # docker cp, then start the build. This avoids bind-mount and stdin issues.
+          CONTAINER_ID=$(docker create --user root \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            haffmans/mingw-qt5:qt6 \
+            bash -lc '
+              set -Eeuo pipefail
+              trap "rc=\$?; echo CONTAINER_ERROR rc=\$rc line=\$LINENO command=\$BASH_COMMAND" ERR
+              echo "=== CONTAINER SCRIPT STARTED ==="
+              echo "=== Verify Interception archive inside container ==="
+              ls -l /tmp/Interception-v1.0.1.zip || true
+              test -s /tmp/Interception-v1.0.1.zip
+              git config --global --add safe.directory /workspace
+
+              # Set optional feature flags before touching the Qt sysroot.
+              CMAKE_FLAGS="-DWITH_LDAP=OFF -DWITH_WEBAPI=OFF"
+              export CMAKE_FLAGS
+
+              SYSROOT=/usr/x86_64-w64-mingw32
+              mkdir -p "$SYSROOT" /tmp/lzo-package-root /tmp/qca-package-root /tmp/openssl-package-root
+
+              # MSYS2 mirrors can intermittently return 5xx errors. Try the
+              # canonical repository and public mirror with bounded retries,
+              # then verify the pinned archive checksum before extraction.
+              download_msys2_package() {
+                local filename="$1"
+                local expected_sha256="$2"
+                local destination="$3"
+                local base
+                local temporary="${destination}.part"
+                local -a bases=(
+                  "https://repo.msys2.org/mingw/mingw64"
+                  "https://mirror.msys2.org/mingw/mingw64"
+                )
+                for base in "${bases[@]}"; do
+                  echo "Downloading ${filename} from ${base}"
+                  rm -f "$temporary"
+                  if curl --fail --show-error --location --silent \
+                      --retry 5 --retry-all-errors --retry-delay 3 \
+                      --connect-timeout 20 --max-time 180 \
+                      "${base}/${filename}" -o "$temporary"; then
+                    if echo "${expected_sha256}  ${temporary}" | sha256sum --check --status; then
+                      mv "$temporary" "$destination"
+                      echo "Verified ${filename} (SHA-256)"
+                      return 0
+                    fi
+                    echo "SHA-256 mismatch for ${filename} from ${base}" >&2
+                  else
+                    echo "Download failed from ${base}; trying next MSYS2 endpoint" >&2
+                  fi
+                  rm -f "$temporary"
+                done
+                echo "Unable to download and verify ${filename} from any configured MSYS2 endpoint" >&2
+                return 1
+              }
+
+              echo "=== Qt wrapper before package installation ==="
+              ls -la "$SYSROOT/lib/qt6/bin" || true
+              readlink -f "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+
+
+              # Download and install the pinned MinGW LZO development package.
+              LZO_PACKAGE=/tmp/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst
+              download_msys2_package "mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst" "445115c31e91486801af9493278c0eb86c6194c2644a54e92d5afac10edea630" "$LZO_PACKAGE"
+              tar --zstd -xf "$LZO_PACKAGE" -C /tmp/lzo-package-root --strip-components=1
+              cp -rn /tmp/lzo-package-root/. "$SYSROOT/"
+              echo "=== Qt wrapper after LZO installation ==="
+              ls -la "$SYSROOT/lib/qt6/bin" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+
+
+              # Download and install the pinned Qt 6 QCA package.
+              QCA_PACKAGE=/tmp/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst
+              download_msys2_package "mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst" "ba7fb437971f0fa6f3cdbeb835a79a07f72b70903c8df1bf80db4943e5a0a5cf" "$QCA_PACKAGE"
+              test -s "$QCA_PACKAGE"
+              echo "QCA archive=$QCA_PACKAGE; extraction target=/tmp/qca-package-root"
+              tar --zstd -xf "$QCA_PACKAGE" --directory=/tmp/qca-package-root --strip-components=1
+              cp -rn /tmp/qca-package-root/. "$SYSROOT/"
+              echo "=== Qt wrapper after QCA installation ==="
+              ls -la "$SYSROOT/lib/qt6/bin" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+
+
+              test -f "$SYSROOT/lib/cmake/Qca-qt6/Qca-qt6Config.cmake"
+
+              # MSYS2 QCA CMake exports absolute /mingw64 paths. This CI image
+              # uses the equivalent MinGW sysroot under /usr/x86_64-w64-mingw32.
+              # Relocate those exported paths before loading the package config.
+              echo "=== Qt wrapper immediately before QCA path relocation ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              find "$SYSROOT/lib/cmake/Qca-qt6" -type f -name "*.cmake" \
+                -exec sed -i "s|/mingw64|$SYSROOT|g" {} +
+              echo "=== Qt wrapper immediately after QCA path relocation ==="
+              ls -l "$SYSROOT/lib/qt6/bin/qt-cmake" || true
+              test -e "$SYSROOT/lib/qt6/bin/qt-cmake"
+              # Install the pinned MinGW64 OpenSSL runtime package as the image currently
+              # provides the import libraries but not the matching runtime DLLs.
+              OPENSSL_PACKAGE=/tmp/mingw-w64-x86_64-openssl-4.1.1-2-any.pkg.tar.zst
+              download_msys2_package "mingw-w64-x86_64-openssl-4.1.1-2-any.pkg.tar.zst" "6171594ac10c715c91b3681e20344c838235bdfc043cbade3968349d1179bfb4" "$OPENSSL_PACKAGE"
+              test -s "$OPENSSL_PACKAGE"
+              tar --zstd -xf "$OPENSSL_PACKAGE" --directory=/tmp/openssl-package-root --strip-components=1
+              cp -rn /tmp/openssl-package-root/. "$SYSROOT/"
+              test -s "$SYSROOT/bin/libcrypto-4-x64.dll"
+              test -s "$SYSROOT/bin/libssl-4-x64.dll"
+              echo "=== Verified MinGW OpenSSL runtime DLLs ==="
+              ls -l "$SYSROOT/bin/libcrypto-4-x64.dll" "$SYSROOT/bin/libssl-4-x64.dll"
+
+              test -f "$SYSROOT/lib/libqca-qt6.dll.a"
+              echo "=== QCA exported path check ==="
+              if grep -R -n "/mingw64" "$SYSROOT/lib/cmake/Qca-qt6"; then
+                echo "QCA CMake exports still contain /mingw64" >&2
+                exit 1
+              fi
+              echo "=== Qt wrapper immediately after QCA path check ==="
+              ls -l /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake || true
+              test -e /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake
+
+              # Restore the upstream Interception SDK and installer required by
+              # Veyon Windows input-locking backend. Keep SDK files outside the
+              # protected MinGW sysroot of the image and expose them through compiler paths.
+              # Use bind-mounted workspace paths: /tmp may be non-writable in rootless containers.
+              INTERCEPTION_ARCHIVE=/tmp/Interception-v1.0.1.zip
+              INTERCEPTION_EXTRACT=/workspace/.ci-tmp/interception-extract
+              INTERCEPTION_PREFIX=/workspace/.ci-tmp/interception-prefix
+              echo "=== Verify runner-downloaded Interception SDK ==="
+              test -s "$INTERCEPTION_ARCHIVE"
+              echo "AD038963D6413055765128B0B931F6E765147C9916DBA79E65D872B261F9AF10  $INTERCEPTION_ARCHIVE" | sha256sum -c -
+              echo "=== Prepare writable Interception staging paths ==="
+              mkdir -p "$INTERCEPTION_EXTRACT"
+              mkdir -p "$INTERCEPTION_PREFIX/include"
+              mkdir -p "$INTERCEPTION_PREFIX/lib"
+              unzip -q "$INTERCEPTION_ARCHIVE" -d "$INTERCEPTION_EXTRACT"
+              INTERCEPTION_HEADER=/tmp/interception.h
+              INTERCEPTION_SOURCE=/tmp/interception.c
+              INTERCEPTION_INSTALLER=$(find "$INTERCEPTION_EXTRACT" -type f -iname install-interception.exe -print -quit)
+              test -s "$INTERCEPTION_HEADER"
+              test -s "$INTERCEPTION_SOURCE"
+              test -n "$INTERCEPTION_INSTALLER"
+              cp "$INTERCEPTION_HEADER" "$INTERCEPTION_PREFIX/include/interception.h"
+              x86_64-w64-mingw32-gcc -DINTERCEPTION_STATIC -I"$INTERCEPTION_PREFIX/include" -c "$INTERCEPTION_SOURCE" -o "$INTERCEPTION_PREFIX/interception.o"
+              x86_64-w64-mingw32-ar rcs "$INTERCEPTION_PREFIX/lib/libinterception.a" "$INTERCEPTION_PREFIX/interception.o"
+              cp -r "$(dirname "$INTERCEPTION_INSTALLER")/." /workspace/3rdparty/interception/
+              # Release archives have used different filename casing/layouts. Match the DLL
+              # case-insensitively, but require an x64/amd64 directory to avoid staging
+              # a 32-bit driver DLL into the x64 installer.
+              INTERCEPTION_DLL=$(find "$INTERCEPTION_EXTRACT" -type f -iname "interception.dll" | grep -Ei "/(x64|amd64)/" | head -n 1 || true)
+              if [ -z "$INTERCEPTION_DLL" ]; then
+                echo "Interception x64 DLL not found in the pinned SDK archive" >&2
+                find "$INTERCEPTION_EXTRACT" -type f -iname "*interception*" -print >&2
+                exit 1
+              fi
+              install -m 0644 "$INTERCEPTION_DLL" /workspace/3rdparty/interception/interception.dll
+              # WindowsInstaller.cmake stages the runtime DLL from the MinGW bin directory.
+              mkdir -p "$SYSROOT/bin"
+              install -m 0644 "$INTERCEPTION_DLL" "$SYSROOT/bin/interception.dll"
+              test -s /workspace/3rdparty/interception/interception.dll
+              test -s "$SYSROOT/bin/interception.dll"
+              test -f /workspace/3rdparty/interception/install-interception.exe
+              test -f "$INTERCEPTION_PREFIX/include/interception.h"
+              test -s "$INTERCEPTION_PREFIX/lib/libinterception.a"
+              x86_64-w64-mingw32-ar t "$INTERCEPTION_PREFIX/lib/libinterception.a"
+              export CPATH="$INTERCEPTION_PREFIX/include${CPATH:+:$CPATH}"
+              export LIBRARY_PATH="$INTERCEPTION_PREFIX/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+              # Pass the exact archive path as well as search paths: CMake must not
+              # depend on host-specific find_library search behavior in this cross-build.
+              CMAKE_FLAGS="$CMAKE_FLAGS -DCMAKE_INCLUDE_PATH=$INTERCEPTION_PREFIX/include -DCMAKE_LIBRARY_PATH=$INTERCEPTION_PREFIX/lib -DINTERCEPTION_LIBRARY:FILEPATH=$INTERCEPTION_PREFIX/lib/libinterception.a"
+              export CMAKE_FLAGS
+
+              # The optional LDAP directory plugin remains disabled for this
+              # Windows x64 cross-build; Linux builds keep their default settings.
+              echo "=== Final Qt wrapper check before build ==="
+              ls -l /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake || true
+              test -e /usr/x86_64-w64-mingw32/lib/qt6/bin/qt-cmake
+              echo "=== Build script invocation ==="
+              set -x
+              .ci/windows/build.sh x86_64
+            ')
+          echo "=== Docker create result ==="
+          test -n "$CONTAINER_ID"
+          echo "Container ID: $CONTAINER_ID"
+          echo "=== Copy Interception archive into container ==="
+          docker cp "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" "$CONTAINER_ID:/tmp/Interception-v1.0.1.zip"
+          docker cp "$GITHUB_WORKSPACE/.ci-tmp/interception.h" "$CONTAINER_ID:/tmp/interception.h"
+          docker cp "$GITHUB_WORKSPACE/.ci-tmp/interception.c" "$CONTAINER_ID:/tmp/interception.c"
+          echo "=== Verify copied archive by copying it back ==="
+          docker cp "$CONTAINER_ID:/tmp/Interception-v1.0.1.zip" "$GITHUB_WORKSPACE/.ci-tmp/Interception-container-copy.zip"
+          cmp "$GITHUB_WORKSPACE/.ci-tmp/Interception-v1.0.1.zip" "$GITHUB_WORKSPACE/.ci-tmp/Interception-container-copy.zip"
+          echo "Container archive copy verified."
+          echo "=== Start Windows build container ==="
+          if docker start --attach "$CONTAINER_ID"; then
+            echo "Container build completed successfully."
+            docker rm "$CONTAINER_ID"
+          else
+            BUILD_RC=$?
+            echo "Container build failed with exit code $BUILD_RC."
+            echo "=== Container logs ==="
+            docker logs "$CONTAINER_ID" || true
+            echo "=== Container state ==="
+            docker inspect --format '{{json .State}}' "$CONTAINER_ID" || true
+            docker rm "$CONTAINER_ID" || true
+            exit "$BUILD_RC"
+          fi
+      - name: Sign Windows x64 Setup installer when certificate is configured
+        shell: bash
+        env:
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          set -euo pipefail
+          INSTALLER=$(find . -maxdepth 1 -type f -name 'veyon-*-setup.exe' -print -quit)
+          if [[ -z "$INSTALLER" ]]; then
+            echo "Windows Setup installer not found; refusing to continue." >&2
+            exit 1
+          fi
+          if [[ -z "$WINDOWS_SIGNING_PFX_BASE64" || -z "$WINDOWS_SIGNING_PFX_PASSWORD" ]]; then
+            echo "::notice::Authenticode signing skipped: configure WINDOWS_SIGNING_PFX_BASE64 and WINDOWS_SIGNING_PFX_PASSWORD repository secrets."
+            exit 0
+          fi
+          sudo apt-get update
+          sudo apt-get install --yes osslsigncode
+          PFX_FILE="$RUNNER_TEMP/veyon-plus-signing.p12"
+          SIGNED_INSTALLER="$RUNNER_TEMP/veyon-plus-signed-setup.exe"
+          trap 'rm -f "$PFX_FILE" "$SIGNED_INSTALLER"' EXIT
+          printf '%s' "$WINDOWS_SIGNING_PFX_BASE64" | base64 --decode > "$PFX_FILE"
+          test -s "$PFX_FILE"
+          osslsigncode sign \
+            -pkcs12 "$PFX_FILE" \
+            -pass "$WINDOWS_SIGNING_PFX_PASSWORD" \
+            -n "Veyon Plus" \
+            -i "https://github.com/Appfantasi/veyon-plus" \
+            -h sha256 \
+            -ts http://timestamp.digicert.com \
+            -in "$INSTALLER" \
+            -out "$SIGNED_INSTALLER"
+          osslsigncode verify -in "$SIGNED_INSTALLER"
+          mv "$SIGNED_INSTALLER" "$INSTALLER"
+          echo "Authenticode signature verified and applied to $INSTALLER."
+      - name: Publish Windows x64 Setup installer to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          fetch-depth: 0
-          submodules: recursive
-      - run: git config --global --add safe.directory $GITHUB_WORKSPACE
-      - run: .ci/linux.${{matrix.dist}}/script.sh $GITHUB_WORKSPACE /tmp
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: veyon*
+          tag_name: ${{ github.ref_name }}
+          files: veyon-*-win*-setup.exe
+          fail_on_unmatched_files: true
+

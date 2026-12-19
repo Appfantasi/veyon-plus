@@ -53,6 +53,27 @@ public:
 	}
 };
 
+class TeacherChatDialog final : public QDialog
+{
+public:
+	using QDialog::QDialog;
+
+protected:
+	void closeEvent(QCloseEvent* event) override
+	{
+		// Keep the teacher console and conversations alive; the Veyon toolbar reopens it.
+		hide();
+		event->ignore();
+	}
+
+public:
+	void reject() override
+	{
+		// Escape has the same non-destructive behavior as the window close button.
+		hide();
+	}
+};
+
 void appendPlainText(QTextEdit* view, const QString& sender, const QString& text)
 {
 	if (view == nullptr)
@@ -136,7 +157,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 	if (m_masterDialog)
 	{
-		m_masterDialog->show();
+		m_masterDialog->showNormal();
 		m_masterDialog->raise();
 		m_masterDialog->activateWindow();
 		return true;
@@ -147,10 +168,11 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterClosedComputers.clear();
 	m_masterComputerInterfaces = computerControlInterfaces;
 
-	auto dialog = new QDialog(master.mainWindow());
+	auto dialog = new TeacherChatDialog(master.mainWindow());
 	dialog->setWindowTitle(tr("Veyon Plus - Classroom Chat"));
 	dialog->setMinimumSize(520, 360);
-	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	dialog->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
 
 	auto layout = new QVBoxLayout(dialog);
 	layout->addWidget(new QLabel(tr("Seleziona lo studente per aprire una chat privata"), dialog));

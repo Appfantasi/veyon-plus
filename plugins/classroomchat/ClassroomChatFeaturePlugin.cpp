@@ -915,7 +915,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
 				.addArgument(Argument::RequestId, requestId)
 				.addArgument(Argument::Status, status));
-		if (status == QStringLiteral("RISOLTA") || status == QStringLiteral("ARCHIVIATA"))
+		if (status == QStringLiteral("ARCHIVIATA"))
 		{
 			m_pendingHelpRequestIds.remove(requestId);
 			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
@@ -1305,7 +1305,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			m_studentTrayIcon->showMessage(tr("Aggiornamento richiesta di aiuto"), status,
 										   QSystemTrayIcon::Information, 5000);
 		}
-		if (status == QStringLiteral("RISOLTA") || status == QStringLiteral("ARCHIVIATA"))
+		if (status == QStringLiteral("ARCHIVIATA"))
 		{
 			m_studentHelpRequestIds.remove(requestId);
 		}

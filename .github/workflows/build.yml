@@ -128,6 +128,41 @@ jobs:
               SYSROOT=/usr/x86_64-w64-mingw32
               mkdir -p "$SYSROOT" /tmp/lzo-package-root /tmp/qca-package-root /tmp/openssl-package-root
 
+              # MSYS2 mirrors can intermittently return 5xx errors. Try the
+              # canonical repository and public mirror with bounded retries,
+              # then verify the pinned archive checksum before extraction.
+              download_msys2_package() {
+                local filename="$1"
+                local expected_sha256="$2"
+                local destination="$3"
+                local base
+                local temporary="${destination}.part"
+                local -a bases=(
+                  "https://repo.msys2.org/mingw/mingw64"
+                  "https://mirror.msys2.org/mingw/mingw64"
+                )
+                for base in "${bases[@]}"; do
+                  echo "Downloading ${filename} from ${base}"
+                  rm -f "$temporary"
+                  if curl --fail --show-error --location --silent \
+                      --retry 5 --retry-all-errors --retry-delay 3 \
+                      --connect-timeout 20 --max-time 180 \
+                      "${base}/${filename}" -o "$temporary"; then
+                    if echo "${expected_sha256}  ${temporary}" | sha256sum --check --status; then
+                      mv "$temporary" "$destination"
+                      echo "Verified ${filename} (SHA-256)"
+                      return 0
+                    fi
+                    echo "SHA-256 mismatch for ${filename} from ${base}" >&2
+                  else
+                    echo "Download failed from ${base}; trying next MSYS2 endpoint" >&2
+                  fi
+                  rm -f "$temporary"
+                done
+                echo "Unable to download and verify ${filename} from any configured MSYS2 endpoint" >&2
+                return 1
+              }
+
               echo "=== Qt wrapper before package installation ==="
               ls -la "$SYSROOT/lib/qt6/bin" || true
               readlink -f "$SYSROOT/lib/qt6/bin/qt-cmake" || true
@@ -136,8 +171,7 @@ jobs:
 
               # Download and install the pinned MinGW LZO development package.
               LZO_PACKAGE=/tmp/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst
-              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst -o "$LZO_PACKAGE"
-              echo "445115c31e91486801af9493278c0eb86c6194c2644a54e92d5afac10edea630  $LZO_PACKAGE" | sha256sum -c -
+              download_msys2_package "mingw-w64-x86_64-lzo2-2.10-3-any.pkg.tar.zst" "445115c31e91486801af9493278c0eb86c6194c2644a54e92d5afac10edea630" "$LZO_PACKAGE"
               tar --zstd -xf "$LZO_PACKAGE" -C /tmp/lzo-package-root --strip-components=1
               cp -rn /tmp/lzo-package-root/. "$SYSROOT/"
               echo "=== Qt wrapper after LZO installation ==="
@@ -147,8 +181,7 @@ jobs:
 
               # Download and install the pinned Qt 6 QCA package.
               QCA_PACKAGE=/tmp/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst
-              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst -o "$QCA_PACKAGE"
-              echo "ba7fb437971f0fa6f3cdbeb835a79a07f72b70903c8df1bf80db4943e5a0a5cf  $QCA_PACKAGE" | sha256sum -c -
+              download_msys2_package "mingw-w64-x86_64-qca-qt6-2.3.10-2-any.pkg.tar.zst" "ba7fb437971f0fa6f3cdbeb835a79a07f72b70903c8df1bf80db4943e5a0a5cf" "$QCA_PACKAGE"
               test -s "$QCA_PACKAGE"
               echo "QCA archive=$QCA_PACKAGE; extraction target=/tmp/qca-package-root"
               tar --zstd -xf "$QCA_PACKAGE" --directory=/tmp/qca-package-root --strip-components=1
@@ -173,8 +206,7 @@ jobs:
               # Install the pinned MinGW64 OpenSSL runtime package as the image currently
               # provides the import libraries but not the matching runtime DLLs.
               OPENSSL_PACKAGE=/tmp/mingw-w64-x86_64-openssl-4.1.1-2-any.pkg.tar.zst
-              curl -fsSL https://mirror.msys2.org/mingw/mingw64/mingw-w64-x86_64-openssl-4.1.1-2-any.pkg.tar.zst -o "$OPENSSL_PACKAGE"
-              echo "6171594ac10c715c91b3681e20344c838235bdfc043cbade3968349d1179bfb4  $OPENSSL_PACKAGE" | sha256sum -c -
+              download_msys2_package "mingw-w64-x86_64-openssl-4.1.1-2-any.pkg.tar.zst" "6171594ac10c715c91b3681e20344c838235bdfc043cbade3968349d1179bfb4" "$OPENSSL_PACKAGE"
               test -s "$OPENSSL_PACKAGE"
               tar --zstd -xf "$OPENSSL_PACKAGE" --directory=/tmp/openssl-package-root --strip-components=1
               cp -rn /tmp/openssl-package-root/. "$SYSROOT/"

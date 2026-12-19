@@ -221,10 +221,10 @@ jobs:
               # Release archives have used different filename casing/layouts. Match the DLL
               # case-insensitively, but require an x64/amd64 directory to avoid staging
               # a 32-bit driver DLL into the x64 installer.
-              INTERCEPTION_DLL=$(find "$INTERCEPTION_EXTRACT" -type f -iname "interception.dll" | grep -Ei '/(x64|amd64)/' | head -n 1 || true)
+              INTERCEPTION_DLL=$(find "$INTERCEPTION_EXTRACT" -type f -iname "interception.dll" | grep -Ei "/(x64|amd64)/" | head -n 1 || true)
               if [ -z "$INTERCEPTION_DLL" ]; then
                 echo "Interception x64 DLL not found in the pinned SDK archive" >&2
-                find "$INTERCEPTION_EXTRACT" -type f -iname '*interception*' -print >&2
+                find "$INTERCEPTION_EXTRACT" -type f -iname "*interception*" -print >&2
                 exit 1
               fi
               install -m 0644 "$INTERCEPTION_DLL" /workspace/3rdparty/interception/interception.dll

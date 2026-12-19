@@ -75,6 +75,28 @@ if(NOT OPENSSL_CRYPTO_RUNTIME_DLLS OR NOT OPENSSL_SSL_RUNTIME_DLLS)
 endif()
 set(OPENSSL_INSTALL_COMMANDS COMMAND cp ${OPENSSL_CRYPTO_RUNTIME_DLLS} ${OPENSSL_SSL_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
 
+# Qt Gui and text rendering require the FreeType runtime on Windows.
+# Package layouts vary, so resolve the DLL from both common MinGW locations.
+file(GLOB FREETYPE_RUNTIME_DLLS
+	"${DLLDIR}/libfreetype-6.dll"
+	"${DLLDIR_LIB}/libfreetype-6.dll"
+)
+if(NOT FREETYPE_RUNTIME_DLLS)
+	message(FATAL_ERROR "libfreetype-6.dll was not found in ${DLLDIR} or ${DLLDIR_LIB}; Qt Gui runtime would be incomplete")
+endif()
+set(FREETYPE_SUPPORT_RUNTIME_DLLS)
+file(GLOB FREETYPE_SUPPORT_RUNTIME_DLLS
+	"${DLLDIR}/libbz2-*.dll"
+	"${DLLDIR_LIB}/libbz2-*.dll"
+	"${DLLDIR}/libbrotli*.dll"
+	"${DLLDIR_LIB}/libbrotli*.dll"
+)
+set(FREETYPE_INSTALL_COMMANDS COMMAND cp ${FREETYPE_RUNTIME_DLLS} ${FREETYPE_SUPPORT_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES})
+message(STATUS "Using FreeType runtime DLL: ${FREETYPE_RUNTIME_DLLS}")
+if(FREETYPE_SUPPORT_RUNTIME_DLLS)
+	message(STATUS "Bundling FreeType support DLLs: ${FREETYPE_SUPPORT_RUNTIME_DLLS}")
+endif()
+
 # MinGW packages may place these runtime DLLs in bin/ or lib/ depending on
 # the toolchain image. Resolve both locations instead of assuming lib/.
 file(GLOB ZLIB_RUNTIME_DLLS "${DLLDIR}/zlib1.dll" "${DLLDIR_LIB}/zlib1.dll")
@@ -203,6 +225,7 @@ add_custom_target(windows-binaries
 	${LIBVNC_INSTALL_COMMANDS}
 	${ZLIB_INSTALL_COMMANDS}
 	${WINPTHREAD_INSTALL_COMMANDS}
+	${FREETYPE_INSTALL_COMMANDS}
 	COMMAND cp ${MINGW_GCC_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND cp ${QCA_OPENSSL_PLUGIN_DLLS} ${WINDOWS_INSTALL_FILES}/crypto

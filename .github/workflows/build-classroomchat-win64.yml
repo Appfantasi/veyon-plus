@@ -131,8 +131,18 @@ jobs:
         run: |
           ISCC.exe /O"$PWD\package\ClassroomChat" "$PWD\package\ClassroomChat\ClassroomChat.iss"
 
+      - name: Check Authenticode configuration
+        id: codesign_config
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_CERT_BASE64: ${{ secrets.WINDOWS_CODESIGN_CERT_BASE64 }}
+          WINDOWS_CODESIGN_CERT_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_CERT_PASSWORD }}
+        run: |
+          $configured = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CODESIGN_CERT_BASE64) -and -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CODESIGN_CERT_PASSWORD)
+          "enabled=$($configured.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - name: Sign plugin and installer with Authenticode
-        if: env.WINDOWS_CODESIGN_CERT_BASE64 != '' && env.WINDOWS_CODESIGN_CERT_PASSWORD != ''
+        if: steps.codesign_config.outputs.enabled == 'true'
         shell: pwsh
         env:
           WINDOWS_CODESIGN_CERT_BASE64: ${{ secrets.WINDOWS_CODESIGN_CERT_BASE64 }}
@@ -162,7 +172,7 @@ jobs:
           }
 
       - name: Warn when Authenticode certificate is not configured
-        if: env.WINDOWS_CODESIGN_CERT_BASE64 == '' || env.WINDOWS_CODESIGN_CERT_PASSWORD == ''
+        if: steps.codesign_config.outputs.enabled != 'true'
         shell: pwsh
         run: |
           Write-Warning 'The installer and DLL are NOT Authenticode-signed. Chrome/Safe Browsing may continue to warn about this new executable.'

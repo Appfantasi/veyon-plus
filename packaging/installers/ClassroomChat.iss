@@ -18,10 +18,12 @@ OutputBaseFilename=VeyonPlus-ClassroomChat-{#AppVersion}-win64-setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile=ClassroomChatWizard.png
+WizardSmallImageFile=ClassroomChatWizardSmall.png
 UninstallDisplayName=Veyon Plus Classroom Chat
 VersionInfoVersion=1.0.0.0
 VersionInfoDescription=Veyon Plus Classroom Chat plugin installer
 VersionInfoProductName=Veyon Plus Classroom Chat
 
 [Files]
-Source: "ClassroomChat.dll"; DestDir: "{app}\plugins"; Flags: ignoreversion
+Source: "ClassroomChat.dll"; DestDir: "{app}\\plugins"; Flags: ignoreversion

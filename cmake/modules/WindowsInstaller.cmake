@@ -104,6 +104,20 @@ else()
 	message(STATUS "WITH_LDAP=OFF: skipping LDAP and Cyrus SASL runtime DLLs")
 endif()
 
+# QCA plugin layouts differ between MinGW package revisions. Resolve the
+# OpenSSL provider from the supported Qt/QCA plugin locations instead of
+# assuming the legacy lib/qca-qt6 directory.
+file(GLOB QCA_OPENSSL_PLUGIN_DLLS
+	"${MINGW_PREFIX}/lib/qca-qt6/crypto/libqca-ossl.dll"
+	"${MINGW_PREFIX}/lib/qt6/plugins/crypto/libqca-ossl.dll"
+	"${MINGW_PREFIX}/plugins/crypto/libqca-ossl.dll"
+	"${DLLDIR}/libqca-ossl.dll"
+)
+if(NOT QCA_OPENSSL_PLUGIN_DLLS)
+	message(FATAL_ERROR "QCA OpenSSL plugin libqca-ossl.dll was not found. Checked ${MINGW_PREFIX}/lib/qca-qt6/crypto, ${MINGW_PREFIX}/lib/qt6/plugins/crypto, ${MINGW_PREFIX}/plugins/crypto and ${DLLDIR}")
+endif()
+message(STATUS "Using QCA OpenSSL plugin: ${QCA_OPENSSL_PLUGIN_DLLS}")
+
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
@@ -130,7 +144,7 @@ add_custom_target(windows-binaries
 	${WINPTHREAD_INSTALL_COMMANDS}
 	COMMAND cp ${MINGW_GCC_RUNTIME_DLLS} ${WINDOWS_INSTALL_FILES}
 	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/crypto
-	COMMAND cp ${DLLDIR_LIB}/qca-qt6/crypto/libqca-ossl.dll ${WINDOWS_INSTALL_FILES}/crypto
+	COMMAND cp ${QCA_OPENSSL_PLUGIN_DLLS} ${WINDOWS_INSTALL_FILES}/crypto
 	COMMAND cp ${DLLDIR}/Qt6Core.dll
 				${DLLDIR}/Qt6Core5Compat.dll
 				${DLLDIR}/Qt6Gui.dll

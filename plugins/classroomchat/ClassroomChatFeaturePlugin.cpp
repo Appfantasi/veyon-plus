@@ -183,6 +183,13 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 													.addArgument(Argument::ConversationId, conversationId)
 													.addArgument(Argument::Sender, QStringLiteral("Docente")));
 	}
+	if (m_masterStudentSelector->count() > 0)
+	{
+		m_masterStudentSelector->insertItem(0,
+			tr("Tutti i PC selezionati (%1)").arg(m_masterConversationIds.size()),
+			QStringLiteral("__all_selected__"));
+		m_masterStudentSelector->setCurrentIndex(0);
+	}
 	if (m_masterStudentSelector->count() == 0)
 	{
 		sendButton->setEnabled(false);
@@ -210,22 +217,58 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 	}
 
 	const auto selectedComputer = m_masterStudentSelector->currentData().toString();
-	const auto conversationId = m_masterConversationIds.value(selectedComputer);
-	if (selectedComputer.isEmpty() || conversationId.isNull())
+	if (selectedComputer == QStringLiteral("__all_selected__"))
 	{
-		return;
-	}
-
-	for (const auto& controlInterface : m_masterComputerInterfaces)
-	{
-		if (controlInterface && controlInterface->computerName() == selectedComputer)
+		const auto targetCount = m_masterConversationIds.size();
+		if (targetCount == 0 ||
+			QMessageBox::question(m_masterDialog,
+				tr("Conferma invio alla classe"),
+				tr("Inviare questo messaggio a tutti i %1 PC selezionati?").arg(targetCount),
+				QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
 		{
+			return;
+		}
+
+		int sentCount = 0;
+		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+		{
+			if (!controlInterface)
+			{
+				continue;
+			}
+			const auto computerName = controlInterface->computerName();
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			if (conversationId.isNull())
+			{
+				continue;
+			}
 			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
-													.addArgument(Argument::ConversationId, conversationId)
-													.addArgument(Argument::Text, text)
-													.addArgument(Argument::Sender, QStringLiteral("Docente")));
-			appendMasterMessage(selectedComputer + QStringLiteral(" - ") + tr("Docente"), text);
-			break;
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Text, text)
+					.addArgument(Argument::Sender, QStringLiteral("Docente")));
+			++sentCount;
+		}
+		appendMasterMessage(tr("Docente → %1 PC").arg(sentCount), text);
+	}
+	else
+	{
+		const auto conversationId = m_masterConversationIds.value(selectedComputer);
+		if (selectedComputer.isEmpty() || conversationId.isNull())
+		{
+			return;
+		}
+
+		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+		{
+			if (controlInterface && controlInterface->computerName() == selectedComputer)
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::Text, text)
+						.addArgument(Argument::Sender, QStringLiteral("Docente")));
+				appendMasterMessage(selectedComputer + QStringLiteral(" - ") + tr("Docente"), text);
+				break;
+			}
 		}
 	}
 

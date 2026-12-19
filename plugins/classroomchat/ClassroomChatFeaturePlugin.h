@@ -18,6 +18,7 @@ class QComboBox;
 class QLineEdit;
 class QListWidget;
 class QSystemTrayIcon;
+class QPushButton;
 class VeyonMasterInterface;
 
 class ClassroomChatFeaturePlugin : public QObject, FeatureProviderInterface, PluginInterface
@@ -40,7 +41,9 @@ public:
 		StudentText,
 		StudentHelpRequest,
 		Initialize,
-		CloseConversation
+		CloseConversation,
+		PauseConversation = 7,
+		ResumeConversation = 8
 	};
 	Q_ENUM(Command)
 
@@ -106,6 +109,7 @@ private:
 
 	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
 	void refreshMasterTranscript();
+	void setMasterConversationSuspended(bool suspended);
 	void addMasterHelpRequest(const QString& computerName, const QString& text);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
@@ -124,6 +128,9 @@ private:
 	QPointer<QComboBox> m_masterStudentSelector;
 	QPointer<QListWidget> m_masterHelpQueue;
 	QPointer<QLineEdit> m_masterInput;
+	QPointer<QPushButton> m_masterSendButton;
+	QPointer<QPushButton> m_masterPauseButton;
+	QPointer<QPushButton> m_masterResumeButton;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
 	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QString, QUuid> m_masterConversationIds;
@@ -141,6 +148,9 @@ private:
 	QList<MessageContext> m_masterContexts;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QObject*> m_observedMasterConnections;
+	QSet<QUuid> m_suspendedConversations;
+	QSet<QString> m_masterSuspendedComputers;
+	bool m_studentConversationSuspended{false};
 	QMap<QUuid, QList<qint64>> m_conversationMessageTimes;
 	QList<qint64> m_helpRequestTimes;
 };

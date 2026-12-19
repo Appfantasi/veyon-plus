@@ -25,6 +25,14 @@ public:
 	virtual FeatureWorkerManager& featureWorkerManager() = 0;
 	virtual bool sendFeatureMessageReply(const MessageContext& context, const FeatureMessage& reply) = 0;
 
+	// Return true only if this message context belongs to a fully authenticated and authorized VNC client.
+	// The default is deny so server implementations must opt in explicitly.
+	virtual bool isMessageContextAuthorized(const MessageContext& context) const
+	{
+		Q_UNUSED(context)
+		return false;
+	}
+
 	virtual int vncServerBasePort() const = 0;
 
 	virtual void setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval) = 0;

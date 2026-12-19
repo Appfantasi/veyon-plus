@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include <QDateTime>
+
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -37,6 +39,12 @@ void appendPlainText(QTextEdit* view, const QString& sender, const QString& text
 QString boundedMessage(const QString& text)
 {
 	return text.left(2000).trimmed();
+}
+
+bool isValidMessage(const QString& text)
+{
+	const auto normalizedText = text.trimmed();
+	return normalizedText.isEmpty() == false && normalizedText.size() <= 2000;
 }
 }
 
@@ -76,26 +84,15 @@ bool ClassroomChatFeaturePlugin::controlFeature(Feature::Uid featureUid, Operati
 												const QVariantMap& arguments,
 												const ComputerControlInterfaceList& computerControlInterfaces)
 {
-	if (featureUid != m_chatFeature.uid() || operation != Operation::Start)
-	{
-		return false;
-	}
+	Q_UNUSED(featureUid)
+	Q_UNUSED(operation)
+	Q_UNUSED(arguments)
+	Q_UNUSED(computerControlInterfaces)
 
-	const auto text = boundedMessage(arguments.value(argToString(Argument::Text)).toString());
-	const auto conversationId = arguments.value(argToString(Argument::ConversationId)).toUuid();
-	if (text.isEmpty() || conversationId.isNull())
-	{
-		return false;
-	}
-
-	sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
-						   .addArgument(Argument::ConversationId, conversationId)
-						   .addArgument(Argument::Text, text)
-						   .addArgument(Argument::Sender, QStringLiteral("Docente")),
-					   computerControlInterfaces);
-	return true;
+	// Classroom Chat conversations are bound to a specific authenticated VNC connection.
+	// Never use the generic control path, which could broadcast one conversation ID to several PCs.
+	return false;
 }
-
 
 bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature& feature,
 											  const ComputerControlInterfaceList& computerControlInterfaces)
@@ -394,6 +391,29 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		return false;
 	}
 
+	// The Master-side command must come from the same authenticated and access-controlled
+	// VNC connection that will own the conversation.
+	if (server.isMessageContextAuthorized(messageContext) == false)
+	{
+		return true;
+	}
+
+	observeMasterConnection(messageContext.connection());
+
+	// Remove stale contexts before accepting additional work.
+	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
+	{
+		if (server.isMessageContextAuthorized(it.value()) == false)
+		{
+			m_conversationMessageTimes.remove(it.key());
+			it = m_conversationContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 	if (conversationId.isNull())
 	{
@@ -401,26 +421,74 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	}
 
 	const auto command = message.command<Command>();
-	if (command == Command::CloseConversation)
+	switch (command)
 	{
-		if (server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid()))
+	case Command::OpenConversation:
+	{
+		if (m_conversationContexts.size() >= MaximumActiveConversations &&
+			m_conversationContexts.contains(conversationId) == false)
 		{
-			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+			return true;
 		}
-		m_conversationContexts.remove(conversationId);
+
+		const auto existing = m_conversationContexts.constFind(conversationId);
+		if (existing != m_conversationContexts.cend() &&
+			(existing->ioDevice() != messageContext.ioDevice() ||
+			 existing->connection() != messageContext.connection()))
+		{
+			return true;
+		}
+
+		m_conversationContexts.insert(conversationId, messageContext);
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
 
-	if (command != Command::OpenConversation && command != Command::TeacherText)
+	case Command::TeacherText:
 	{
+		const auto text = message.argument(Argument::Text).toString();
+		if (isValidMessage(text) == false)
+		{
+			return true;
+		}
+
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection() ||
+			server.isMessageContextAuthorized(context.value()) == false ||
+			allowConversationMessage(conversationId) == false)
+		{
+			return true;
+		}
+
+		FeatureMessage safeMessage(message);
+		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+			.addArgument(Argument::Sender, QStringLiteral("Docente"));
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(safeMessage);
 		return true;
 	}
 
-	m_conversationContexts.insert(conversationId, messageContext);
-	server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
-	return true;
-}
+	case Command::CloseConversation:
+	{
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection())
+		{
+			return true;
+		}
 
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		m_conversationContexts.remove(conversationId);
+		m_conversationMessageTimes.remove(conversationId);
+		return true;
+	}
+
+	default:
+		return true;
+	}
+}
 
 bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
 																const FeatureMessage& message)
@@ -430,26 +498,36 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		return false;
 	}
 
+	// FeatureWorkerManager invokes this only after validating the worker's per-feature auth token.
 	const auto command = message.command<Command>();
 	if (command == Command::StudentHelpRequest)
 	{
+		const auto text = message.argument(Argument::Text).toString();
+		if (isValidMessage(text) == false || allowHelpRequest() == false)
+		{
+			return true;
+		}
+
 		FeatureMessage safeMessage(message);
-		safeMessage.addArgument(Argument::Text, boundedMessage(message.argument(Argument::Text).toString()));
+		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+
 		bool delivered = false;
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
-			if (it->ioDevice() == nullptr)
+			if (server.isMessageContextAuthorized(*it) == false)
 			{
 				it = m_masterContexts.erase(it);
 				continue;
 			}
+
 			delivered = server.sendFeatureMessageReply(*it, safeMessage) || delivered;
 			++it;
 		}
 
 		if (delivered == false)
 		{
-			if (m_pendingHelpRequests.size() >= 64)
+			if (m_pendingHelpRequests.size() >= MaximumPendingHelpRequests)
 			{
 				m_pendingHelpRequests.removeFirst();
 			}
@@ -464,50 +542,168 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		return true;
 	}
 
+	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
+	{
+		if (server.isMessageContextAuthorized(it.value()) == false)
+		{
+			m_conversationMessageTimes.remove(it.key());
+			it = m_conversationContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
 	if (command == Command::CloseConversation)
 	{
 		m_conversationContexts.remove(conversationId);
+		m_conversationMessageTimes.remove(conversationId);
 		return true;
 	}
 
 	if (command == Command::StudentText)
 	{
-		const auto context = m_conversationContexts.value(conversationId);
-		if (context.ioDevice())
+		const auto text = message.argument(Argument::Text).toString();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (isValidMessage(text) == false ||
+			context == m_conversationContexts.cend() ||
+			server.isMessageContextAuthorized(context.value()) == false ||
+			allowConversationMessage(conversationId) == false)
 		{
-			FeatureMessage safeMessage(message);
-			safeMessage.addArgument(Argument::Text, boundedMessage(message.argument(Argument::Text).toString()));
-			return server.sendFeatureMessageReply(context, safeMessage);
+			return true;
 		}
+
+		FeatureMessage safeMessage(message);
+		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+		return server.sendFeatureMessageReply(context.value(), safeMessage);
 	}
+
 	return true;
 }
 
-
 void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
-														  const MessageContext& messageContext)
+													  const MessageContext& messageContext)
 {
-	if (messageContext.ioDevice() == nullptr)
+	if (messageContext.ioDevice() == nullptr ||
+		server.isMessageContextAuthorized(messageContext) == false)
 	{
 		return;
 	}
 
+	observeMasterConnection(messageContext.connection());
+
+	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+	{
+		if (server.isMessageContextAuthorized(*it) == false)
+		{
+			it = m_masterContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
 	const auto alreadyKnown = std::any_of(m_masterContexts.cbegin(), m_masterContexts.cend(),
 										  [&messageContext](const MessageContext& context) {
-		return context.ioDevice() == messageContext.ioDevice();
+		return context.ioDevice() == messageContext.ioDevice() &&
+			context.connection() == messageContext.connection();
 	});
 	if (alreadyKnown == false)
 	{
+		if (m_masterContexts.size() >= MaximumMasterContexts)
+		{
+			m_masterContexts.removeFirst();
+		}
 		m_masterContexts.append(messageContext);
 	}
 
-	for (const auto& pendingMessage : std::as_const(m_pendingHelpRequests))
+	for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
 	{
-		server.sendFeatureMessageReply(messageContext, pendingMessage);
+		if (server.sendFeatureMessageReply(messageContext, *it))
+		{
+			it = m_pendingHelpRequests.erase(it);
+		}
+		else
+		{
+			++it;
+		}
 	}
-	m_pendingHelpRequests.clear();
 }
 
+
+void ClassroomChatFeaturePlugin::observeMasterConnection(QObject* connection)
+{
+	if (connection == nullptr || m_observedMasterConnections.contains(connection))
+	{
+		return;
+	}
+
+	m_observedMasterConnections.insert(connection);
+	connect(connection, &QObject::destroyed, this, [this, connection]() {
+		m_observedMasterConnections.remove(connection);
+
+		for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
+		{
+			if (it.value().connection() == nullptr || it.value().ioDevice() == nullptr)
+			{
+				m_conversationMessageTimes.remove(it.key());
+				it = m_conversationContexts.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+
+		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+		{
+			if (it->connection() == nullptr || it->ioDevice() == nullptr)
+			{
+				it = m_masterContexts.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+	});
+}
+
+
+bool ClassroomChatFeaturePlugin::allowConversationMessage(const QUuid& conversationId)
+{
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	auto& timestamps = m_conversationMessageTimes[conversationId];
+	while (timestamps.isEmpty() == false && now - timestamps.first() >= MessageRateWindowMs)
+	{
+		timestamps.removeFirst();
+	}
+	if (timestamps.size() >= MaximumMessagesPerWindow)
+	{
+		return false;
+	}
+	timestamps.append(now);
+	return true;
+}
+
+
+bool ClassroomChatFeaturePlugin::allowHelpRequest()
+{
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	while (m_helpRequestTimes.isEmpty() == false && now - m_helpRequestTimes.first() >= HelpRateWindowMs)
+	{
+		m_helpRequestTimes.removeFirst();
+	}
+	if (m_helpRequestTimes.size() >= MaximumHelpRequestsPerWindow)
+	{
+		return false;
+	}
+	m_helpRequestTimes.append(now);
+	return true;
+}
 
 bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const
 {

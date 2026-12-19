@@ -123,3 +123,30 @@ Il codice attuale implementa uno scheletro di chat docente–studente e richiest
 - Commit `8673f0a1aa3afba64da6b26ff34b85c8aeba5205`: implementazione della redazione del testo nei log.
 - Commit `a790558c74e17fcd5f7735541872073d933d9df4`: test di registrazione della redazione per ClassroomChat.
 - La pipeline Actions non risulta ancora associata all'ultimo commit al momento dell'aggiornamento; compilazione e test sono quindi da considerare non verificati.
+
+
+## Avanzamento tecnico — 19 dicembre 2026
+
+### Stato delle build
+- [x] Run dedicata Classroom Chat `50477930111` sul commit `08b2fab068d68313c8c127a22e006b66ae4efe0c`: DLL e installer standalone Windows x64 generati.
+- [ ] La CI completa `50477930110` sullo stesso commit ha avuto esito negativo nel job `build-windows-x64`. La configurazione CMake inseriva per errore `file(GLOB ...)` e `if()` dentro `add_custom_target()`, facendoli diventare argomenti della shell. Il blocco è stato spostato nella fase di configurazione; la correzione deve ancora essere verificata da una nuova build.
+
+### Audit completato del ciclo di vita
+- [x] I messaggi dal Master arrivano a `ComputerControlServer::handleFeatureMessage` con `MessageContext{socket, client}`. Il contesto porta quindi il socket e l'oggetto `ComputerControlClient` associato alla sessione VNC.
+- [x] Il client VNC espone gli stati `AuthState` e `AccessControlState`, oltre a username e host. L'autorizzazione Classroom Chat ora richiede autenticazione riuscita, accesso autorizzato e corrispondenza tra socket e connessione.
+- [x] I messaggi dal worker passano solo dopo il controllo del token per-feature effettuato da `FeatureWorkerManager`. La chiusura del socket rimuove il worker autenticato.
+- [x] Il contesto usato per le notifiche asincrone ora conserva anche l'oggetto connessione, così il plugin può applicare lo stesso controllo di autorizzazione.
+- [x] Ogni `OpenConversation` associa l'UUID alla connessione Master che l'ha aperta. `TeacherText` e `CloseConversation` sono accettati solo da quella stessa connessione; `StudentText` viene inoltrato solo attraverso il contesto associato.
+- [x] Disabilitato il percorso generico `controlFeature` per Classroom Chat: non può più riutilizzare un singolo UUID e distribuire lo stesso messaggio a più computer.
+- [x] Aggiunti limiti preliminari: 2.000 caratteri, 20 messaggi per conversazione ogni 10 secondi, 5 richieste di aiuto per minuto, 128 conversazioni attive, 32 contesti Master e coda aiuto massima di 64 richieste.
+- [x] Lo stato delle conversazioni e i contesti Master vengono ripuliti quando la connessione viene distrutta o risulta non più autorizzata.
+
+### Lavoro ancora aperto
+- [ ] Test automatici negativi per messaggi da connessioni non autorizzate, UUID di un'altra connessione, dimensioni e rate limit.
+- [ ] Introduzione dell'impostazione globale `studentChatEnabled` con default `false` e del modello di autorizzazione studente-studente. Il peer-to-peer resta disabilitato.
+- [ ] Pannello docente, broadcast alla classe/sottoinsieme, gruppi e controlli di blocco/sospensione/riattivazione.
+- [ ] Finestra studente persistente nell'area di notifica e stato visibile delle conversazioni sospese.
+- [ ] Build completa Windows x64, test installazione e prova su un docente + due studenti; successivamente test LAN sui 28 PC.
+- [ ] Pubblicazione/distribuzione solo dopo i test di laboratorio. Nessun merge su `main`.
+
+Queste modifiche rafforzano il canale docente–studente e completano l'audit dell'identità della connessione; non implementano ancora la chat tra studenti né costituiscono una validazione funzionale in laboratorio.

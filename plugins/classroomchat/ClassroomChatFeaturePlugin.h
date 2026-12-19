@@ -3,8 +3,10 @@
 #pragma once
 
 #include <QDialog>
+#include <QList>
 #include <QMap>
 #include <QPointer>
+#include <QSet>
 #include <QTextEdit>
 
 #include "FeatureProviderInterface.h"
@@ -90,12 +92,22 @@ public:
 
 private:
 	static constexpr int MaximumMessageLength = 2000;
+	static constexpr int MaximumActiveConversations = 128;
+	static constexpr int MaximumMasterContexts = 32;
+	static constexpr int MaximumPendingHelpRequests = 64;
+	static constexpr int MaximumMessagesPerWindow = 20;
+	static constexpr qint64 MessageRateWindowMs = 10000;
+	static constexpr int MaximumHelpRequestsPerWindow = 5;
+	static constexpr qint64 HelpRateWindowMs = 60000;
 
 	void appendMasterMessage(const QString& sender, const QString& text);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendStudentMessage();
 	void showStudentDialog();
+	void observeMasterConnection(QObject* connection);
+	bool allowConversationMessage(const QUuid& conversationId);
+	bool allowHelpRequest();
 
 	const Feature m_chatFeature;
 	const FeatureList m_features;
@@ -117,4 +129,7 @@ private:
 	QMap<QUuid, MessageContext> m_conversationContexts;
 	QList<MessageContext> m_masterContexts;
 	QList<FeatureMessage> m_pendingHelpRequests;
+	QSet<QObject*> m_observedMasterConnections;
+	QMap<QUuid, QList<qint64>> m_conversationMessageTimes;
+	QList<qint64> m_helpRequestTimes;
 };

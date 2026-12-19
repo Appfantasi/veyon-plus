@@ -133,6 +133,22 @@ bool ComputerControlServer::sendFeatureMessageReply(const MessageContext& contex
 
 
 
+bool ComputerControlServer::isMessageContextAuthorized(const MessageContext& context) const
+{
+	auto client = qobject_cast<ComputerControlClient*>(context.connection());
+	if (client == nullptr || context.ioDevice() == nullptr || client->proxyClientSocket() != context.ioDevice())
+	{
+		return false;
+	}
+
+	const auto serverClient = client->serverClient();
+	return serverClient != nullptr &&
+		serverClient->authState() == VncServerClient::AuthState::Successful &&
+		serverClient->accessControlState() == VncServerClient::AccessControlState::Successful;
+}
+
+
+
 void ComputerControlServer::setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval)
 {
 	auto client = qobject_cast<ComputerControlClient*>(context.connection());
@@ -283,7 +299,8 @@ QFutureWatcher<QMap<QString, QString>>* ComputerControlServer::resolveFQDNs(cons
 
 void ComputerControlServer::sendAsyncFeatureMessages(VncProxyConnection* connection)
 {
-	VeyonCore::featureManager().sendAsyncFeatureMessages(*this, MessageContext{connection->proxyClientSocket()});
+	VeyonCore::featureManager().sendAsyncFeatureMessages(*this,
+			MessageContext{connection->proxyClientSocket(), connection});
 }
 
 

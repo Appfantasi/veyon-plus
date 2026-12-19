@@ -113,6 +113,7 @@ private:
 
 	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
 	void refreshMasterTranscript();
+	void exportMasterTranscript();
 	void setMasterConversationSuspended(bool suspended);
 	void setMasterConversationClosed(bool closed);
 	void addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);
@@ -140,6 +141,7 @@ private:
 	QPointer<QPushButton> m_masterResumeButton;
 	QPointer<QPushButton> m_masterCloseButton;
 	QPointer<QPushButton> m_masterReopenButton;
+	QPointer<QPushButton> m_masterExportButton;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
 	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;

@@ -4,6 +4,8 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QFile>
+#include <QFileDialog>
 #include <QApplication>
 #include <QAbstractItemView>
 #include <QCloseEvent>
@@ -268,6 +270,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	conversationControls->addWidget(resumeButton);
 	conversationControls->addWidget(closeButton);
 	conversationControls->addWidget(reopenButton);
+	auto exportButton = new QPushButton(tr("Esporta conversazione"), dialog);
+	conversationControls->addWidget(exportButton);
 	conversationControls->addStretch(1);
 	layout->addLayout(conversationControls);
 
@@ -280,6 +284,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterResumeButton = resumeButton;
 	m_masterCloseButton = closeButton;
 	m_masterReopenButton = reopenButton;
+	m_masterExportButton = exportButton;
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
@@ -287,6 +292,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(resumeButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(false); });
 	connect(closeButton, &QPushButton::clicked, this, [this]() { setMasterConversationClosed(true); });
 	connect(reopenButton, &QPushButton::clicked, this, [this]() { setMasterConversationClosed(false); });
+	connect(exportButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::exportMasterTranscript);
 	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
 			this, [this](int) { refreshMasterTranscript(); });
 	const auto refreshRoster = [this, roster]() {
@@ -781,7 +787,8 @@ void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender, const QString& text)
 {
 	auto& history = m_masterStudentTranscripts[computerName];
-	history.append(QStringLiteral("[%1] %2").arg(sender, text));
+	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+	history.append(QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text));
 	while (history.size() > 500)
 	{
 		history.removeFirst();
@@ -849,6 +856,69 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	{
 		m_masterSendButton->setEnabled(broadcastSelected || (singleStudentSelected && suspended == false && closed == false));
 	}
+	if (m_masterExportButton)
+	{
+		m_masterExportButton->setEnabled(singleStudentSelected && m_masterStudentTranscripts.value(selectedComputer).isEmpty() == false);
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::exportMasterTranscript()
+{
+	if (m_masterStudentSelector == nullptr || m_masterDialog == nullptr)
+	{
+		return;
+	}
+
+	const auto computerName = m_masterStudentSelector->currentData().toString();
+	if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
+	{
+		QMessageBox::information(m_masterDialog, tr("Esporta conversazione"),
+			tr("Seleziona un singolo studente prima di esportare la conversazione."));
+		return;
+	}
+
+	const auto history = m_masterStudentTranscripts.value(computerName);
+	if (history.isEmpty())
+	{
+		QMessageBox::information(m_masterDialog, tr("Esporta conversazione"),
+			tr("Non ci sono messaggi da esportare per questo studente."));
+		return;
+	}
+
+	const auto defaultName = QStringLiteral("ClassroomChat_%1_%2.txt")
+		.arg(computerName, QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss")));
+	const auto path = QFileDialog::getSaveFileName(m_masterDialog, tr("Esporta conversazione"),
+		defaultName, tr("File di testo (*.txt)"));
+	if (path.isEmpty())
+	{
+		return;
+	}
+
+	QFile file(path);
+	if (file.open(QIODevice::WriteOnly | QIODevice::Text) == false)
+	{
+		QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
+			tr("Impossibile creare il file: %1").arg(file.errorString()));
+		return;
+	}
+
+	const auto exportedAt = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+	QStringList document{
+		tr("Conversazione Classroom Chat"),
+		tr("Computer: %1").arg(computerName),
+		tr("Esportata il: %1").arg(exportedAt),
+		QString()
+	};
+	document.append(history);
+	if (file.write(document.join(QLatin1Char('\\n')).toUtf8()) < 0)
+	{
+		QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
+			tr("Errore durante la scrittura del file: %1").arg(file.errorString()));
+		return;
+	}
+	QMessageBox::information(m_masterDialog, tr("Esportazione completata"),
+		tr("La conversazione di %1 è stata esportata.").arg(computerName));
 }
 
 

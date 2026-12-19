@@ -911,7 +911,7 @@ void ClassroomChatFeaturePlugin::exportMasterTranscript()
 		QString()
 	};
 	document.append(history);
-	if (file.write(document.join(QLatin1Char('\\n')).toUtf8()) < 0)
+	if (file.write(document.join(QLatin1Char('\n')).toUtf8()) < 0)
 	{
 		QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
 			tr("Errore durante la scrittura del file: %1").arg(file.errorString()));

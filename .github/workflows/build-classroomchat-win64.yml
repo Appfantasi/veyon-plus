@@ -7,6 +7,7 @@ on:
       - rebase/veyon-4.11.7-classroomchat
     paths:
       - 'plugins/classroomchat/**'
+      - 'plugins/demo/**'
       - 'packaging/installers/ClassroomChat.iss'
       - 'packaging/installers/ClassroomChatLogo.svg'
       - 'CMakeLists.txt'

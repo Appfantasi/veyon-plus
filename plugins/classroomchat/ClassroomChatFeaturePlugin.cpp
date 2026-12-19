@@ -4,12 +4,17 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QApplication>
+#include <QCloseEvent>
 
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMenu>
+#include <QStyle>
+#include <QSystemTrayIcon>
 #include <QPushButton>
 #include <QTextCursor>
 #include <QVBoxLayout>
@@ -22,6 +27,27 @@
 
 namespace
 {
+class StudentChatDialog final : public QDialog
+{
+public:
+	using QDialog::QDialog;
+
+protected:
+	void closeEvent(QCloseEvent* event) override
+	{
+		// Closing the window hides it; the worker and conversation remain active.
+		hide();
+		event->ignore();
+	}
+
+public slots:
+	void reject() override
+	{
+		// Escape must not terminate the student's chat session either.
+		hide();
+	}
+};
+
 void appendPlainText(QTextEdit* view, const QString& sender, const QString& text)
 {
 	if (view == nullptr)
@@ -335,10 +361,9 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 		return;
 	}
 
-	auto dialog = new QDialog;
+	auto dialog = new StudentChatDialog;
 	dialog->setWindowTitle(tr("Veyon Plus - Chat dello studente"));
 	dialog->setMinimumSize(420, 300);
-	dialog->setAttribute(Qt::WA_DeleteOnClose);
 
 	auto layout = new QVBoxLayout(dialog);
 	layout->addWidget(new QLabel(tr("Chat con il docente - puoi chiedere aiuto in qualsiasi momento."), dialog));
@@ -370,18 +395,55 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 			sendStudentMessage();
 		}
 	});
-	connect(dialog, &QDialog::finished, this, [this](int) {
-		if (m_worker && m_studentConversationId.isNull() == false)
+	// Keep one chat window for the entire worker session. Closing the window
+	// hides it without ending the conversation or destroying its transcript.
+	if (m_studentTrayIcon == nullptr)
+	{
+		auto trayIcon = new QSystemTrayIcon(this);
+		auto icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));
+		if (icon.isNull())
 		{
-			FeatureMessage closeMessage{m_chatFeature.uid(), Command::CloseConversation};
-			closeMessage.addArgument(Argument::ConversationId, m_studentConversationId);
-			m_worker->sendFeatureMessageReply(closeMessage);
+			icon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxInformation);
 		}
-		m_studentDialog = nullptr;
-		m_studentTranscript = nullptr;
-		m_studentInput = nullptr;
-		m_studentConversationId = QUuid{};
-	});
+		trayIcon->setIcon(icon);
+		trayIcon->setToolTip(tr("Veyon Plus - Classroom Chat"));
+
+		auto trayMenu = new QMenu(trayIcon);
+		auto openAction = trayMenu->addAction(tr("Apri chat"));
+		auto hideAction = trayMenu->addAction(tr("Nascondi chat"));
+		connect(openAction, &QAction::triggered, this, [this]() {
+			if (m_studentDialog)
+			{
+				m_studentDialog->showNormal();
+				m_studentDialog->raise();
+				m_studentDialog->activateWindow();
+			}
+		});
+		connect(hideAction, &QAction::triggered, this, [this]() {
+			if (m_studentDialog)
+			{
+				m_studentDialog->hide();
+			}
+		});
+		trayMenu->addSeparator();
+		auto statusAction = trayMenu->addAction(tr("Chat attiva"));
+		statusAction->setEnabled(false);
+		trayIcon->setContextMenu(trayMenu);
+		connect(trayIcon, &QSystemTrayIcon::activated, this,
+				[this](QSystemTrayIcon::ActivationReason reason) {
+					if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
+					{
+						if (m_studentDialog)
+						{
+							m_studentDialog->showNormal();
+							m_studentDialog->raise();
+							m_studentDialog->activateWindow();
+						}
+					}
+				});
+		m_studentTrayIcon = trayIcon;
+		trayIcon->show();
+	}
 
 	appendStudentMessage(tr("Sistema"), tr("Chat disponibile. Puoi inviare un messaggio o chiedere aiuto."));
 	dialog->show();
@@ -800,10 +862,17 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	case Command::TeacherText:
 		if (conversationId == m_studentConversationId)
 		{
-			appendStudentMessage(tr("Docente"), boundedMessage(message.argument(Argument::Text).toString()));
+			const auto text = boundedMessage(message.argument(Argument::Text).toString());
+			const bool wasHidden = m_studentDialog && m_studentDialog->isHidden();
+			appendStudentMessage(tr("Docente"), text);
 			if (m_studentDialog)
 			{
-				m_studentDialog->show();
+				if (wasHidden && m_studentTrayIcon)
+				{
+					m_studentTrayIcon->showMessage(tr("Nuovo messaggio dal docente"), text,
+												QSystemTrayIcon::Information, 5000);
+				}
+				m_studentDialog->showNormal();
 				m_studentDialog->raise();
 				m_studentDialog->activateWindow();
 			}

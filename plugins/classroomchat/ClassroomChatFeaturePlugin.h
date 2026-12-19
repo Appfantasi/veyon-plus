@@ -14,6 +14,7 @@
 
 class QComboBox;
 class QLineEdit;
+class QSystemTrayIcon;
 class VeyonMasterInterface;
 
 class ClassroomChatFeaturePlugin : public QObject, FeatureProviderInterface, PluginInterface
@@ -124,6 +125,7 @@ private:
 	QPointer<QLineEdit> m_studentInput;
 	QUuid m_studentConversationId;
 	VeyonWorkerInterface* m_worker{nullptr};
+	QSystemTrayIcon* m_studentTrayIcon{nullptr};
 
 	// A separate service instance stores the authenticated master connection for each chat session.
 	QMap<QUuid, MessageContext> m_conversationContexts;

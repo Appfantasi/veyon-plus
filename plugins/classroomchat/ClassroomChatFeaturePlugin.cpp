@@ -2026,7 +2026,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		if (m_studentSendButton) m_studentSendButton->setEnabled(canWrite && m_studentConversationSuspended == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(canWrite);
 		if (m_studentInput) m_studentInput->setEnabled(canWrite);
-		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
+		appendStudentMessage(tr("Sistema"), m_studentChatIndividuallyDisabled
 			? tr("Chat disabilitata individualmente dal docente.")
 			: (m_studentWritingBlocked ? tr("Scrittura bloccata dal docente.") : tr("Autorizzazioni chat ripristinate.")));
 		return true;

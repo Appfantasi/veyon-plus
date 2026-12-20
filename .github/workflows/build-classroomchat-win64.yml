@@ -94,6 +94,11 @@ jobs:
             mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-zstd
             mingw-w64-ucrt-x86_64-brotli
+            mingw-w64-ucrt-x86_64-freetype
+            mingw-w64-ucrt-x86_64-md4c
+            mingw-w64-ucrt-x86_64-harfbuzz
+            mingw-w64-ucrt-x86_64-icu
+            mingw-w64-ucrt-x86_64-libbs2
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
             mingw-w64-ucrt-x86_64-lzo2
@@ -171,6 +176,13 @@ jobs:
           test -f "$MINGW_PREFIX/bin/libzstd.dll"
           test -f "$MINGW_PREFIX/bin/libbrotlidec.dll"
           test -f "$MINGW_PREFIX/bin/libbrotlicommon.dll"
+          test -f "$MINGW_PREFIX/bin/libfreetype-6.dll"
+          test -f "$MINGW_PREFIX/bin/libmd4c.dll"
+          test -f "$MINGW_PREFIX/bin/libharfbuzz-0.dll"
+          test -f "$MINGW_PREFIX/bin/libicuuc79.dll"
+          test -f "$MINGW_PREFIX/bin/libicuin79.dll"
+          test -f "$MINGW_PREFIX/bin/libicudt79.dll"
+          test -f "$MINGW_PREFIX/bin/libb2-1.dll"
           test -s "$MINGW_PREFIX/bin/interception.dll"
 
       - name: Build complete Veyon Plus Windows installer

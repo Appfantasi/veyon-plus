@@ -10,14 +10,15 @@ if [[ ! -x "$makensis" ]]; then
   exit 1
 fi
 
-cd "$build"
-if [[ ! -f "$install_name/veyon.nsi" ]]; then
-  echo "NSIS script not found: $install_name/veyon.nsi" >&2
+if [[ ! -f "$build/$install_name/veyon.nsi" ]]; then
+  echo "NSIS script not found: $build/$install_name/veyon.nsi" >&2
   exit 1
 fi
 
 echo "Using NSIS compiler: $makensis"
-"$makensis" "$install_name/veyon.nsi"
+cd "$build/$install_name"
+"$makensis" "veyon.nsi"
+cd "$build"
 
 shopt -s nullglob
 installer_files=( "$install_name"/veyon-*setup.exe )

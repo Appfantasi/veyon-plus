@@ -8,6 +8,7 @@ on:
     paths:
       - 'plugins/classroomchat/**'
       - 'plugins/demo/**'
+      - 'plugins/platform/windows/**'
       - 'packaging/installers/ClassroomChat.iss'
       - 'packaging/installers/ClassroomChatLogo.svg'
       - 'CMakeLists.txt'

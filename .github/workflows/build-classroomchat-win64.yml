@@ -212,6 +212,48 @@ jobs:
           if (-not $installer) { throw 'Veyon Windows installer was not generated.' }
           Get-Item $installer.FullName | Format-List FullName,Length,LastWriteTime
 
+      - name: Package standalone Classroom Chat plugin DLL
+        shell: pwsh
+        run: |
+          $plugin = Join-Path $env:GITHUB_WORKSPACE 'build\plugins\classroomchat\classroomchat.dll'
+          if (-not (Test-Path $plugin -PathType Leaf)) {
+            throw "Classroom Chat plugin DLL not found at expected build path: $plugin"
+          }
+          $length = (Get-Item $plugin).Length
+          if ($length -le 0) { throw 'Classroom Chat plugin DLL is empty.' }
+          $packageDir = Join-Path $env:RUNNER_TEMP 'classroomchat-plugin-package'
+          New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+          Copy-Item $plugin (Join-Path $packageDir 'classroomchat.dll')
+          @'
+          Veyon Plus - Classroom Chat plugin
+          Windows x64 - Veyon 4.11.7
+
+          Copy classroomchat.dll into the Veyon plugins directory on both the
+          teacher and student computers. Close Veyon before replacing the file
+          and keep a backup of the existing DLL. This plugin DLL is built for
+          Veyon 4.11.7 and is not a standalone application.
+          '@ | Set-Content -Path (Join-Path $packageDir 'README.txt') -Encoding UTF8
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'Veyon-Plus-ClassroomChat-Plugin-Windows-x64.zip'
+          Compress-Archive -Path (Join-Path $packageDir '*') -DestinationPath $zip -CompressionLevel Optimal -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entry = $archive.Entries | Where-Object { $_.FullName -eq 'classroomchat.dll' }
+            if (-not $entry -or $entry.Length -ne $length) {
+              throw 'Standalone plugin ZIP verification failed.'
+            }
+          } finally {
+            $archive.Dispose()
+          }
+          Get-Item $zip | Format-List FullName,Length
+
+      - name: Upload standalone Classroom Chat plugin DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyon-Plus-ClassroomChat-Plugin-Windows-x64
+          path: Veyon-Plus-ClassroomChat-Plugin-Windows-x64.zip
+          if-no-files-found: error
+
       - name: Upload Veyon Plus Windows installer
         uses: actions/upload-artifact@v4
         with:

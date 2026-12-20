@@ -18,6 +18,18 @@ if(NOT EXISTS "${DLLDIR_GCC}/${DLL_GCC}")
 	set(DLLDIR_GCC "${MINGW_PREFIX}/bin")
 endif()
 
+# Resolve NSIS to an absolute Windows path. Ninja executes custom commands via
+# cmd.exe on Windows, so relying on the MSYS2 shell PATH is not sufficient.
+if(NOT DEFINED MAKENSIS_EXECUTABLE OR MAKENSIS_EXECUTABLE STREQUAL "")
+	set(MAKENSIS_EXECUTABLE "C:/Program Files (x86)/NSIS/makensis.exe")
+endif()
+if(NOT EXISTS "${MAKENSIS_EXECUTABLE}")
+	find_program(MAKENSIS_EXECUTABLE NAMES makensis.exe makensis)
+endif()
+if(NOT MAKENSIS_EXECUTABLE OR NOT EXISTS "${MAKENSIS_EXECUTABLE}")
+	message(FATAL_ERROR "NSIS compiler makensis.exe was not found. Set MAKENSIS_EXECUTABLE to its full path.")
+endif()
+
 if(WITH_BUNDLED_LIBVNC)
 	# the bundled LibVNCServer/LibVNCClient are linked statically; the TurboJPEG library is needed if it
 	# was found instead of using LibVNCServer's TurboJPEG shim on top of libjpeg
@@ -46,9 +58,10 @@ add_custom_target(windows-binaries
 )
 
 add_custom_target(create-windows-installer
-	COMMAND makensis ${WINDOWS_INSTALL_FILES}/veyon.nsi
-	COMMAND mv ${WINDOWS_INSTALL_FILES}/veyon-*setup.exe .
-	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}
+	COMMAND bash ${CMAKE_SOURCE_DIR}/cmake/modules/WindowsInstaller.sh
+		"${CMAKE_BINARY_DIR}"
+		"${WINDOWS_INSTALL_FILES}"
+		"${MAKENSIS_EXECUTABLE}"
 	DEPENDS windows-binaries
 )
 
@@ -59,4 +72,3 @@ add_custom_target(prepare-dev-nsi
 add_custom_target(dev-nsi
 	DEPENDS prepare-dev-nsi create-windows-installer
 )
-

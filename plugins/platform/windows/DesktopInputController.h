@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <winsock2.h>
 #include <windows.h>
 
 #include <thread>
 
+#include <QObject>
 #include <QMutex>
 #include <QQueue>
 #include <QWaitCondition>

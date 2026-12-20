@@ -47,7 +47,6 @@ if [[ -f "$dll_dir/libturbojpeg.dll" ]]; then
 fi
 cp "$dll_dir/zlib1.dll" "$dll_dir/libwinpthread-1.dll" "${install_name}"
 cp "$dll_gcc/libstdc++-6.dll" "${install_name}"
-cp "$dll_gcc/libssp-0.dll" "${install_name}"
 cp "$dll_gcc/$dll_gcc_runtime" "${install_name}"
 mkdir -p "${install_name}/crypto"
 cp "$dll_lib/qca-qt6/crypto/libqca-ossl.dll" "${install_name}/crypto"

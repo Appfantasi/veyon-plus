@@ -120,6 +120,7 @@ private:
 	void setMasterConversationClosed(bool closed);
 	void addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);
 	void updateSelectedHelpRequestStatus(const QString& status);
+	void persistMasterHelpRequests();
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendTeacherMessageToComputer(const QString& computerName, const QUuid& conversationId,
@@ -149,6 +150,7 @@ private:
 	QMap<QString, QStringList> m_masterStudentTranscripts;
 	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
+	QMap<QUuid, QString> m_masterHelpRequestStatuses;
 	QMap<QString, QUuid> m_masterConversationIds;
 	QMap<QUuid, QString> m_pendingDeliveryReceipts;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;

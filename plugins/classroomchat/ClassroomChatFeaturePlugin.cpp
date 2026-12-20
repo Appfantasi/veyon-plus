@@ -4,6 +4,9 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QCryptographicHash>
+#include <QDebug>
+#include <QSysInfo>
 #include <QFile>
 #include <QFileDialog>
 #include <QApplication>
@@ -76,7 +79,25 @@ public:
 	}
 };
 
-void appendPlainText(QTextEdit* view, const QString& sender, const QString& text)
+QString studentHistorySettingsKey()
+{
+	// Keep local transcripts separate when multiple student PCs or Windows users
+	// share the same QSettings organization/application namespace.
+	const auto hostName = QSysInfo::machineHostName().trimmed().toCaseFolded();
+	const auto userName = qEnvironmentVariable("USERNAME").trimmed().toCaseFolded();
+	const auto identity = hostName + QLatin1Char('|') + userName;
+	const auto digest = QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex();
+	return QStringLiteral("classroomChat/studentHistoryByIdentity/") + QString::fromLatin1(digest);
+}
+
+
+QString formatChatHistoryEntry(const QString& timestamp, const QString& sender, const QString& text)
+{
+	return QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text);
+}
+
+
+void appendPlainText(QTextEdit* view, const QString& entry)
 {
 	if (view == nullptr)
 	{
@@ -85,7 +106,7 @@ void appendPlainText(QTextEdit* view, const QString& sender, const QString& text
 
 	auto cursor = view->textCursor();
 	cursor.movePosition(QTextCursor::End);
-	cursor.insertText(QStringLiteral("[%1] %2\n").arg(sender, text));
+	cursor.insertText(entry + QLatin1Char('\n'));
 	view->setTextCursor(cursor);
 	view->ensureCursorVisible();
 }
@@ -805,6 +826,10 @@ void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 	settings.setValue(QStringLiteral("classroomChat/masterHistory"), savedHistories);
 	settings.sync();
+	if (settings.status() != QSettings::NoError)
+	{
+		qWarning() << "Classroom Chat: unable to persist teacher transcript settings.";
+	}
 	refreshMasterTranscript();
 }
 
@@ -1104,16 +1129,21 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, const QString& text)
 {
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	auto history = settings.value(QStringLiteral("classroomChat/studentHistory")).toStringList();
+	auto history = settings.value(studentHistorySettingsKey()).toStringList();
 	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-	history.append(QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text));
+	const auto entry = formatChatHistoryEntry(timestamp, sender, text);
+	history.append(entry);
 	while (history.size() > 500)
 	{
 		history.removeFirst();
 	}
-	settings.setValue(QStringLiteral("classroomChat/studentHistory"), history);
+	settings.setValue(studentHistorySettingsKey(), history);
 	settings.sync();
-	appendPlainText(m_studentTranscript, sender, text);
+	if (settings.status() != QSettings::NoError)
+	{
+		qWarning() << "Classroom Chat: unable to persist student transcript settings.";
+	}
+	appendPlainText(m_studentTranscript, entry);
 }
 
 
@@ -1153,9 +1183,28 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentInput = input;
 	m_studentSendButton = sendButton;
 
-	// Restore the student's last locally saved transcript before showing the window.
+	// Restore a transcript scoped to this student PC and Windows account.
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	const auto savedStudentHistory = settings.value(QStringLiteral("classroomChat/studentHistory")).toStringList();
+	const auto historyKey = studentHistorySettingsKey();
+	auto savedStudentHistory = settings.value(historyKey).toStringList();
+	if (savedStudentHistory.isEmpty())
+	{
+		// One-time migration from the earlier unscoped key; retain existing history.
+		savedStudentHistory = settings.value(QStringLiteral("classroomChat/studentHistory")).toStringList();
+		while (savedStudentHistory.size() > 500)
+		{
+			savedStudentHistory.removeFirst();
+		}
+		if (savedStudentHistory.isEmpty() == false)
+		{
+			settings.setValue(historyKey, savedStudentHistory);
+			settings.sync();
+			if (settings.status() != QSettings::NoError)
+			{
+				qWarning() << "Classroom Chat: unable to migrate student transcript settings.";
+			}
+		}
+	}
 	if (savedStudentHistory.isEmpty() == false)
 	{
 		m_studentTranscript->setPlainText(savedStudentHistory.join(QLatin1Char('\n')));

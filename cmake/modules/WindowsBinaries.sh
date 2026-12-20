@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+src="$(cygpath -u "$1")"
+build="$(cygpath -u "$2")"
+install_name="$3"
+dll_dir="$(cygpath -u "$4")"
+dll_lib="$(cygpath -u "$5")"
+dll_gcc="$(cygpath -u "$6")"
+dll_gcc_runtime="$7"
+dll_ddengine="$8"
+mingw_tool_prefix="$9"
+
+cd "$build"
+rm -rf "${install_name}"*
+mkdir -p "${install_name}/interception"
+cp "$src"/3rdparty/interception/* "${install_name}/interception"
+cp "$src/3rdparty/ddengine/$dll_ddengine" "${install_name}"
+cp core/veyon-core.dll "${install_name}"
+find . -mindepth 2 -name 'veyon-*.exe' -exec cp '{}' "${install_name}/" \;
+mkdir -p "${install_name}/plugins"
+find plugins/ -name '*.dll' -exec cp '{}' "${install_name}/plugins/" \;
+mv "${install_name}"/plugins/lib*.dll "${install_name}"
+mv "${install_name}"/plugins/vnchooks.dll "${install_name}"
+mkdir -p "${install_name}/translations"
+cp translations/*qm "${install_name}/translations/"
+cp "$dll_dir"/libjpeg-8.dll "${install_name}"
+cp "$dll_dir"/libpng16-16.dll "${install_name}"
+cp "$dll_dir"/libcrypto-3*.dll "$dll_dir"/libssl-3*.dll "${install_name}"
+cp "$dll_dir"/libqca-qt6.dll "${install_name}"
+cp "$dll_dir"/libsasl2-3.dll "${install_name}"
+cp "$dll_dir"/libldap.dll "$dll_dir"/liblber.dll "${install_name}"
+cp "$dll_dir"/interception.dll "${install_name}"
+cp "$dll_dir"/liblzo2-2.dll "${install_name}"
+if [[ -f "$dll_dir/libturbojpeg.dll" ]]; then
+  cp "$dll_dir/libturbojpeg.dll" "${install_name}"
+fi
+cp "$dll_lib/zlib1.dll" "${install_name}"
+cp "$dll_lib/libwinpthread-1.dll" "${install_name}"
+cp "$dll_gcc/libstdc++-6.dll" "${install_name}"
+cp "$dll_gcc/libssp-0.dll" "${install_name}"
+cp "$dll_gcc/$dll_gcc_runtime" "${install_name}"
+mkdir -p "${install_name}/crypto"
+cp "$dll_lib/qca-qt6/crypto/libqca-ossl.dll" "${install_name}/crypto"
+cp "$dll_dir"/Qt6Core.dll "$dll_dir"/Qt6Core5Compat.dll "$dll_dir"/Qt6Gui.dll \
+  "$dll_dir"/Qt6Widgets.dll "$dll_dir"/Qt6Network.dll "$dll_dir"/Qt6Concurrent.dll \
+  "$dll_dir"/Qt6HttpServer.dll "$dll_dir"/Qt6WebSockets.dll "${install_name}"
+mkdir -p "${install_name}/imageformats"
+cp "$dll_dir/../plugins/imageformats/qjpeg.dll" "${install_name}/imageformats"
+mkdir -p "${install_name}/platforms"
+cp "$dll_dir/../plugins/platforms/qwindows.dll" "${install_name}/platforms"
+mkdir -p "${install_name}/styles"
+cp "$dll_dir/../plugins/styles/"*.dll "${install_name}/styles"
+mkdir -p "${install_name}/tls"
+cp "$dll_dir/../plugins/tls/qopensslbackend.dll" "${install_name}/tls"
+"${mingw_tool_prefix}strip" "${install_name}"/*.dll "${install_name}"/*.exe \
+  "${install_name}"/plugins/*.dll "${install_name}"/platforms/*.dll \
+  "${install_name}"/styles/*.dll "${install_name}"/crypto/*.dll
+cp "$src/COPYING" "${install_name}"
+cp "$src/COPYING" "${install_name}/LICENSE.TXT"
+cp "$src/README.md" "${install_name}/README.TXT"
+todos "${install_name}"/*.TXT
+cp -ra "$src/nsis" "${install_name}"
+cp "$build/nsis/veyon.nsi" "${install_name}"
+find "${install_name}" -ls

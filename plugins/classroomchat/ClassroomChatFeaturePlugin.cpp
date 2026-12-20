@@ -1075,7 +1075,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	}
 	if (m_masterSendButton)
 	{
-		m_masterSendButton->setEnabled(m_masterChatGloballyDisabled == false &&
+		m_masterSendButton->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false &&
 			(broadcastSelected || (singleStudentSelected && suspended == false && closed == false)));
 	}
 	if (m_masterExportButton)

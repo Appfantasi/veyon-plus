@@ -114,6 +114,19 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 				  QStringLiteral(":/classroomchat/ClassroomChatLogo.png")),
 	m_features({m_chatFeature})
 {
+	// Keep a bounded local transcript across Veyon restarts. Master and student
+	// histories use separate settings keys and remain local to the Windows user.
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	const auto savedHistories = settings.value(QStringLiteral("classroomChat/masterHistory")).toMap();
+	for (auto it = savedHistories.cbegin(); it != savedHistories.cend(); ++it)
+	{
+		auto history = it.value().toStringList();
+		while (history.size() > 500)
+		{
+			history.removeFirst();
+		}
+		m_masterStudentTranscripts.insert(it.key(), history);
+	}
 }
 
 
@@ -781,6 +794,17 @@ void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName
 	{
 		history.removeFirst();
 	}
+
+	// Persist each computer's transcript independently; never store connection
+	// tokens, conversation identifiers, or other authentication context.
+	QVariantMap savedHistories;
+	for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
+	{
+		savedHistories.insert(it.key(), it.value());
+	}
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	settings.setValue(QStringLiteral("classroomChat/masterHistory"), savedHistories);
+	settings.sync();
 	refreshMasterTranscript();
 }
 
@@ -1079,6 +1103,16 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 
 void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, const QString& text)
 {
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	auto history = settings.value(QStringLiteral("classroomChat/studentHistory")).toStringList();
+	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+	history.append(QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text));
+	while (history.size() > 500)
+	{
+		history.removeFirst();
+	}
+	settings.setValue(QStringLiteral("classroomChat/studentHistory"), history);
+	settings.sync();
 	appendPlainText(m_studentTranscript, sender, text);
 }
 

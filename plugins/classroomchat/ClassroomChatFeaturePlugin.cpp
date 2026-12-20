@@ -1404,15 +1404,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	}
 
 	const auto command = message.command<Command>();
-	if (command == Command::DeliveryReceipt)
-	{
-		const auto messageId = message.argument(Argument::MessageId).toUuid();
-		if (!messageId.isNull() && m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
-		{
-			appendStudentMessage(tr("Consegna"), tr("Ricevuto dal docente"));
-		}
-		return true;
-	}
 	if (command == Command::HelpRequestStatus)
 	{
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
@@ -1823,6 +1814,15 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	}
 
 	const auto command = message.command<Command>();
+	if (command == Command::DeliveryReceipt)
+	{
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		if (!messageId.isNull() && m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
+		{
+			appendStudentMessage(tr("Consegna"), tr("Ricevuto dal docente"));
+		}
+		return true;
+	}
 	if (command == Command::Initialize)
 	{
 		m_worker = &worker;

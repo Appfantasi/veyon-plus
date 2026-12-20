@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - rebase/veyon-4.11.7-classroomchat
+      - feature/classroomchat-persistent-history
     paths:
       - 'plugins/classroomchat/**'
       - 'plugins/demo/**'

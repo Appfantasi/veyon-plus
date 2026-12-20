@@ -1920,10 +1920,10 @@ bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, F
 	{
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 			FeatureMessage{m_chatFeature.uid(), Command::Initialize});
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), m_serverChatGloballyDisabled
+				? Command::DisableClassChat : Command::EnableClassChat});
 	}
-	server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
-		FeatureMessage{m_chatFeature.uid(), m_serverChatGloballyDisabled
-			? Command::DisableClassChat : Command::EnableClassChat});
 	return server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid());
 }
 

@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QTimer>
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QSysInfo>
@@ -663,11 +664,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 			{
 				if (!controlInterface || controlInterface->computerName() != computerName) continue;
-				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::Text, text)
-					.addArgument(Argument::Sender, QStringLiteral("Docente")));
-				appendMasterMessage(computerName, tr("Docente · selezione"), text);
+				sendTeacherMessageToComputer(computerName, conversationId, text, tr("selezione"));
 				break;
 			}
 		}
@@ -705,11 +702,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 			{
 				continue;
 			}
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::Text, text)
-					.addArgument(Argument::Sender, QStringLiteral("Docente")));
-			appendMasterMessage(computerName, tr("Docente · broadcast"), text);
+			sendTeacherMessageToComputer(computerName, conversationId, text, tr("broadcast"));
 		}
 	}
 	else
@@ -725,17 +718,53 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 		{
 			if (controlInterface && controlInterface->computerName() == selectedComputer)
 			{
-				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherText}
-						.addArgument(Argument::ConversationId, conversationId)
-						.addArgument(Argument::Text, text)
-						.addArgument(Argument::Sender, QStringLiteral("Docente")));
-				appendMasterMessage(selectedComputer, tr("Docente"), text);
+				sendTeacherMessageToComputer(selectedComputer, conversationId, text, QString());
 				break;
 			}
 		}
 	}
 
 	m_masterInput->clear();
+}
+
+
+void ClassroomChatFeaturePlugin::sendTeacherMessageToComputer(const QString& computerName,
+																	const QUuid& conversationId,
+																	const QString& text,
+																	const QString& label)
+{
+	if (computerName.isEmpty() || conversationId.isNull() || text.isEmpty())
+	{
+		return;
+	}
+
+	const auto messageId = QUuid::createUuid();
+	FeatureMessage message{m_chatFeature.uid(), Command::TeacherText};
+	message.addArgument(Argument::ConversationId, conversationId)
+		.addArgument(Argument::MessageId, messageId)
+		.addArgument(Argument::Text, text)
+		.addArgument(Argument::Sender, QStringLiteral("Docente"));
+
+	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	{
+		if (!controlInterface || controlInterface->computerName() != computerName)
+		{
+			continue;
+		}
+
+		controlInterface->sendFeatureMessage(message);
+		m_pendingDeliveryReceipts.insert(messageId, computerName);
+		appendMasterMessage(computerName, tr("Docente"), text);
+		appendMasterMessage(computerName, tr("Consegna"), tr("Inviato"));
+		QTimer::singleShot(15000, this, [this, messageId, computerName]() {
+			if (m_pendingDeliveryReceipts.value(messageId) == computerName)
+			{
+				m_pendingDeliveryReceipts.remove(messageId);
+				appendMasterMessage(computerName, tr("Consegna"), tr("Non consegnato (nessuna conferma)"));
+			}
+		});
+		break;
+	}
 }
 
 
@@ -1290,7 +1319,17 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
 	const auto command = message.command<Command>();
 
-	if (command == Command::StudentText &&
+	if (command == Command::DeliveryReceipt)
+	{
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		if (messageId.isNull() || m_pendingDeliveryReceipts.value(messageId) != computerName)
+		{
+			return true;
+		}
+		m_pendingDeliveryReceipts.remove(messageId);
+		appendMasterMessage(computerName, tr("Consegna"), tr("Ricevuto"));
+	}
+	else if (command == Command::StudentText &&
 		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
 	{
 		appendMasterMessage(computerName, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
@@ -1530,6 +1569,18 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	}
 
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
+	if (command == Command::DeliveryReceipt)
+	{
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (conversationId.isNull() || messageId.isNull() || context == m_conversationContexts.cend() ||
+			server.isMessageContextAuthorized(context.value()) == false)
+		{
+			return true;
+		}
+		server.sendFeatureMessageReply(context.value(), message);
+		return true;
+	}
 	if (conversationId.isNull())
 	{
 		return true;
@@ -1787,6 +1838,14 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			const auto text = boundedMessage(message.argument(Argument::Text).toString());
 			const bool wasHidden = m_studentDialog && m_studentDialog->isHidden();
 			appendStudentMessage(tr("Docente"), text);
+			const auto messageId = message.argument(Argument::MessageId).toUuid();
+			if (!messageId.isNull() && m_worker)
+			{
+				FeatureMessage receipt{m_chatFeature.uid(), Command::DeliveryReceipt};
+				receipt.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::MessageId, messageId);
+				m_worker->sendFeatureMessageReply(receipt);
+			}
 			if (m_studentDialog)
 			{
 				if (wasHidden && m_studentTrayIcon)

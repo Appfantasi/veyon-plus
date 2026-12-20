@@ -122,7 +122,7 @@ jobs:
         run: >-
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
-          "-DCMAKE_CXX_FLAGS=-Wno-error=unused-but-set-variable -include winsock2.h"
+          "-DCMAKE_CXX_FLAGS=-D_X64 -Wno-error=unused-but-set-variable -include winsock2.h"
           "-DCMAKE_C_FLAGS=-Wno-error=old-style-definition"
           -DWITH_QT6=ON
           -DWITH_TRANSLATIONS=ON

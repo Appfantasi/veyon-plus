@@ -797,15 +797,25 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 		return;
 	}
 
+	const auto messageId = QUuid::createUuid();
 	FeatureMessage reply{m_chatFeature.uid(), Command::StudentText};
 	reply.addArgument(Argument::ConversationId, m_studentConversationId)
+		.addArgument(Argument::MessageId, messageId)
 		.addArgument(Argument::Text, text)
 		.addArgument(Argument::Sender, QStringLiteral("Studente"));
 
 	if (m_worker->sendFeatureMessageReply(reply))
 	{
+		m_pendingStudentDeliveryReceipts.insert(messageId);
 		appendStudentMessage(tr("Tu"), text);
+		appendStudentMessage(tr("Consegna"), tr("Inviato"));
 		m_studentInput->clear();
+		QTimer::singleShot(15000, this, [this, messageId]() {
+			if (m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
+			{
+				appendStudentMessage(tr("Consegna"), tr("Non consegnato (nessuna conferma)"));
+			}
+		});
 	}
 }
 
@@ -1332,7 +1342,15 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	else if (command == Command::StudentText &&
 		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
 	{
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
 		appendMasterMessage(computerName, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
+		if (!messageId.isNull() && computerControlInterface)
+		{
+			FeatureMessage receipt{m_chatFeature.uid(), Command::DeliveryReceipt};
+			receipt.addArgument(Argument::ConversationId, message.argument(Argument::ConversationId).toUuid())
+				.addArgument(Argument::MessageId, messageId);
+			computerControlInterface->sendFeatureMessage(receipt);
+		}
 	}
 	else if (command == Command::StudentHelpRequest)
 	{
@@ -1386,6 +1404,15 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	}
 
 	const auto command = message.command<Command>();
+	if (command == Command::DeliveryReceipt)
+	{
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		if (!messageId.isNull() && m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
+		{
+			appendStudentMessage(tr("Consegna"), tr("Ricevuto dal docente"));
+		}
+		return true;
+	}
 	if (command == Command::HelpRequestStatus)
 	{
 		const auto requestId = message.argument(Argument::RequestId).toUuid();

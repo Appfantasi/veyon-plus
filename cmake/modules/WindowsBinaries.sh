@@ -49,7 +49,7 @@ cp "$dll_dir/zlib1.dll" "$dll_dir/libwinpthread-1.dll" "${install_name}"
 cp "$dll_gcc/libstdc++-6.dll" "${install_name}"
 cp "$dll_gcc/$dll_gcc_runtime" "${install_name}"
 mkdir -p "${install_name}/crypto"
-cp "$dll_lib/qca-qt6/crypto/libqca-ossl.dll" "${install_name}/crypto"
+cp "$dll_dir/../share/qt6/plugins/crypto/libqca-ossl.dll" "${install_name}/crypto"
 cp "$dll_dir"/Qt6Core.dll "$dll_dir"/Qt6Core5Compat.dll "$dll_dir"/Qt6Gui.dll \
   "$dll_dir"/Qt6Widgets.dll "$dll_dir"/Qt6Network.dll "$dll_dir"/Qt6Concurrent.dll \
   "$dll_dir"/Qt6HttpServer.dll "$dll_dir"/Qt6WebSockets.dll "${install_name}"

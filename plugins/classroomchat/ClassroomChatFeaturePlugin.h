@@ -33,7 +33,8 @@ public:
 		Text,
 		Sender,
 		RequestId,
-		Status
+		Status,
+		MessageId
 	};
 	Q_ENUM(Argument)
 
@@ -47,7 +48,8 @@ public:
 		PauseConversation = 7,
 		ResumeConversation = 8,
 		HelpRequestStatus = 9,
-		DismissHelpRequest = 10
+		DismissHelpRequest = 10,
+		DeliveryReceipt = 11
 	};
 	Q_ENUM(Command)
 
@@ -120,6 +122,8 @@ private:
 	void updateSelectedHelpRequestStatus(const QString& status);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
+	void sendTeacherMessageToComputer(const QString& computerName, const QUuid& conversationId,
+									 const QString& text, const QString& label);
 	void sendStudentMessage();
 	void sendStudentHelpRequest();
 	void showStudentDialog();
@@ -146,6 +150,7 @@ private:
 	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
 	QMap<QString, QUuid> m_masterConversationIds;
+	QMap<QUuid, QString> m_pendingDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 
 	QPointer<QDialog> m_studentDialog;

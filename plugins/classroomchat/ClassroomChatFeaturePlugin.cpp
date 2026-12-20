@@ -414,7 +414,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				break;
 			}
 		}
-		refreshRoster();
+		selectedItems.first()->setText(QStringLiteral("%1 — %2").arg(computerName,
+			m_masterStudentChatDisabled.contains(computerName) ? tr("CHAT DISABILITATA") :
+			(m_masterStudentWritingBlocked.contains(computerName) ? tr("SCRITTURA BLOCCATA") : tr("ATTIVA"))));
 		refreshMasterTranscript();
 	};
 	connect(disableStudentChatButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::DisableStudentChat); });
@@ -1394,6 +1396,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentHelpButton = helpButton;
 	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentConversationSuspended == false);
 	helpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
+	input->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 
 	// Restore a transcript scoped to this student PC and Windows account.
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
@@ -2022,6 +2025,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		const bool canWrite = m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
 		if (m_studentSendButton) m_studentSendButton->setEnabled(canWrite && m_studentConversationSuspended == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(canWrite);
+		if (m_studentInput) m_studentInput->setEnabled(canWrite);
 		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
 			? tr("Chat disabilitata individualmente dal docente.")
 			: (m_studentWritingBlocked ? tr("Scrittura bloccata dal docente.") : tr("Autorizzazioni chat ripristinate.")));
@@ -2032,6 +2036,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		m_studentChatGloballyDisabled = command == Command::DisableClassChat;
 		if (m_studentSendButton) m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentConversationSuspended == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
+		if (m_studentInput) m_studentInput->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
 			? tr("Chat disattivata dal docente per la classe.")
 			: tr("Chat riattivata dal docente."));
@@ -2144,7 +2149,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			m_studentConversationSuspended = false;
 			if (m_studentSendButton)
 			{
-				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false);
+				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
 		}

@@ -27,7 +27,7 @@ if (( ${#installer_files[@]} == 0 )); then
   exit 1
 fi
 
-mv "${installer_files[@]}" .
+mv "${installer_files[@]}" ..
 rm -rf "$install_name"
 printf 'Created installer(s):\n'
 printf '  %s\n' "${installer_files[@]##*/}"

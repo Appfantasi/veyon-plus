@@ -32,59 +32,17 @@ endif()
 
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
-	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/interception
-	COMMAND cp ${CMAKE_SOURCE_DIR}/3rdparty/interception/* ${WINDOWS_INSTALL_FILES}/interception
-	COMMAND cp ${CMAKE_SOURCE_DIR}/3rdparty/ddengine/${DLL_DDENGINE} ${WINDOWS_INSTALL_FILES}
-	COMMAND cp core/veyon-core.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND find . -mindepth 2 -name 'veyon-*.exe' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/ '\;'
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/plugins
-	COMMAND find plugins/ -name '*.dll' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/plugins/ '\;'
-	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/lib*.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/vnchooks.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/translations
-	COMMAND cp translations/*qm ${WINDOWS_INSTALL_FILES}/translations/
-	COMMAND cp ${DLLDIR}/libjpeg-8.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/libpng16-16.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/libcrypto-3*.dll ${DLLDIR}/libssl-3*.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/libqca-qt6.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/libsasl2-3.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/libldap.dll ${DLLDIR}/liblber.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/interception.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR}/liblzo2-2.dll ${WINDOWS_INSTALL_FILES}
-	${LIBVNC_INSTALL_COMMANDS}
-	COMMAND cp ${DLLDIR_LIB}/zlib1.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR_LIB}/libwinpthread-1.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR_GCC}/libstdc++-6.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR_GCC}/libssp-0.dll ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${DLLDIR_GCC}/${DLL_GCC} ${WINDOWS_INSTALL_FILES}
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/crypto
-	COMMAND cp ${DLLDIR_LIB}/qca-qt6/crypto/libqca-ossl.dll ${WINDOWS_INSTALL_FILES}/crypto
-	COMMAND cp ${DLLDIR}/Qt6Core.dll
-				${DLLDIR}/Qt6Core5Compat.dll
-				${DLLDIR}/Qt6Gui.dll
-				${DLLDIR}/Qt6Widgets.dll
-				${DLLDIR}/Qt6Network.dll
-				${DLLDIR}/Qt6Concurrent.dll
-				${DLLDIR}/Qt6HttpServer.dll
-				${DLLDIR}/Qt6WebSockets.dll
-			${WINDOWS_INSTALL_FILES}
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/imageformats
-	COMMAND cp ${MINGW_PREFIX}/plugins/imageformats/qjpeg.dll ${WINDOWS_INSTALL_FILES}/imageformats
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/platforms
-	COMMAND cp ${MINGW_PREFIX}/plugins/platforms/qwindows.dll ${WINDOWS_INSTALL_FILES}/platforms
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/styles
-	COMMAND cp ${MINGW_PREFIX}/plugins/styles/*.dll ${WINDOWS_INSTALL_FILES}/styles
-	COMMAND mkdir -p ${WINDOWS_INSTALL_FILES}/tls
-	COMMAND cp ${MINGW_PREFIX}/plugins/tls/qopensslbackend.dll ${WINDOWS_INSTALL_FILES}/tls
-	COMMAND ${MINGW_TOOL_PREFIX}strip ${WINDOWS_INSTALL_FILES}/*.dll ${WINDOWS_INSTALL_FILES}/*.exe ${WINDOWS_INSTALL_FILES}/plugins/*.dll ${WINDOWS_INSTALL_FILES}/platforms/*.dll ${WINDOWS_INSTALL_FILES}/styles/*.dll ${WINDOWS_INSTALL_FILES}/crypto/*.dll
-	COMMAND cp ${CMAKE_SOURCE_DIR}/COPYING ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${CMAKE_SOURCE_DIR}/COPYING ${WINDOWS_INSTALL_FILES}/LICENSE.TXT
-	COMMAND cp ${CMAKE_SOURCE_DIR}/README.md ${WINDOWS_INSTALL_FILES}/README.TXT
-	COMMAND todos ${WINDOWS_INSTALL_FILES}/*.TXT
-	COMMAND cp -ra ${CMAKE_SOURCE_DIR}/nsis ${WINDOWS_INSTALL_FILES}
-	COMMAND cp ${CMAKE_BINARY_DIR}/nsis/veyon.nsi ${WINDOWS_INSTALL_FILES}
-	COMMAND find ${WINDOWS_INSTALL_FILES} -ls
+	COMMAND bash ${CMAKE_SOURCE_DIR}/cmake/modules/WindowsBinaries.sh
+		"${CMAKE_SOURCE_DIR}"
+		"${CMAKE_BINARY_DIR}"
+		"${WINDOWS_INSTALL_FILES}"
+		"${DLLDIR}"
+		"${DLLDIR_LIB}"
+		"${DLLDIR_GCC}"
+		"${DLL_GCC}"
+		"${DLL_DDENGINE}"
+		"${MINGW_TOOL_PREFIX}"
+	WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
 add_custom_target(create-windows-installer

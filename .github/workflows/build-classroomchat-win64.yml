@@ -103,6 +103,8 @@ jobs:
             mingw-w64-ucrt-x86_64-pcre2
             mingw-w64-ucrt-x86_64-bzip2
             mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-graphite2
+            mingw-w64-ucrt-x86_64-gettext-runtime
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
             mingw-w64-ucrt-x86_64-lzo2
@@ -191,6 +193,9 @@ jobs:
           test -f "$MINGW_PREFIX/bin/libpcre2-16-0.dll"
           test -f "$MINGW_PREFIX/bin/libbz2-1.dll"
           test -f "$MINGW_PREFIX/bin/libglib-2.0-0.dll"
+          test -f "$MINGW_PREFIX/bin/libgraphite2.dll"
+          test -f "$MINGW_PREFIX/bin/libintl-8.dll"
+          test -f "$MINGW_PREFIX/bin/libpcre2-8-0.dll"
           test -s "$MINGW_PREFIX/bin/interception.dll"
 
       - name: Build complete Veyon Plus Windows installer

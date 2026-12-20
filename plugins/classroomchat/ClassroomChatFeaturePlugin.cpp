@@ -151,6 +151,7 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 	}
 
 	// Restore the teacher's help-request queue and its administrative statuses.
+	m_serverChatGloballyDisabled = settings.value(QStringLiteral("classroomChat/serverGlobalDisabled"), false).toBool();
 	const auto savedHelpRequests = settings.value(QStringLiteral("classroomChat/masterHelpRequests")).toMap();
 	for (auto it = savedHelpRequests.cbegin(); it != savedHelpRequests.cend(); ++it)
 	{
@@ -1005,11 +1006,13 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	}
 	if (m_masterInput)
 	{
-		m_masterInput->setEnabled(broadcastSelected || (singleStudentSelected && suspended == false && closed == false));
+		m_masterInput->setEnabled(m_masterChatGloballyDisabled == false &&
+			(broadcastSelected || (singleStudentSelected && suspended == false && closed == false)));
 	}
 	if (m_masterSendButton)
 	{
-		m_masterSendButton->setEnabled(broadcastSelected || (singleStudentSelected && suspended == false && closed == false));
+		m_masterSendButton->setEnabled(m_masterChatGloballyDisabled == false &&
+			(broadcastSelected || (singleStudentSelected && suspended == false && closed == false)));
 	}
 	if (m_masterExportButton)
 	{
@@ -1327,6 +1330,9 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentTranscript = transcript;
 	m_studentInput = input;
 	m_studentSendButton = sendButton;
+	m_studentHelpButton = helpButton;
+	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentConversationSuspended == false);
+	helpButton->setEnabled(m_studentChatGloballyDisabled == false);
 
 	// Restore a transcript scoped to this student PC and Windows account.
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
@@ -1510,6 +1516,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)
 	{
 		m_serverChatGloballyDisabled = command == Command::DisableClassChat;
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		settings.setValue(QStringLiteral("classroomChat/serverGlobalDisabled"), m_serverChatGloballyDisabled);
+		settings.sync();
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
@@ -1912,6 +1921,9 @@ bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, F
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 			FeatureMessage{m_chatFeature.uid(), Command::Initialize});
 	}
+	server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+		FeatureMessage{m_chatFeature.uid(), m_serverChatGloballyDisabled
+			? Command::DisableClassChat : Command::EnableClassChat});
 	return server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid());
 }
 

@@ -190,6 +190,7 @@ private:
 	bool m_serverStudentChatDisabled{false};
 	bool m_serverStudentWritingBlocked{false};
 	bool m_studentWritingBlocked{false};
+	bool m_studentChatIndividuallyDisabled{false};
 	QSet<QString> m_masterStudentChatDisabled;
 	QSet<QString> m_masterStudentWritingBlocked;
 	QMap<QUuid, QList<qint64>> m_conversationMessageTimes;

@@ -97,7 +97,9 @@ endif()
 # set up basic platform variables
 if(WIN32)
 	set(VEYON_BUILD_WINDOWS 1)
-	if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+	# Detect the target architecture from the compiler ABI rather than the
+	# processor name, which may be reported as "AMD64" on Windows runners.
+	if(CMAKE_SIZEOF_VOID_P EQUAL 8)
 		set(VEYON_BUILD_WIN64 1)
 		set(VEYON_WINDOWS_ARCH "win64")
 	else()

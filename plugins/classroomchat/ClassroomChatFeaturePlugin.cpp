@@ -2175,9 +2175,19 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		{
 			m_studentConversationId = QUuid{};
 			m_studentConversationSuspended = false;
+			const bool canWrite = m_studentChatGloballyDisabled == false &&
+				m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
 			if (m_studentSendButton)
 			{
-				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false);
+				m_studentSendButton->setEnabled(canWrite);
+			}
+			if (m_studentInput)
+			{
+				m_studentInput->setEnabled(canWrite);
+			}
+			if (m_studentHelpButton)
+			{
+				m_studentHelpButton->setEnabled(canWrite);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Conversazione terminata. Puoi chiedere aiuto quando vuoi."));
 		}

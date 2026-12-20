@@ -45,7 +45,9 @@ cp "$dll_dir"/liblzo2-2.dll "${install_name}"
 if [[ -f "$dll_dir/libturbojpeg.dll" ]]; then
   cp "$dll_dir/libturbojpeg.dll" "${install_name}"
 fi
-cp "$dll_dir/zlib1.dll" "$dll_dir/libwinpthread-1.dll" "${install_name}"
+cp "$dll_dir/zlib1.dll" "$dll_dir/libz-1.dll" "$dll_dir/libwinpthread-1.dll" "${install_name}"
+# Runtime compression libraries used by Qt and other bundled components.
+cp "$dll_dir/libzstd.dll" "$dll_dir/libbrotlidec.dll" "$dll_dir/libbrotlicommon.dll" "${install_name}"
 cp "$dll_gcc/libstdc++-6.dll" "${install_name}"
 cp "$dll_gcc/$dll_gcc_runtime" "${install_name}"
 mkdir -p "${install_name}/crypto"

@@ -151,6 +151,7 @@ private:
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
 	QMap<QString, QUuid> m_masterConversationIds;
 	QMap<QUuid, QString> m_pendingDeliveryReceipts;
+	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 
 	QPointer<QDialog> m_studentDialog;

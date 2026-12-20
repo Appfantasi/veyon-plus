@@ -160,35 +160,35 @@ RmDir /r "$INSTDIR\translations"
 SetOverwrite on
 SetOutPath "$INSTDIR"
 # core components
-File "veyon-server.exe"
-File "veyon-service.exe"
-File "veyon-configurator.exe"
-File "veyon-cli.exe"
-File "veyon-wcli.exe"
-File "veyon-worker.exe"
-File "*.dll"
-File "LICENSE.TXT"
-File "README.TXT"
+File "${__FILEDIR__}\veyon-server.exe"
+File "${__FILEDIR__}\veyon-service.exe"
+File "${__FILEDIR__}\veyon-configurator.exe"
+File "${__FILEDIR__}\veyon-cli.exe"
+File "${__FILEDIR__}\veyon-wcli.exe"
+File "${__FILEDIR__}\veyon-worker.exe"
+File "${__FILEDIR__}\*.dll"
+File "${__FILEDIR__}\LICENSE.TXT"
+File "${__FILEDIR__}\README.TXT"
 # plugins
 SetOutPath "$INSTDIR\plugins"
-File "plugins/*.dll"
+File "${__FILEDIR__}\plugins\*.dll"
 # translations
 SetOutPath "$INSTDIR\translations"
-File "translations/*.qm"
+File "${__FILEDIR__}\translations\*.qm"
 # QCA plugins
 SetOutPath "$INSTDIR\crypto"
-File "crypto/*.dll"
+File "${__FILEDIR__}\crypto\*.dll"
 # Qt image format plugin
 SetOutPath "$INSTDIR\imageformats"
-File "imageformats/qjpeg.dll"
+File "${__FILEDIR__}\imageformats\qjpeg.dll"
 # Qt platform plugin
 SetOutPath "$INSTDIR\platforms"
-File "platforms/qwindows.dll"
+File "${__FILEDIR__}\platforms\qwindows.dll"
 SetOutPath "$INSTDIR\styles"
-File "styles/*.dll"
+File "${__FILEDIR__}\styles\*.dll"
 # Qt TLS backend
 SetOutPath "$INSTDIR\tls"
-File "tls/qopensslbackend.dll"
+File "${__FILEDIR__}\tls\qopensslbackend.dll"
 # configuration
 ExecWait '"$INSTDIR\veyon-wcli.exe" service register'
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Network/FirewallExceptionEnabled 1'
@@ -211,7 +211,7 @@ SectionEnd
 Section "Veyon Master" SEC_MASTER
 ${INSTALL_TYPE}
 SetOutPath "$INSTDIR"
-File "veyon-master.exe"
+File "${__FILEDIR__}\veyon-master.exe"
 
 ${GetParameters} $R0
 ${GetOptions} $R0 "/NoStartMenuFolder" $R1
@@ -225,7 +225,7 @@ SectionEnd
 Section "Interception driver" SEC_INTERCEPTION
 ${INSTALL_TYPE}
 SetOutPath "$INSTDIR\interception"
-File "interception/*"
+File /r "${__FILEDIR__}\interception\*.*"
 SectionEnd
 
 Function RunConfigurator

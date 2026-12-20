@@ -754,12 +754,15 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 
 	if (m_studentConversationId.isNull())
 	{
+		const auto requestId = QUuid::createUuid();
 		FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
 		helpRequest.addArgument(Argument::Text, text)
-			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+			.addArgument(Argument::Sender, QStringLiteral("Studente"))
+			.addArgument(Argument::RequestId, requestId);
 		if (m_worker->sendFeatureMessageReply(helpRequest))
 		{
-			appendStudentMessage(tr("Tu"), text);
+			m_studentHelpRequestIds.insert(requestId);
+			appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
 			m_studentInput->clear();
 		}
 		return;

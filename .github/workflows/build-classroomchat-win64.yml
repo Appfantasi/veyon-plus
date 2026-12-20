@@ -92,6 +92,8 @@ jobs:
             mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-qca-qt6
             mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-zstd
+            mingw-w64-ucrt-x86_64-brotli
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
             mingw-w64-ucrt-x86_64-lzo2
@@ -165,6 +167,10 @@ jobs:
           echo "Using strip utility: $strip_tool"
           test -f "$MINGW_PREFIX/bin/libjpeg-8.dll"
           test -f "$MINGW_PREFIX/bin/libpng16-16.dll"
+          test -f "$MINGW_PREFIX/bin/libz-1.dll"
+          test -f "$MINGW_PREFIX/bin/libzstd.dll"
+          test -f "$MINGW_PREFIX/bin/libbrotlidec.dll"
+          test -f "$MINGW_PREFIX/bin/libbrotlicommon.dll"
           test -s "$MINGW_PREFIX/bin/interception.dll"
 
       - name: Build complete Veyon Plus Windows installer

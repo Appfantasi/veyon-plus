@@ -1051,6 +1051,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	const bool singleStudentSelected = selectedComputer.isEmpty() == false && broadcastSelected == false;
 	const bool closed = singleStudentSelected && m_masterClosedComputers.contains(selectedComputer);
 	const bool suspended = singleStudentSelected && m_masterSuspendedComputers.contains(selectedComputer);
+	const bool individualChatDisabled = singleStudentSelected && m_masterStudentChatDisabled.contains(selectedComputer);
 	if (m_masterPauseButton)
 	{
 		m_masterPauseButton->setEnabled(singleStudentSelected && suspended == false && closed == false);
@@ -1069,7 +1070,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	}
 	if (m_masterInput)
 	{
-		m_masterInput->setEnabled(m_masterChatGloballyDisabled == false &&
+		m_masterInput->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false &&
 			(broadcastSelected || (singleStudentSelected && suspended == false && closed == false)));
 	}
 	if (m_masterSendButton)

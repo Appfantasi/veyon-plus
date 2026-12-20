@@ -370,6 +370,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				FeatureMessage{m_chatFeature.uid(), Command::DisableClassChat});
 		m_masterDisableClassChatButton->setEnabled(false);
 		m_masterEnableClassChatButton->setEnabled(true);
+		refreshMasterTranscript();
 	});
 	connect(enableClassChatButton, &QPushButton::clicked, this, [this]() {
 		m_masterChatGloballyDisabled = false;
@@ -381,6 +382,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				FeatureMessage{m_chatFeature.uid(), Command::EnableClassChat});
 		m_masterDisableClassChatButton->setEnabled(true);
 		m_masterEnableClassChatButton->setEnabled(false);
+		refreshMasterTranscript();
 	});
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
@@ -686,7 +688,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 void ClassroomChatFeaturePlugin::sendTeacherMessage()
 {
-	if (m_masterInput == nullptr || m_masterStudentSelector == nullptr)
+	if (m_masterChatGloballyDisabled || m_masterInput == nullptr || m_masterStudentSelector == nullptr)
 	{
 		return;
 	}
@@ -2067,7 +2069,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			m_studentConversationSuspended = false;
 			if (m_studentSendButton)
 			{
-				m_studentSendButton->setEnabled(true);
+				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Conversazione terminata. Puoi chiedere aiuto quando vuoi."));
 		}

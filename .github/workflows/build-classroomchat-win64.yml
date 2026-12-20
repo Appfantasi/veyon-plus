@@ -98,7 +98,7 @@ jobs:
             mingw-w64-ucrt-x86_64-md4c
             mingw-w64-ucrt-x86_64-harfbuzz
             mingw-w64-ucrt-x86_64-icu
-            mingw-w64-ucrt-x86_64-libbs2
+            mingw-w64-ucrt-x86_64-libb2
             mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-libjpeg-turbo
             mingw-w64-ucrt-x86_64-lzo2

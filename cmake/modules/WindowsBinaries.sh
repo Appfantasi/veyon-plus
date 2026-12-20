@@ -54,13 +54,13 @@ cp "$dll_dir"/Qt6Core.dll "$dll_dir"/Qt6Core5Compat.dll "$dll_dir"/Qt6Gui.dll \
   "$dll_dir"/Qt6Widgets.dll "$dll_dir"/Qt6Network.dll "$dll_dir"/Qt6Concurrent.dll \
   "$dll_dir"/Qt6HttpServer.dll "$dll_dir"/Qt6WebSockets.dll "${install_name}"
 mkdir -p "${install_name}/imageformats"
-cp "$dll_dir/../plugins/imageformats/qjpeg.dll" "${install_name}/imageformats"
+cp "$dll_dir/../share/qt6/plugins/imageformats/qjpeg.dll" "${install_name}/imageformats"
 mkdir -p "${install_name}/platforms"
-cp "$dll_dir/../plugins/platforms/qwindows.dll" "${install_name}/platforms"
+cp "$dll_dir/../share/qt6/plugins/platforms/qwindows.dll" "${install_name}/platforms"
 mkdir -p "${install_name}/styles"
-cp "$dll_dir/../plugins/styles/"*.dll "${install_name}/styles"
+cp "$dll_dir/../share/qt6/plugins/styles/"*.dll "${install_name}/styles"
 mkdir -p "${install_name}/tls"
-cp "$dll_dir/../plugins/tls/qopensslbackend.dll" "${install_name}/tls"
+cp "$dll_dir/../share/qt6/plugins/tls/qopensslbackend.dll" "${install_name}/tls"
 "${mingw_tool_prefix}strip" "${install_name}"/*.dll "${install_name}"/*.exe \
   "${install_name}"/plugins/*.dll "${install_name}"/platforms/*.dll \
   "${install_name}"/styles/*.dll "${install_name}"/crypto/*.dll

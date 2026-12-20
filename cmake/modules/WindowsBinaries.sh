@@ -61,7 +61,18 @@ mkdir -p "${install_name}/styles"
 cp "$dll_dir/../share/qt6/plugins/styles/"*.dll "${install_name}/styles"
 mkdir -p "${install_name}/tls"
 cp "$dll_dir/../share/qt6/plugins/tls/qopensslbackend.dll" "${install_name}/tls"
-"${mingw_tool_prefix}strip" "${install_name}"/*.dll "${install_name}"/*.exe \
+
+# UCRT64 uses the native "strip" command; the triplet-prefixed variant may not exist.
+strip_tool="${mingw_tool_prefix}strip"
+if ! command -v "$strip_tool" >/dev/null 2>&1; then
+  strip_tool="$(command -v strip || true)"
+fi
+if [[ -z "$strip_tool" ]]; then
+  echo "No compatible MinGW strip utility found (tried '${mingw_tool_prefix}strip' and 'strip')." >&2
+  exit 1
+fi
+echo "Using strip utility: $strip_tool"
+"$strip_tool" "${install_name}"/*.dll "${install_name}"/*.exe \
   "${install_name}"/plugins/*.dll "${install_name}"/platforms/*.dll \
   "${install_name}"/styles/*.dll "${install_name}"/crypto/*.dll
 cp "$src/COPYING" "${install_name}"

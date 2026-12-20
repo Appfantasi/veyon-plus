@@ -1501,6 +1501,22 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		return true;
 	}
 
+	case Command::DeliveryReceipt:
+	{
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (messageId.isNull() || context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection() ||
+			server.isMessageContextAuthorized(context.value()) == false)
+		{
+			return true;
+		}
+		// Route the teacher's receipt back to the authenticated student session.
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		return true;
+	}
+
 	case Command::PauseConversation:
 	case Command::ResumeConversation:
 	{

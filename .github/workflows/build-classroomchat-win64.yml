@@ -100,24 +100,25 @@ jobs:
           test -s "$MINGW_PREFIX/lib/libinterception.dll.a"
           objdump -f "$MINGW_PREFIX/bin/interception.dll"
           objdump -p "$MINGW_PREFIX/bin/interception.dll" | grep -q 'interception_create_context'
+
       - name: Configure Veyon and Classroom Chat
         shell: msys2 {0}
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \\
-            -DCMAKE_CXX_FLAGS=-Wno-error=unused-but-set-variable \\
-            -DWITH_QT6=ON \
-            -DWITH_TRANSLATIONS=ON \
-            -DWITH_BUNDLED_LIBVNC=ON \
-            -DWITH_WEBAPI=OFF \
-            -DWITH_ADDONS=OFF \
-            -DWITH_TESTS=OFF \
-            -DWITH_PCH=OFF \
-            -DWITH_UNITY_BUILD=OFF \
-            -DWITH_LTO=OFF \
-            -DMINGW_PREFIX="$MINGW_PREFIX" \
-            -DMINGW_TARGET="$MINGW_CHOST" \
-            -DMINGW_TOOL_PREFIX="$MINGW_CHOST-"
+        run: >-
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_FLAGS=-Wno-error=unused-but-set-variable
+          -DWITH_QT6=ON
+          -DWITH_TRANSLATIONS=ON
+          -DWITH_BUNDLED_LIBVNC=ON
+          -DWITH_WEBAPI=OFF
+          -DWITH_ADDONS=OFF
+          -DWITH_TESTS=OFF
+          -DWITH_PCH=OFF
+          -DWITH_UNITY_BUILD=OFF
+          -DWITH_LTO=OFF
+          -DMINGW_PREFIX="$MINGW_PREFIX"
+          -DMINGW_TARGET="$MINGW_CHOST"
+          -DMINGW_TOOL_PREFIX="$MINGW_CHOST-"
 
       - name: Verify Windows installer toolchain paths
         shell: msys2 {0}

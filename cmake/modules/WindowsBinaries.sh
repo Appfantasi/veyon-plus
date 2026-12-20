@@ -46,8 +46,11 @@ if [[ -f "$dll_dir/libturbojpeg.dll" ]]; then
   cp "$dll_dir/libturbojpeg.dll" "${install_name}"
 fi
 cp "$dll_dir/zlib1.dll" "$dll_dir/libz-1.dll" "$dll_dir/libwinpthread-1.dll" "${install_name}"
-# Runtime compression libraries used by Qt and other bundled components.
+# Runtime compression and text-rendering libraries used by Qt and its plugins.
 cp "$dll_dir/libzstd.dll" "$dll_dir/libbrotlidec.dll" "$dll_dir/libbrotlicommon.dll" "${install_name}"
+cp "$dll_dir/libfreetype-6.dll" "$dll_dir/libmd4c.dll" "$dll_dir/libharfbuzz-0.dll" "${install_name}"
+cp "$dll_dir/libicuuc79.dll" "$dll_dir/libicuin79.dll" "$dll_dir/libicudt79.dll" "${install_name}"
+cp "$dll_dir/libb2-1.dll" "${install_name}"
 cp "$dll_gcc/libstdc++-6.dll" "${install_name}"
 cp "$dll_gcc/$dll_gcc_runtime" "${install_name}"
 mkdir -p "${install_name}/crypto"

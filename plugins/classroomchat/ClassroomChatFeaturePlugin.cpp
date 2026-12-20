@@ -149,6 +149,31 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 		}
 		m_masterStudentTranscripts.insert(it.key(), history);
 	}
+
+	// Restore the teacher's help-request queue and its administrative statuses.
+	const auto savedHelpRequests = settings.value(QStringLiteral("classroomChat/masterHelpRequests")).toMap();
+	for (auto it = savedHelpRequests.cbegin(); it != savedHelpRequests.cend(); ++it)
+	{
+		const auto request = it.value().toMap();
+		const auto requestId = QUuid(it.key());
+		const auto computerName = request.value(QStringLiteral("computer")).toString();
+		const auto requestText = request.value(QStringLiteral("text")).toString();
+		const auto status = request.value(QStringLiteral("status"), QStringLiteral("IN ATTESA")).toString();
+		if (requestId.isNull() || computerName.isEmpty() || requestText.isEmpty())
+		{
+			continue;
+		}
+		m_masterHelpRequestDetails.insert(requestId, qMakePair(computerName, requestText));
+		m_masterHelpRequestStatuses.insert(requestId, status);
+		m_pendingMasterHelpRequests.append(qMakePair(computerName, requestText));
+	}
+	while (m_masterHelpRequestDetails.size() > MaximumPendingHelpRequests)
+	{
+		const auto oldestId = m_masterHelpRequestDetails.firstKey();
+		m_masterHelpRequestDetails.remove(oldestId);
+		m_masterHelpRequestStatuses.remove(oldestId);
+		if (!m_pendingMasterHelpRequests.isEmpty()) m_pendingMasterHelpRequests.removeFirst();
+	}
 }
 
 
@@ -511,6 +536,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			}
 		}
 		m_masterHelpRequestDetails.remove(requestId);
+		m_masterHelpRequestStatuses.remove(requestId);
 		delete item;
 		for (auto it = m_pendingMasterHelpRequests.begin(); it != m_pendingMasterHelpRequests.end(); ++it)
 		{
@@ -520,14 +546,16 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				break;
 			}
 		}
+		persistMasterHelpRequests();
 	});
 	for (auto it = m_masterHelpRequestDetails.cbegin(); it != m_masterHelpRequestDetails.cend(); ++it)
 	{
 		const auto& request = it.value();
-		auto item = new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(tr("IN ATTESA"), request.first, request.second), helpQueue);
+		const auto status = m_masterHelpRequestStatuses.value(it.key(), tr("IN ATTESA"));
+		auto item = new QListWidgetItem(QStringLiteral("[%1] %2 — %3").arg(status, request.first, request.second), helpQueue);
 		item->setData(Qt::UserRole, request.first);
 		item->setData(Qt::UserRole + 1, request.second);
-		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
+		item->setData(Qt::UserRole + 2, status);
 		item->setData(Qt::UserRole + 3, it.key());
 		item->setToolTip(request.second);
 	}
@@ -1108,7 +1136,8 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 		{
 			if (it.value() == oldest)
 			{
-				m_masterHelpRequestDetails.erase(it);
+					m_masterHelpRequestStatuses.remove(it.key());
+			m_masterHelpRequestDetails.erase(it);
 				break;
 			}
 		}
@@ -1129,6 +1158,29 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 		item->setToolTip(text);
 	}
 	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);
+	m_masterHelpRequestStatuses.insert(requestId, tr("IN ATTESA"));
+	persistMasterHelpRequests();
+}
+
+
+void ClassroomChatFeaturePlugin::persistMasterHelpRequests()
+{
+	QVariantMap savedRequests;
+	for (auto it = m_masterHelpRequestDetails.cbegin(); it != m_masterHelpRequestDetails.cend(); ++it)
+	{
+		QVariantMap request;
+		request.insert(QStringLiteral("computer"), it.value().first);
+		request.insert(QStringLiteral("text"), it.value().second);
+		request.insert(QStringLiteral("status"), m_masterHelpRequestStatuses.value(it.key(), tr("IN ATTESA")));
+		savedRequests.insert(it.key().toString(QUuid::WithoutBraces), request);
+	}
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	settings.setValue(QStringLiteral("classroomChat/masterHelpRequests"), savedRequests);
+	settings.sync();
+	if (settings.status() != QSettings::NoError)
+	{
+		qWarning() << "Classroom Chat: unable to persist teacher help requests.";
+	}
 }
 
 
@@ -1163,6 +1215,8 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 		}
 	}
 	item->setData(Qt::UserRole + 2, status);
+	m_masterHelpRequestStatuses.insert(requestId, status);
+	persistMasterHelpRequests();
 	item->setText(QStringLiteral("[%1] %2 — %3").arg(status, computerName, requestText));
 	item->setToolTip(QStringLiteral("%1\\n%2 — %3").arg(status, computerName, requestText));
 }

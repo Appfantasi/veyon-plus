@@ -50,7 +50,11 @@ cp "$dll_dir/zlib1.dll" "$dll_dir/libz-1.dll" "$dll_dir/libwinpthread-1.dll" "${
 cp "$dll_dir/libzstd.dll" "$dll_dir/libbrotlidec.dll" "$dll_dir/libbrotlicommon.dll" "${install_name}"
 cp "$dll_dir/libfreetype-6.dll" "$dll_dir/libmd4c.dll" "$dll_dir/libharfbuzz-0.dll" "${install_name}"
 cp "$dll_dir/libicuuc79.dll" "$dll_dir/libicuin79.dll" "$dll_dir/libicudt79.dll" "${install_name}"
-cp "$dll_dir/libb2-1.dll" "${install_name}"
+cp "$dll_dir/libb2-1.dll" "$dll_dir/libdouble-conversion.dll" "$dll_dir/libpcre2-16-0.dll" "$dll_dir/libbz2-1.dll" "${install_name}"
+# GLib's UCRT64 package names the runtime with the -0 ABI suffix.
+cp "$dll_dir/libglib-2.0-0.dll" "${install_name}"
+# Keep the unsuffixed filename too for builds/components that request it.
+cp "$dll_dir/libglib-2.0-0.dll" "${install_name}/libglib-2.0.dll"
 cp "$dll_gcc/libstdc++-6.dll" "${install_name}"
 cp "$dll_gcc/$dll_gcc_runtime" "${install_name}"
 mkdir -p "${install_name}/crypto"

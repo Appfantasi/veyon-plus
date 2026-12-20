@@ -1153,6 +1153,15 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentInput = input;
 	m_studentSendButton = sendButton;
 
+	// Restore the student's last locally saved transcript before showing the window.
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	const auto savedStudentHistory = settings.value(QStringLiteral("classroomChat/studentHistory")).toStringList();
+	if (savedStudentHistory.isEmpty() == false)
+	{
+		m_studentTranscript->setPlainText(savedStudentHistory.join(QLatin1Char('\\n')));
+		m_studentTranscript->moveCursor(QTextCursor::End);
+	}
+
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(helpButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentHelpRequest);

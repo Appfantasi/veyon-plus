@@ -244,6 +244,11 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		{
 			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
 				m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat});
+			const auto computerName = controlInterface->computerName();
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+				m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat});
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+				m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting});
 		}
 	}
 

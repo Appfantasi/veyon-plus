@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#define INITGUID
+#include <initguid.h>
 #include <winsock2.h>
 #include <windows.h>
 #include <netfw.h>

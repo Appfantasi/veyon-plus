@@ -49,7 +49,9 @@ public:
 		ResumeConversation = 8,
 		HelpRequestStatus = 9,
 		DismissHelpRequest = 10,
-		DeliveryReceipt = 11
+		DeliveryReceipt = 11,
+		DisableClassChat = 12,
+		EnableClassChat = 13
 	};
 	Q_ENUM(Command)
 
@@ -147,6 +149,8 @@ private:
 	QPointer<QPushButton> m_masterCloseButton;
 	QPointer<QPushButton> m_masterReopenButton;
 	QPointer<QPushButton> m_masterExportButton;
+	QPointer<QPushButton> m_masterDisableClassChatButton;
+	QPointer<QPushButton> m_masterEnableClassChatButton;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
 	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
@@ -160,6 +164,7 @@ private:
 	QPointer<QTextEdit> m_studentTranscript;
 	QPointer<QLineEdit> m_studentInput;
 	QPointer<QPushButton> m_studentSendButton;
+	QPointer<QPushButton> m_studentHelpButton;
 	QUuid m_studentConversationId;
 	VeyonWorkerInterface* m_worker{nullptr};
 	QSystemTrayIcon* m_studentTrayIcon{nullptr};
@@ -175,6 +180,9 @@ private:
 	QSet<QString> m_masterSuspendedComputers;
 	QSet<QString> m_masterClosedComputers;
 	bool m_studentConversationSuspended{false};
+	bool m_studentChatGloballyDisabled{false};
+	bool m_serverChatGloballyDisabled{false};
+	bool m_masterChatGloballyDisabled{false};
 	QMap<QUuid, QList<qint64>> m_conversationMessageTimes;
 	QList<qint64> m_helpRequestTimes;
 };

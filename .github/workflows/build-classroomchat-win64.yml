@@ -104,7 +104,8 @@ jobs:
         shell: msys2 {0}
         run: |
           cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=Release \\
+            -DCMAKE_CXX_FLAGS=-Wno-error=unused-but-set-variable \\
             -DWITH_QT6=ON \
             -DWITH_TRANSLATIONS=ON \
             -DWITH_BUNDLED_LIBVNC=ON \

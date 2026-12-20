@@ -286,13 +286,16 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
 	rosterControls->addWidget(pauseSelectedButton);
 	rosterControls->addWidget(resumeSelectedButton);
-	rosterControls->addWidget(disableStudentChatButton);
-	rosterControls->addWidget(enableStudentChatButton);
-	rosterControls->addWidget(blockStudentWritingButton);
-	rosterControls->addWidget(unblockStudentWritingButton);
 	rosterControls->addWidget(closeSelectedButton);
 	rosterControls->addWidget(reopenSelectedButton);
 	layout->addLayout(rosterControls);
+
+	auto studentAdminControls = new QHBoxLayout;
+	studentAdminControls->addWidget(disableStudentChatButton);
+	studentAdminControls->addWidget(enableStudentChatButton);
+	studentAdminControls->addWidget(blockStudentWritingButton);
+	studentAdminControls->addWidget(unblockStudentWritingButton);
+	layout->addLayout(studentAdminControls);
 
 	auto groupControls = new QHBoxLayout;
 	auto groupSelector = new QComboBox(dialog);
@@ -2002,6 +2005,12 @@ bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, F
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 			FeatureMessage{m_chatFeature.uid(), m_serverChatGloballyDisabled
 				? Command::DisableClassChat : Command::EnableClassChat});
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), m_serverStudentChatDisabled
+				? Command::DisableStudentChat : Command::EnableStudentChat});
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), m_serverStudentWritingBlocked
+				? Command::BlockStudentWriting : Command::UnblockStudentWriting});
 	}
 	return server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid());
 }

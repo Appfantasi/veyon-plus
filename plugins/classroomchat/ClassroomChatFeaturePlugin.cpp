@@ -1158,7 +1158,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	const auto savedStudentHistory = settings.value(QStringLiteral("classroomChat/studentHistory")).toStringList();
 	if (savedStudentHistory.isEmpty() == false)
 	{
-		m_studentTranscript->setPlainText(savedStudentHistory.join(QLatin1Char('\\n')));
+		m_studentTranscript->setPlainText(savedStudentHistory.join(QLatin1Char('\n')));
 		m_studentTranscript->moveCursor(QTextCursor::End);
 	}
 

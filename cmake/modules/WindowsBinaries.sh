@@ -51,7 +51,7 @@ cp "$dll_dir/libzstd.dll" "$dll_dir/libbrotlidec.dll" "$dll_dir/libbrotlicommon.
 cp "$dll_dir/libfreetype-6.dll" "$dll_dir/libmd4c.dll" "$dll_dir/libharfbuzz-0.dll" "${install_name}"
 cp "$dll_dir/libicuuc79.dll" "$dll_dir/libicuin79.dll" "$dll_dir/libicudt79.dll" "${install_name}"
 cp "$dll_dir/libb2-1.dll" "$dll_dir/libdouble-conversion.dll" "$dll_dir/libpcre2-16-0.dll" "$dll_dir/libbz2-1.dll" "${install_name}"
-cp "$dll_dir/libpcre2-8-0.dll" "$dll_dir/libgraphite2.dll" "$dll_dir/libintl-8.dll" "${install_name}"
+cp "$dll_dir/libpcre2-8-0.dll" "$dll_dir/libgraphite2.dll" "$dll_dir/libintl-8.dll" "$dll_dir/libiconv-2.dll" "${install_name}"
 # GLib's UCRT64 package names the runtime with the -0 ABI suffix.
 cp "$dll_dir/libglib-2.0-0.dll" "${install_name}"
 # Keep the unsuffixed filename too for builds/components that request it.

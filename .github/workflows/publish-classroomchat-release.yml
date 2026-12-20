@@ -1,6 +1,11 @@
 name: Publish Veyon Plus Classroom Chat release
 
 on:
+  push:
+    branches:
+      - rebase/veyon-4.11.7-classroomchat
+    paths:
+      - '.github/workflows/publish-classroomchat-release.yml'
   workflow_dispatch:
     inputs:
       artifact_run_id:
@@ -27,14 +32,14 @@ jobs:
         with:
           name: Veyon-4.11.7-ClassroomChat-Installer-Windows-x64
           path: release-input
-          run-id: ${{ inputs.artifact_run_id }}
+          run-id: ${{ inputs.artifact_run_id || '50643195343' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Package installer as a release ZIP
         shell: pwsh
         run: |
           $installer = Get-ChildItem -Path release-input -Filter '*setup.exe' -File -Recurse | Select-Object -First 1
-          if (-not $installer) { throw 'Installer EXE non trovato nell\'artifact selezionato.' }
+          if (-not $installer) { throw "Installer EXE non trovato nell'artifact selezionato." }
           $releaseDir = 'release-assets'
           New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
           $zipPath = Join-Path $releaseDir 'Veyon-Plus-4.11.7-ClassroomChat-Windows-x64.zip'
@@ -45,7 +50,7 @@ jobs:
       - name: Create draft GitHub Release and attach ZIP
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag_name }}
+          tag_name: ${{ inputs.tag_name || 'veyon-plus-4.11.7-classroomchat' }}
           target_commitish: rebase/veyon-4.11.7-classroomchat
           name: Veyon Plus 4.11.7 – Classroom Chat (Windows x64)
           draft: true

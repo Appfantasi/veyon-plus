@@ -123,6 +123,7 @@ private:
 	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
 	void refreshMasterTranscript();
 	void exportMasterTranscript();
+	bool persistMasterConversationAdministration();
 	void setMasterConversationSuspended(bool suspended);
 	void setMasterConversationClosed(bool closed);
 	bool addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);

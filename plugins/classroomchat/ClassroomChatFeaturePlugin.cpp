@@ -1486,6 +1486,19 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 	{
 		return;
 	}
+	const auto previousStatus = m_masterHelpRequestStatuses.value(requestId, tr("IN ATTESA"));
+	m_masterHelpRequestStatuses.insert(requestId, status);
+	if (persistMasterHelpRequests() == false)
+	{
+		m_masterHelpRequestStatuses.insert(requestId, previousStatus);
+		qWarning() << "Classroom Chat: help request status was not changed because persistence failed.";
+		return;
+	}
+
+	item->setData(Qt::UserRole + 2, status);
+	item->setText(QStringLiteral("[%1] %2 — %3").arg(status, computerName, requestText));
+	item->setToolTip(QStringLiteral("%1\\n%2 — %3").arg(status, computerName, requestText));
+
 	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 	{
 		if (controlInterface && controlInterface->computerName() == computerName)
@@ -1496,11 +1509,6 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 			break;
 		}
 	}
-	item->setData(Qt::UserRole + 2, status);
-	m_masterHelpRequestStatuses.insert(requestId, status);
-	persistMasterHelpRequests();
-	item->setText(QStringLiteral("[%1] %2 — %3").arg(status, computerName, requestText));
-	item->setToolTip(QStringLiteral("%1\\n%2 — %3").arg(status, computerName, requestText));
 }
 
 

@@ -24,6 +24,11 @@
 #include <QStyle>
 #include <QSettings>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QSaveFile>
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QPushButton>
@@ -416,6 +421,13 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	groupControls->addWidget(renameGroupButton);
 	groupControls->addWidget(deleteGroupButton);
 	layout->addLayout(groupControls);
+	auto groupTransferControls = new QHBoxLayout;
+	auto exportGroupsButton = new QPushButton(tr("Esporta gruppi"), dialog);
+	auto importGroupsButton = new QPushButton(tr("Importa gruppi"), dialog);
+	groupTransferControls->addWidget(exportGroupsButton);
+	groupTransferControls->addWidget(importGroupsButton);
+	groupTransferControls->addStretch(1);
+	layout->addLayout(groupTransferControls);
 
 	auto globalChatControls = new QHBoxLayout;
 	auto disableClassChatButton = new QPushButton(tr("Disattiva chat per la classe"), dialog);
@@ -828,6 +840,126 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				QMessageBox::information(m_masterDialog, tr("Gruppi"),
 					tr("Il gruppo '%1' è stato rinominato in '%2'.").arg(oldName, newName));
 			});
+	connect(exportGroupsButton, &QPushButton::clicked, this, [this]() {
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		const auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+		if (groups.isEmpty() || groups.size() > 500) {
+			QMessageBox::information(m_masterDialog, tr("Esporta gruppi"),
+				groups.isEmpty() ? tr("Non ci sono gruppi salvati.") : tr("Il limite è di 500 gruppi per file."));
+			return;
+		}
+		QJsonArray groupArray;
+		for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
+			const auto name = it.key().trimmed();
+			const auto computers = it.value().toStringList();
+			if (name.isEmpty() || name.size() > 64 || computers.isEmpty() || computers.size() > 256) {
+				QMessageBox::warning(m_masterDialog, tr("Esporta gruppi"), tr("Il gruppo '%1' contiene dati non validi o supera 256 PC.").arg(it.key()));
+				return;
+			}
+			QJsonArray members;
+			QSet<QString> unique;
+			for (const auto& computer : computers) {
+				const auto normalized = computer.trimmed();
+				if (normalized.isEmpty() || unique.contains(normalized)) {
+					QMessageBox::warning(m_masterDialog, tr("Esporta gruppi"), tr("Il gruppo '%1' contiene nomi PC vuoti o duplicati.").arg(it.key()));
+					return;
+				}
+				unique.insert(normalized);
+				members.append(normalized);
+			}
+			QJsonObject group; group.insert(QStringLiteral("name"), name); group.insert(QStringLiteral("computers"), members);
+			groupArray.append(group);
+		}
+		QJsonObject root;
+		root.insert(QStringLiteral("format"), QStringLiteral("veyon-plus-classroom-chat-groups"));
+		root.insert(QStringLiteral("version"), 1);
+		root.insert(QStringLiteral("groups"), groupArray);
+		const auto path = QFileDialog::getSaveFileName(m_masterDialog, tr("Esporta gruppi"),
+			QStringLiteral("veyon-plus-classroom-groups.json"), tr("File JSON (*.json)"));
+		if (path.isEmpty()) return;
+		QSaveFile file(path);
+		if (!file.open(QIODevice::WriteOnly)) {
+			QMessageBox::warning(m_masterDialog, tr("Esporta gruppi"), tr("Impossibile creare il file: %1").arg(file.errorString()));
+			return;
+		}
+		const auto data = QJsonDocument(root).toJson(QJsonDocument::Indented);
+		if (file.write(data) != data.size() || !file.commit()) {
+			QMessageBox::warning(m_masterDialog, tr("Esporta gruppi"), tr("Esportazione incompleta: %1").arg(file.errorString()));
+			return;
+		}
+		QMessageBox::information(m_masterDialog, tr("Esporta gruppi"), tr("Esportati %1 gruppi.").arg(groupArray.size()));
+	});
+
+	connect(importGroupsButton, &QPushButton::clicked, this, [this, loadSavedGroups]() {
+		const auto path = QFileDialog::getOpenFileName(m_masterDialog, tr("Importa gruppi"), QString(), tr("File JSON (*.json)"));
+		if (path.isEmpty()) return;
+		QFile file(path);
+		if (!file.open(QIODevice::ReadOnly) || file.size() <= 0 || file.size() > 2 * 1024 * 1024) {
+			QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("File non leggibile, vuoto o superiore a 2 MB."));
+			return;
+		}
+		QJsonParseError error;
+		const auto document = QJsonDocument::fromJson(file.readAll(), &error);
+		file.close();
+		if (error.error != QJsonParseError::NoError || !document.isObject()) {
+			QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("JSON non valido: %1").arg(error.errorString()));
+			return;
+		}
+		const auto root = document.object();
+		if (root.value(QStringLiteral("format")).toString() != QStringLiteral("veyon-plus-classroom-chat-groups") ||
+			root.value(QStringLiteral("version")).toInt(-1) != 1 || !root.value(QStringLiteral("groups")).isArray()) {
+			QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Formato o versione non supportati."));
+			return;
+		}
+		const auto array = root.value(QStringLiteral("groups")).toArray();
+		if (array.isEmpty() || array.size() > 500) {
+			QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Il file deve contenere da 1 a 500 gruppi."));
+			return;
+		}
+		QMap<QString, QStringList> imported;
+		for (const auto& value : array) {
+			if (!value.isObject()) { QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Voce gruppo non valida.")); return; }
+			const auto object = value.toObject();
+			const auto name = object.value(QStringLiteral("name")).toString().trimmed();
+			const auto members = object.value(QStringLiteral("computers")).toArray();
+			if (name.isEmpty() || name.size() > 64 || imported.contains(name) || members.isEmpty() || members.size() > 256) {
+				QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Nome gruppo duplicato/non valido o numero PC non consentito: %1").arg(name));
+				return;
+			}
+			QStringList computers; QSet<QString> unique;
+			for (const auto& member : members) {
+				if (!member.isString()) { QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Nome PC non testuale nel gruppo '%1'.").arg(name)); return; }
+				const auto computer = member.toString().trimmed();
+				if (computer.isEmpty() || unique.contains(computer)) { QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Nomi PC vuoti o duplicati nel gruppo '%1'.").arg(name)); return; }
+				unique.insert(computer); computers.append(computer);
+			}
+			imported.insert(name, computers);
+		}
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+		QStringList conflicts;
+		for (auto it = imported.cbegin(); it != imported.cend(); ++it) if (groups.contains(it.key())) conflicts.append(it.key());
+		const bool replace = !conflicts.isEmpty() && QMessageBox::question(m_masterDialog, tr("Gruppi già esistenti"),
+			tr("%1 gruppi esistono già. Sostituirli? Se scegli No, saranno mantenuti e verranno importati solo i nuovi gruppi.").arg(conflicts.size()),
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
+		const auto original = groups;
+		int count = 0;
+		for (auto it = imported.cbegin(); it != imported.cend(); ++it) {
+			if (groups.contains(it.key()) && !replace) continue;
+			groups.insert(it.key(), it.value()); ++count;
+		}
+		if (groups.size() > 500) { QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Il totale supererebbe 500 gruppi. Nessuna modifica salvata.")); return; }
+		if (count == 0) { QMessageBox::information(m_masterDialog, tr("Importa gruppi"), tr("Nessun nuovo gruppo da importare.")); return; }
+		settings.setValue(QStringLiteral("classroomChat/groups"), groups); settings.sync();
+		if (settings.status() != QSettings::NoError) {
+			settings.setValue(QStringLiteral("classroomChat/groups"), original); settings.sync();
+			QMessageBox::warning(m_masterDialog, tr("Importa gruppi"), tr("Salvataggio non riuscito; ripristino delle impostazioni precedenti tentato."));
+			return;
+		}
+		loadSavedGroups();
+		QMessageBox::information(m_masterDialog, tr("Importa gruppi"), tr("Importati %1 gruppi. La disponibilità dei PC sarà verificata al caricamento del gruppo.").arg(count));
+	});
+
 	connect(groupSelector, qOverload<int>(&QComboBox::currentIndexChanged), this,
 			[this, groupSelector, roster, studentSelector]() {
 				const auto groupName = groupSelector->currentData().toString();

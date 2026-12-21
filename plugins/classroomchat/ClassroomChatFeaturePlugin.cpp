@@ -451,6 +451,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto unblockStudentRepliesButton = new QPushButton(tr("Consenti risposte selezionati"), dialog);
 	auto blockTeacherMessagesButton = new QPushButton(tr("Blocca ricezione docente"), dialog);
 	auto unblockTeacherMessagesButton = new QPushButton(tr("Consenti ricezione docente"), dialog);
+	auto resetStudentPermissionsButton = new QPushButton(tr("Ripristina autorizzazioni selezionati"), dialog);
 	auto closeSelectedButton = new QPushButton(tr("Chiudi selezionati"), dialog);
 	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
 	rosterControls->addWidget(pauseSelectedButton);
@@ -469,6 +470,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	studentReplyControls->addWidget(unblockStudentRepliesButton);
 	studentReplyControls->addWidget(blockTeacherMessagesButton);
 	studentReplyControls->addWidget(unblockTeacherMessagesButton);
+	studentReplyControls->addWidget(resetStudentPermissionsButton);
 	layout->addLayout(studentReplyControls);
 	layout->addLayout(studentAdminControls);
 
@@ -689,6 +691,69 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(unblockStudentRepliesButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::UnblockStudentReplies); });
 	connect(blockTeacherMessagesButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::BlockTeacherMessages); });
 	connect(unblockTeacherMessagesButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::UnblockTeacherMessages); });
+	connect(resetStudentPermissionsButton, &QPushButton::clicked, this, [this, roster, persistStudentAdministration]() {
+		const auto selectedItems = roster->selectedItems();
+		if (selectedItems.isEmpty())
+		{
+			QMessageBox::information(m_masterDialog, tr("Gestione studenti"),
+				tr("Seleziona uno o più studenti da ripristinare."));
+			return;
+		}
+		if (QMessageBox::question(m_masterDialog, tr("Ripristina autorizzazioni"),
+			tr("Riabilitare chat, scrittura, risposte e ricezione dei messaggi del docente per tutti i PC selezionati?"),
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		{
+			return;
+		}
+		const auto previousDisabledStudents = m_masterStudentChatDisabled;
+		const auto previousBlockedStudents = m_masterStudentWritingBlocked;
+		const auto previousBlockedReplyStudents = m_masterStudentRepliesBlocked;
+		const auto previousBlockedTeacherMessageStudents = m_masterTeacherMessagesBlocked;
+		QStringList affectedComputers;
+		for (auto* item : selectedItems)
+		{
+			const auto computerName = item ? item->data(Qt::UserRole).toString() : QString();
+			if (computerName.isEmpty() || affectedComputers.contains(computerName)) continue;
+			affectedComputers.append(computerName);
+			m_masterStudentChatDisabled.remove(computerName);
+			m_masterStudentWritingBlocked.remove(computerName);
+			m_masterStudentRepliesBlocked.remove(computerName);
+			m_masterTeacherMessagesBlocked.remove(computerName);
+		}
+		if (affectedComputers.isEmpty()) return;
+		if (persistStudentAdministration() == false)
+		{
+			m_masterStudentChatDisabled = previousDisabledStudents;
+			m_masterStudentWritingBlocked = previousBlockedStudents;
+			m_masterStudentRepliesBlocked = previousBlockedReplyStudents;
+			m_masterTeacherMessagesBlocked = previousBlockedTeacherMessageStudents;
+			QMessageBox::warning(m_masterDialog, tr("Gestione studenti"),
+				tr("Impossibile salvare il ripristino. Nessun comando è stato inviato."));
+			return;
+		}
+		const QList<Command> resetCommands{
+			Command::EnableStudentChat,
+			Command::UnblockStudentWriting,
+			Command::UnblockStudentReplies,
+			Command::UnblockTeacherMessages
+		};
+		for (const auto& computerName : affectedComputers)
+		{
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (!controlInterface || controlInterface->computerName() != computerName) continue;
+				for (const auto command : resetCommands)
+				{
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
+						.addArgument(Argument::Status, QStringLiteral("REQUEST")));
+				}
+				break;
+			}
+		}
+		refreshClassroomChatRoster(roster, m_masterStudentChatDisabled, m_masterStudentWritingBlocked,
+			m_masterStudentRepliesBlocked, m_masterTeacherMessagesBlocked, m_masterSuspendedComputers, m_masterClosedComputers);
+		refreshMasterTranscript();
+	});
 
 	connect(enableClassChatButton, &QPushButton::clicked, this, [this]() {
 		const auto previousState = m_masterChatGloballyDisabled;

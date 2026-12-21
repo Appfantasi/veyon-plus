@@ -626,8 +626,22 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		}
 		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 		auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+		if (groups.contains(groupName) &&
+			QMessageBox::question(m_masterDialog, tr("Sovrascrivi gruppo"),
+				tr("Il gruppo '%1' esiste già. Sostituire i suoi membri?").arg(groupName),
+				QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		{
+			return;
+		}
 		groups.insert(groupName, computers);
 		settings.setValue(QStringLiteral("classroomChat/groups"), groups);
+		settings.sync();
+		if (settings.status() != QSettings::NoError)
+		{
+			QMessageBox::warning(m_masterDialog, tr("Gruppi"),
+				tr("Impossibile salvare il gruppo. Verifica le autorizzazioni e lo spazio disponibile."));
+			return;
+		}
 		loadSavedGroups();
 		QMessageBox::information(m_masterDialog, tr("Gruppi"),
 			tr("Gruppo '%1' salvato con %2 PC.").arg(groupName).arg(computers.size()));
@@ -732,6 +746,13 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
 			groups.remove(groupName);
 			settings.setValue(QStringLiteral("classroomChat/groups"), groups);
+			settings.sync();
+			if (settings.status() != QSettings::NoError)
+			{
+				QMessageBox::warning(m_masterDialog, tr("Gruppi"),
+					tr("Impossibile eliminare il gruppo."));
+				return;
+			}
 			loadSavedGroups();
 			const auto allIndex = studentSelector->findData(QStringLiteral("__all_selected__"));
 			if (allIndex >= 0) studentSelector->setCurrentIndex(allIndex);

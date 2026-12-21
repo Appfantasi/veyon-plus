@@ -1995,6 +1995,12 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	{
 	case Command::OpenConversation:
 	{
+		// Enforce class and per-student chat restrictions before creating a conversation.
+		// The student UI is not an authorization boundary: reject the request here too.
+		if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled)
+		{
+			return true;
+		}
 		if (m_conversationContexts.size() >= MaximumActiveConversations &&
 			m_conversationContexts.contains(conversationId) == false)
 		{

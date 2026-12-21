@@ -2057,7 +2057,7 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 		? tr("Conversazione chiusa dal docente.")
 		: tr("Conversazione riaperta dal docente."));
 	refreshClassroomChatRoster(m_masterRoster, m_masterStudentChatDisabled, m_masterStudentWritingBlocked,
-		m_masterSuspendedComputers, m_masterClosedComputers);
+		m_masterStudentRepliesBlocked, m_masterSuspendedComputers, m_masterClosedComputers);
 	refreshMasterTranscript();
 }
 

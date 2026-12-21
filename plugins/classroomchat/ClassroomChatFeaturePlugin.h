@@ -146,6 +146,8 @@ private:
 
 	QPointer<QDialog> m_masterDialog;
 	QPointer<QTextEdit> m_masterTranscript;
+	QPointer<QLineEdit> m_masterHistorySearch;
+	QPointer<QLineEdit> m_masterHistoryDate;
 	QPointer<QComboBox> m_masterStudentSelector;
 	QPointer<QListWidget> m_masterRoster;
 	QPointer<QListWidget> m_masterHelpQueue;

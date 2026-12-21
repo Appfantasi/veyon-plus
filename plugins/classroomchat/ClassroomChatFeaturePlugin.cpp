@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QDate>
 #include <QTimer>
 #include <QCryptographicHash>
 #include <QDebug>
@@ -437,6 +438,20 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	globalChatControls->addStretch(1);
 	layout->addLayout(globalChatControls);
 
+	auto historyFilterLayout = new QHBoxLayout;
+	auto historySearch = new QLineEdit(dialog);
+	historySearch->setPlaceholderText(tr("Cerca nella cronologia per testo o studente..."));
+	historySearch->setClearButtonEnabled(true);
+	auto historyDate = new QLineEdit(dialog);
+	historyDate->setMaximumWidth(130);
+	historyDate->setPlaceholderText(tr("Data AAAA-MM-GG"));
+	historyDate->setClearButtonEnabled(true);
+	auto clearHistoryFiltersButton = new QPushButton(tr("Azzera filtri"), dialog);
+	historyFilterLayout->addWidget(historySearch, 1);
+	historyFilterLayout->addWidget(historyDate);
+	historyFilterLayout->addWidget(clearHistoryFiltersButton);
+	layout->addLayout(historyFilterLayout);
+
 	auto conversationLayout = new QHBoxLayout;
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
@@ -485,6 +500,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 	m_masterDialog = dialog;
 	m_masterTranscript = transcript;
+	m_masterHistorySearch = historySearch;
+	m_masterHistoryDate = historyDate;
 	m_masterHelpQueue = helpQueue;
 	m_masterInput = input;
 	m_masterSendButton = sendButton;
@@ -653,6 +670,16 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	});
 	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
 			this, [this](int) { refreshMasterTranscript(); });
+	connect(historySearch, &QLineEdit::textChanged, this, [this](const QString&) {
+		refreshMasterTranscript();
+	});
+	connect(historyDate, &QLineEdit::textChanged, this, [this](const QString&) {
+		refreshMasterTranscript();
+	});
+	connect(clearHistoryFiltersButton, &QPushButton::clicked, this, [historySearch, historyDate]() {
+		historySearch->clear();
+		historyDate->clear();
+	});
 	const auto refreshRoster = [this, roster]() {
 		for (int row = 0; row < roster->count(); ++row)
 		{
@@ -1542,6 +1569,34 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	else
 	{
 		lines = m_masterStudentTranscripts.value(selectedComputer);
+	}
+	const auto searchText = m_masterHistorySearch ? m_masterHistorySearch->text().trimmed() : QString();
+	const auto dateText = m_masterHistoryDate ? m_masterHistoryDate->text().trimmed() : QString();
+	const bool validDateFilter = dateText.isEmpty() || QDate::fromString(dateText, Qt::ISODate).isValid();
+	if (searchText.isEmpty() == false || dateText.isEmpty() == false)
+	{
+		QStringList filteredLines;
+		for (const auto& line : std::as_const(lines))
+		{
+			if (line.startsWith(QStringLiteral("===== ")) && dateText.isEmpty())
+			{
+				if (searchText.isEmpty() || line.contains(searchText, Qt::CaseInsensitive))
+				{
+					filteredLines.append(line);
+				}
+				continue;
+			}
+			if (validDateFilter == false ||
+				(dateText.isEmpty() == false && line.startsWith(QStringLiteral("[%1]").arg(dateText))) ||
+				(dateText.isEmpty() && line.startsWith(QStringLiteral("====="))))
+			{
+				if (searchText.isEmpty() || line.contains(searchText, Qt::CaseInsensitive))
+				{
+					filteredLines.append(line);
+				}
+			}
+		}
+		lines = filteredLines;
 	}
 	m_masterTranscript->setPlainText(lines.join(QLatin1Char('\n')));
 	m_masterTranscript->moveCursor(QTextCursor::End);

@@ -1146,6 +1146,11 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 			appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
 			m_studentInput->clear();
 		}
+		else
+		{
+			removeStudentHelpRequestId(requestId);
+			appendStudentMessage(tr("Sistema"), tr("Impossibile inviare la richiesta di aiuto. Riprova."));
+		}
 		return;
 	}
 
@@ -1201,6 +1206,11 @@ void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 	{
 		appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
 		m_studentInput->clear();
+	}
+	else
+	{
+		removeStudentHelpRequestId(requestId);
+		appendStudentMessage(tr("Sistema"), tr("Impossibile inviare la richiesta di aiuto. Riprova."));
 	}
 }
 
@@ -1567,6 +1577,26 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 			break;
 		}
 	}
+}
+
+
+bool ClassroomChatFeaturePlugin::removeStudentHelpRequestId(const QUuid& requestId)
+{
+	if (requestId.isNull() || m_studentHelpRequestIds.contains(requestId) == false)
+	{
+		return true;
+	}
+
+	m_studentHelpRequestIds.remove(requestId);
+	if (persistStudentHelpRequestIds())
+	{
+		return true;
+	}
+
+	// Keep the in-memory state consistent with disk if the rollback cannot be saved.
+	m_studentHelpRequestIds.insert(requestId);
+	qWarning() << "Classroom Chat: unable to roll back an unsent help request identifier.";
+	return false;
 }
 
 

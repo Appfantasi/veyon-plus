@@ -2553,6 +2553,24 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	}
 
 	const auto command = message.command<Command>();
+	const bool isAdministrativeCommand =
+		command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
+		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
+		command == Command::BlockStudentReplies || command == Command::UnblockStudentReplies ||
+		command == Command::BlockTeacherMessages || command == Command::UnblockTeacherMessages ||
+		command == Command::DisableClassChat || command == Command::EnableClassChat;
+	if (isAdministrativeCommand &&
+		message.argument(Argument::Status).toString() == QStringLiteral("REQUEST") &&
+		m_pendingAdministrationContexts.size() >= 256)
+	{
+		// Never evict an in-flight request: the worker may still apply its queued command.
+		// Reject new requests explicitly so the Master cannot wait for an acknowledgement
+		// whose context was silently discarded.
+		server.sendFeatureMessageReply(messageContext,
+			FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
+				.addArgument(Argument::Status, QStringLiteral("ERROR:%1").arg(static_cast<int>(command))));
+		return true;
+	}
 	if (command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
 		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
 		command == Command::BlockStudentReplies || command == Command::UnblockStudentReplies ||
@@ -2596,8 +2614,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		{
 			const auto requestId = QUuid::createUuid();
 			workerMessage.addArgument(Argument::RequestId, requestId);
-			if (m_pendingAdministrationContexts.size() >= 256)
-				m_pendingAdministrationContexts.erase(m_pendingAdministrationContexts.begin());
 			m_pendingAdministrationContexts.insert(requestId, messageContext);
 			server.sendFeatureMessageReply(messageContext,
 				FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
@@ -2630,8 +2646,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		{
 			const auto requestId = QUuid::createUuid();
 			workerMessage.addArgument(Argument::RequestId, requestId);
-			if (m_pendingAdministrationContexts.size() >= 256)
-				m_pendingAdministrationContexts.erase(m_pendingAdministrationContexts.begin());
 			m_pendingAdministrationContexts.insert(requestId, messageContext);
 			server.sendFeatureMessageReply(messageContext,
 				FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}

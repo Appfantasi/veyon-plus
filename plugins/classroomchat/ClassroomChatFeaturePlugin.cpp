@@ -478,6 +478,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	conversationControls->addWidget(reopenButton);
 	auto exportButton = new QPushButton(tr("Esporta conversazione"), dialog);
 	conversationControls->addWidget(exportButton);
+	auto exportArchiveButton = new QPushButton(tr("Esporta archivio completo"), dialog);
+	conversationControls->addWidget(exportArchiveButton);
 	conversationControls->addStretch(1);
 	layout->addLayout(conversationControls);
 
@@ -595,6 +597,60 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(closeButton, &QPushButton::clicked, this, [this]() { setMasterConversationClosed(true); });
 	connect(reopenButton, &QPushButton::clicked, this, [this]() { setMasterConversationClosed(false); });
 	connect(exportButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::exportMasterTranscript);
+	connect(exportArchiveButton, &QPushButton::clicked, this, [this]() {
+		if (m_masterDialog == nullptr || m_masterStudentTranscripts.isEmpty())
+		{
+			QMessageBox::information(m_masterDialog, tr("Esporta archivio"), tr("Non ci sono conversazioni archiviate da esportare."));
+			return;
+		}
+		QJsonArray conversations;
+		int totalMessages = 0;
+		for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
+		{
+			if (it.value().isEmpty()) continue;
+			QJsonArray messages;
+			for (const auto& entry : it.value()) messages.append(entry);
+			totalMessages += messages.size();
+			QJsonObject conversation;
+			conversation.insert(QStringLiteral("computer"), it.key() == QStringLiteral("__system__")
+				? QStringLiteral("SYSTEM") : it.key());
+			conversation.insert(QStringLiteral("messages"), messages);
+			conversations.append(conversation);
+		}
+		if (conversations.isEmpty())
+		{
+			QMessageBox::information(m_masterDialog, tr("Esporta archivio"), tr("Non ci sono messaggi da esportare."));
+			return;
+		}
+		QJsonObject root;
+		root.insert(QStringLiteral("format"), QStringLiteral("veyon-plus-classroom-chat-archive"));
+		root.insert(QStringLiteral("version"), 1);
+		root.insert(QStringLiteral("exportedAt"), QDateTime::currentDateTime().toString(Qt::ISODate));
+		root.insert(QStringLiteral("totalMessages"), totalMessages);
+		root.insert(QStringLiteral("conversations"), conversations);
+		const auto data = QJsonDocument(root).toJson(QJsonDocument::Indented);
+		constexpr qsizetype MaximumArchiveExportBytes = 10 * 1024 * 1024;
+		if (data.size() > MaximumArchiveExportBytes)
+		{
+			QMessageBox::warning(m_masterDialog, tr("Esporta archivio"),
+				tr("L'archivio supera il limite di esportazione di 10 MB. Esporta le singole conversazioni."));
+			return;
+		}
+		const auto defaultName = QStringLiteral("ClassroomChat_Archivio_%1.json")
+			.arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss")));
+		const auto outputPath = QFileDialog::getSaveFileName(m_masterDialog, tr("Esporta archivio completo"),
+			defaultName, tr("Archivio JSON (*.json)"));
+		if (outputPath.isEmpty()) return;
+		QSaveFile outputFile(outputPath);
+		if (!outputFile.open(QIODevice::WriteOnly) || outputFile.write(data) != data.size() || !outputFile.commit())
+		{
+			QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
+				tr("Impossibile salvare l'archivio: %1").arg(outputFile.errorString()));
+			return;
+		}
+		QMessageBox::information(m_masterDialog, tr("Esportazione completata"),
+			tr("Esportate %1 conversazioni e %2 messaggi.").arg(conversations.size()).arg(totalMessages));
+	});
 	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
 			this, [this](int) { refreshMasterTranscript(); });
 	const auto refreshRoster = [this, roster]() {

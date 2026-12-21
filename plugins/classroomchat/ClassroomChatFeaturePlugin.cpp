@@ -723,49 +723,90 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	const auto applyRosterAction = [this, roster, refreshRoster](Command command) {
 		const auto selectedItems = roster->selectedItems();
 		if (selectedItems.isEmpty()) return;
+
 		for (auto* item : selectedItems)
 		{
 			const auto computerName = item->data(Qt::UserRole).toString();
-			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			if (computerName.isEmpty()) continue;
+
+			ComputerControlInterface::Pointer controlInterface;
+			for (const auto& candidate : std::as_const(m_masterComputerInterfaces))
 			{
-				if (!controlInterface || controlInterface->computerName() != computerName) continue;
-				if (command == Command::PauseConversation || command == Command::ResumeConversation)
+				if (candidate && candidate->computerName() == computerName)
 				{
-					const auto conversationId = m_masterConversationIds.value(computerName);
-					if (conversationId.isNull() || m_masterClosedComputers.contains(computerName)) break;
-					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
-						.addArgument(Argument::ConversationId, conversationId));
-					if (command == Command::PauseConversation) m_masterSuspendedComputers.insert(computerName);
-					(void) persistMasterConversationAdministration();
-					else m_masterSuspendedComputers.remove(computerName);
-					(void) persistMasterConversationAdministration();
+					controlInterface = candidate;
+					break;
 				}
-				else if (command == Command::CloseConversation)
+			}
+
+			const auto previousSuspended = m_masterSuspendedComputers;
+			const auto previousClosed = m_masterClosedComputers;
+			bool stateChanged = false;
+
+			if (command == Command::PauseConversation)
+			{
+				if (m_masterClosedComputers.contains(computerName) ||
+					m_masterSuspendedComputers.contains(computerName)) continue;
+				m_masterSuspendedComputers.insert(computerName);
+				stateChanged = true;
+			}
+			else if (command == Command::ResumeConversation)
+			{
+				if (!m_masterSuspendedComputers.contains(computerName)) continue;
+				m_masterSuspendedComputers.remove(computerName);
+				stateChanged = true;
+			}
+			else if (command == Command::CloseConversation)
+			{
+				if (m_masterClosedComputers.contains(computerName)) continue;
+				m_masterClosedComputers.insert(computerName);
+				m_masterSuspendedComputers.remove(computerName);
+				stateChanged = true;
+			}
+			else if (command == Command::OpenConversation)
+			{
+				if (!m_masterClosedComputers.contains(computerName)) continue;
+				m_masterClosedComputers.remove(computerName);
+				m_masterSuspendedComputers.remove(computerName);
+				stateChanged = true;
+			}
+			else
+			{
+				continue;
+			}
+
+			if (stateChanged && !persistMasterConversationAdministration())
+			{
+				m_masterSuspendedComputers = previousSuspended;
+				m_masterClosedComputers = previousClosed;
+				if (m_masterDialog)
 				{
-					const auto conversationId = m_masterConversationIds.value(computerName);
-					if (!conversationId.isNull() && !m_masterClosedComputers.contains(computerName))
-					{
-						controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
-							.addArgument(Argument::ConversationId, conversationId));
-						m_masterClosedComputers.insert(computerName);
-					(void) persistMasterConversationAdministration();
-						m_masterSuspendedComputers.remove(computerName);
-						appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
-					}
+					QMessageBox::warning(m_masterDialog, tr("Classroom Chat"),
+						tr("Impossibile salvare lo stato amministrativo della conversazione di %1.").arg(computerName));
 				}
-				else if (command == Command::OpenConversation && m_masterClosedComputers.contains(computerName))
-				{
-					const auto conversationId = QUuid::createUuid();
-					m_masterConversationIds.insert(computerName, conversationId);
-					m_masterClosedComputers.remove(computerName);
-					(void) persistMasterConversationAdministration();
-					m_masterSuspendedComputers.remove(computerName);
-					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
-						.addArgument(Argument::ConversationId, conversationId)
-						.addArgument(Argument::Sender, QStringLiteral("Docente")));
-					appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione riaperta dal docente."));
-				}
-				break;
+				continue;
+			}
+
+			auto conversationId = m_masterConversationIds.value(computerName);
+			if (command == Command::OpenConversation && controlInterface && conversationId.isNull())
+			{
+				conversationId = QUuid::createUuid();
+				m_masterConversationIds.insert(computerName, conversationId);
+			}
+			if (controlInterface && !conversationId.isNull())
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Sender, QStringLiteral("Docente")));
+			}
+
+			if (command == Command::CloseConversation)
+			{
+				appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
+			}
+			else if (command == Command::OpenConversation)
+			{
+				appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione riaperta dal docente."));
 			}
 		}
 		refreshRoster();
@@ -1823,25 +1864,37 @@ void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
 		return;
 	}
 
+	const auto previousSuspended = m_masterSuspendedComputers;
+	if (suspended)
+	{
+		m_masterSuspendedComputers.insert(computerName);
+	}
+	else
+	{
+		m_masterSuspendedComputers.remove(computerName);
+	}
+	if (!persistMasterConversationAdministration())
+	{
+		m_masterSuspendedComputers = previousSuspended;
+		if (m_masterDialog)
+		{
+			QMessageBox::warning(m_masterDialog, tr("Classroom Chat"),
+				tr("Impossibile salvare lo stato di sospensione della conversazione."));
+		}
+		return;
+	}
+
 	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 	{
 		if (controlInterface && controlInterface->computerName() == computerName)
 		{
-			const auto command = suspended ? Command::PauseConversation : Command::ResumeConversation;
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
-					.addArgument(Argument::ConversationId, conversationId));
-			if (suspended)
-			{
-				m_masterSuspendedComputers.insert(computerName);
-			}
-			else
-			{
-				m_masterSuspendedComputers.remove(computerName);
-			}
-			refreshMasterTranscript();
-			return;
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+				suspended ? Command::PauseConversation : Command::ResumeConversation}
+				.addArgument(Argument::ConversationId, conversationId));
+			break;
 		}
 	}
+	refreshMasterTranscript();
 }
 
 
@@ -1864,44 +1917,50 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 		return;
 	}
 
-	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	const auto previousSuspended = m_masterSuspendedComputers;
+	const auto previousClosed = m_masterClosedComputers;
+	QUuid conversationId = m_masterConversationIds.value(computerName);
+
+	if (closed)
 	{
-		if (controlInterface == nullptr || controlInterface->computerName() != computerName)
-		{
-			continue;
-		}
+		if (conversationId.isNull()) return;
+		m_masterClosedComputers.insert(computerName);
+		m_masterSuspendedComputers.remove(computerName);
+	}
+	else
+	{
+		conversationId = QUuid::createUuid();
+		m_masterConversationIds.insert(computerName, conversationId);
+		m_masterClosedComputers.remove(computerName);
+		m_masterSuspendedComputers.remove(computerName);
+	}
 
-		if (closed)
+	if (!persistMasterConversationAdministration())
+	{
+		m_masterSuspendedComputers = previousSuspended;
+		m_masterClosedComputers = previousClosed;
+		if (m_masterDialog)
 		{
-			const auto conversationId = m_masterConversationIds.value(computerName);
-			if (conversationId.isNull())
-			{
-				return;
-			}
-
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
-				.addArgument(Argument::ConversationId, conversationId));
-			m_masterClosedComputers.insert(computerName);
-					(void) persistMasterConversationAdministration();
-			m_masterSuspendedComputers.remove(computerName);
-			appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
+			QMessageBox::warning(m_masterDialog, tr("Classroom Chat"),
+				tr("Impossibile salvare lo stato della conversazione."));
 		}
-		else
-		{
-			const auto conversationId = QUuid::createUuid();
-			m_masterConversationIds.insert(computerName, conversationId);
-			m_masterClosedComputers.remove(computerName);
-					(void) persistMasterConversationAdministration();
-			m_masterSuspendedComputers.remove(computerName);
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
-				.addArgument(Argument::ConversationId, conversationId)
-				.addArgument(Argument::Sender, QStringLiteral("Docente")));
-			appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione riaperta dal docente."));
-		}
-
-		refreshMasterTranscript();
 		return;
 	}
+
+	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	{
+		if (!controlInterface || controlInterface->computerName() != computerName) continue;
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			closed ? Command::CloseConversation : Command::OpenConversation}
+			.addArgument(Argument::ConversationId, conversationId)
+			.addArgument(Argument::Sender, QStringLiteral("Docente")));
+		break;
+	}
+
+	appendMasterMessage(computerName, tr("Sistema"), closed
+		? tr("Conversazione chiusa dal docente.")
+		: tr("Conversazione riaperta dal docente."));
+	refreshMasterTranscript();
 }
 
 

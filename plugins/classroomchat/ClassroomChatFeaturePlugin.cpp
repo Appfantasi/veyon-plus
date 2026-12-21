@@ -390,10 +390,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto rosterControls = new QHBoxLayout;
 	auto pauseSelectedButton = new QPushButton(tr("Sospendi selezionati"), dialog);
 	auto resumeSelectedButton = new QPushButton(tr("Riprendi selezionati"), dialog);
-	auto disableStudentChatButton = new QPushButton(tr("Disabilita chat studente"), dialog);
-	auto enableStudentChatButton = new QPushButton(tr("Riabilita chat studente"), dialog);
-	auto blockStudentWritingButton = new QPushButton(tr("Blocca scrittura"), dialog);
-	auto unblockStudentWritingButton = new QPushButton(tr("Sblocca scrittura"), dialog);
+	auto disableStudentChatButton = new QPushButton(tr("Disabilita chat selezionati"), dialog);
+	auto enableStudentChatButton = new QPushButton(tr("Riabilita chat selezionati"), dialog);
+	auto blockStudentWritingButton = new QPushButton(tr("Blocca scrittura selezionati"), dialog);
+	auto unblockStudentWritingButton = new QPushButton(tr("Sblocca scrittura selezionati"), dialog);
 	auto closeSelectedButton = new QPushButton(tr("Chiudi selezionati"), dialog);
 	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
 	rosterControls->addWidget(pauseSelectedButton);
@@ -547,38 +547,59 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	};
 	const auto applyStudentAdministration = [this, roster, persistStudentAdministration](Command command) {
 		const auto selectedItems = roster->selectedItems();
-		if (selectedItems.size() != 1) {
-			QMessageBox::information(m_masterDialog, tr("Gestione studente"), tr("Seleziona un solo studente per modificare le autorizzazioni individuali."));
+		if (selectedItems.isEmpty()) {
+			QMessageBox::information(m_masterDialog, tr("Gestione studenti"),
+				tr("Seleziona uno o più studenti per modificare le autorizzazioni."));
 			return;
 		}
-		const auto computerName = selectedItems.first()->data(Qt::UserRole).toString();
-		if (computerName.isEmpty()) return;
 		const auto previousDisabledStudents = m_masterStudentChatDisabled;
 		const auto previousBlockedStudents = m_masterStudentWritingBlocked;
 		const bool disablingChat = command == Command::DisableStudentChat;
 		const bool enablingChat = command == Command::EnableStudentChat;
 		const bool blockingWriting = command == Command::BlockStudentWriting;
-		if (disablingChat) m_masterStudentChatDisabled.insert(computerName);
-		if (enablingChat) m_masterStudentChatDisabled.remove(computerName);
-		if (blockingWriting) m_masterStudentWritingBlocked.insert(computerName);
-		if (command == Command::UnblockStudentWriting) m_masterStudentWritingBlocked.remove(computerName);
+		QStringList affectedComputers;
+		for (auto* item : selectedItems)
+		{
+			const auto computerName = item ? item->data(Qt::UserRole).toString() : QString();
+			if (computerName.isEmpty() || affectedComputers.contains(computerName)) continue;
+			affectedComputers.append(computerName);
+			if (disablingChat) m_masterStudentChatDisabled.insert(computerName);
+			if (enablingChat) m_masterStudentChatDisabled.remove(computerName);
+			if (blockingWriting) m_masterStudentWritingBlocked.insert(computerName);
+			if (command == Command::UnblockStudentWriting) m_masterStudentWritingBlocked.remove(computerName);
+		}
+		if (affectedComputers.isEmpty()) return;
 		if (persistStudentAdministration() == false)
 		{
 			m_masterStudentChatDisabled = previousDisabledStudents;
 			m_masterStudentWritingBlocked = previousBlockedStudents;
-			QMessageBox::warning(m_masterDialog, tr("Gestione studente"),
-				tr("Impossibile salvare le autorizzazioni. Nessun comando è stato inviato allo studente."));
+			QMessageBox::warning(m_masterDialog, tr("Gestione studenti"),
+				tr("Impossibile salvare le autorizzazioni. Nessun comando è stato inviato."));
 			return;
 		}
-		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces)) {
-			if (controlInterface && controlInterface->computerName() == computerName) {
-				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command});
-				break;
+		for (const auto& computerName : affectedComputers)
+		{
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (controlInterface && controlInterface->computerName() == computerName)
+				{
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command});
+					break;
+				}
 			}
 		}
-		selectedItems.first()->setText(QStringLiteral("%1 — %2").arg(computerName,
-			m_masterStudentChatDisabled.contains(computerName) ? tr("CHAT DISABILITATA") :
-			(m_masterStudentWritingBlocked.contains(computerName) ? tr("SCRITTURA BLOCCATA") : tr("ATTIVA"))));
+		for (auto* item : selectedItems)
+		{
+			if (item == nullptr) continue;
+			const auto computerName = item->data(Qt::UserRole).toString();
+			QStringList statuses;
+			if (m_masterStudentChatDisabled.contains(computerName)) statuses.append(tr("CHAT DISABILITATA"));
+			if (m_masterStudentWritingBlocked.contains(computerName)) statuses.append(tr("SCRITTURA BLOCCATA"));
+			if (m_masterSuspendedComputers.contains(computerName)) statuses.append(tr("SOSPESA"));
+			if (m_masterClosedComputers.contains(computerName)) statuses.append(tr("CHIUSA"));
+			if (statuses.isEmpty()) statuses.append(tr("ATTIVA"));
+			item->setText(QStringLiteral("%1 — %2").arg(computerName, statuses.join(QStringLiteral(" · "))));
+		}
 		refreshMasterTranscript();
 	};
 	connect(disableStudentChatButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::DisableStudentChat); });

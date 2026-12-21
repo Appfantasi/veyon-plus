@@ -56,7 +56,9 @@ public:
 		EnableStudentChat = 15,
 		BlockStudentWriting = 16,
 		UnblockStudentWriting = 17,
-		HelpRequestReceipt = 18
+		HelpRequestReceipt = 18,
+		BlockStudentReplies = 19,
+		UnblockStudentReplies = 20
 	};
 	Q_ENUM(Command)
 
@@ -196,10 +198,13 @@ private:
 	bool m_masterChatGloballyDisabled{false};
 	bool m_serverStudentChatDisabled{false};
 	bool m_serverStudentWritingBlocked{false};
+	bool m_serverStudentRepliesBlocked{false};
 	bool m_studentWritingBlocked{false};
+	bool m_studentRepliesBlocked{false};
 	bool m_studentChatIndividuallyDisabled{false};
 	QSet<QString> m_masterStudentChatDisabled;
 	QSet<QString> m_masterStudentWritingBlocked;
+	QSet<QString> m_masterStudentRepliesBlocked;
 	QMap<QUuid, QList<qint64>> m_conversationMessageTimes;
 	QList<qint64> m_helpRequestTimes;
 };

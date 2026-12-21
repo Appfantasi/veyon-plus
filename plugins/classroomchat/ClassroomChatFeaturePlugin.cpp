@@ -114,6 +114,7 @@ QString formatChatHistoryEntry(const QString& timestamp, const QString& sender, 
 void refreshClassroomChatRoster(QListWidget* roster,
 								const QSet<QString>& disabledChats,
 								const QSet<QString>& blockedWriting,
+								const QSet<QString>& blockedReplies,
 								const QSet<QString>& suspended,
 								const QSet<QString>& closed)
 {
@@ -138,6 +139,10 @@ void refreshClassroomChatRoster(QListWidget* roster,
 		if (blockedWriting.contains(computerName))
 		{
 			statuses.append(QCoreApplication::translate("ClassroomChatFeaturePlugin", "SCRITTURA BLOCCATA"));
+		}
+		if (blockedReplies.contains(computerName))
+		{
+			statuses.append(QCoreApplication::translate("ClassroomChatFeaturePlugin", "RISPOSTE BLOCCATE"));
 		}
 		if (suspended.contains(computerName))
 		{
@@ -263,6 +268,7 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 	m_serverChatGloballyDisabled = settings.value(QStringLiteral("classroomChat/serverGlobalDisabled"), false).toBool();
 	m_serverStudentChatDisabled = settings.value(QStringLiteral("classroomChat/serverStudentChatDisabled"), false).toBool();
 	m_serverStudentWritingBlocked = settings.value(QStringLiteral("classroomChat/serverStudentWritingBlocked"), false).toBool();
+	m_serverStudentRepliesBlocked = settings.value(QStringLiteral("classroomChat/serverStudentRepliesBlocked"), false).toBool();
 	const auto savedHelpRequests = settings.value(QStringLiteral("classroomChat/masterHelpRequests")).toMap();
 	for (auto it = savedHelpRequests.cbegin(); it != savedHelpRequests.cend(); ++it)
 	{
@@ -390,8 +396,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterChatGloballyDisabled = masterSettings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), false).toBool();
 	const auto disabledStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentChatDisabled")).toStringList();
 	const auto blockedStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentWritingBlocked")).toStringList();
+	const auto blockedReplyStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentRepliesBlocked")).toStringList();
 	m_masterStudentChatDisabled = QSet<QString>(disabledStudents.cbegin(), disabledStudents.cend());
 	m_masterStudentWritingBlocked = QSet<QString>(blockedStudents.cbegin(), blockedStudents.cend());
+	m_masterStudentRepliesBlocked = QSet<QString>(blockedReplyStudents.cbegin(), blockedReplyStudents.cend());
 	const auto suspendedStudents = masterSettings.value(QStringLiteral("classroomChat/masterSuspendedComputers")).toStringList();
 	const auto closedStudents = masterSettings.value(QStringLiteral("classroomChat/masterClosedComputers")).toStringList();
 	m_masterSuspendedComputers = QSet<QString>(suspendedStudents.cbegin(), suspendedStudents.cend());
@@ -431,6 +439,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto enableStudentChatButton = new QPushButton(tr("Riabilita chat selezionati"), dialog);
 	auto blockStudentWritingButton = new QPushButton(tr("Blocca scrittura selezionati"), dialog);
 	auto unblockStudentWritingButton = new QPushButton(tr("Sblocca scrittura selezionati"), dialog);
+	auto blockStudentRepliesButton = new QPushButton(tr("Blocca risposte selezionati"), dialog);
+	auto unblockStudentRepliesButton = new QPushButton(tr("Consenti risposte selezionati"), dialog);
 	auto closeSelectedButton = new QPushButton(tr("Chiudi selezionati"), dialog);
 	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
 	rosterControls->addWidget(pauseSelectedButton);
@@ -444,6 +454,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	studentAdminControls->addWidget(enableStudentChatButton);
 	studentAdminControls->addWidget(blockStudentWritingButton);
 	studentAdminControls->addWidget(unblockStudentWritingButton);
+	auto studentReplyControls = new QHBoxLayout;
+	studentReplyControls->addWidget(blockStudentRepliesButton);
+	studentReplyControls->addWidget(unblockStudentRepliesButton);
+	layout->addLayout(studentReplyControls);
 	layout->addLayout(studentAdminControls);
 
 	auto groupControls = new QHBoxLayout;
@@ -579,6 +593,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 		settings.setValue(QStringLiteral("classroomChat/masterStudentChatDisabled"), QStringList(m_masterStudentChatDisabled.begin(), m_masterStudentChatDisabled.end()));
 		settings.setValue(QStringLiteral("classroomChat/masterStudentWritingBlocked"), QStringList(m_masterStudentWritingBlocked.begin(), m_masterStudentWritingBlocked.end()));
+		settings.setValue(QStringLiteral("classroomChat/masterStudentRepliesBlocked"), QStringList(m_masterStudentRepliesBlocked.begin(), m_masterStudentRepliesBlocked.end()));
 		settings.sync();
 		return settings.status() == QSettings::NoError;
 	};
@@ -591,9 +606,11 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		}
 		const auto previousDisabledStudents = m_masterStudentChatDisabled;
 		const auto previousBlockedStudents = m_masterStudentWritingBlocked;
+		const auto previousBlockedReplyStudents = m_masterStudentRepliesBlocked;
 		const bool disablingChat = command == Command::DisableStudentChat;
 		const bool enablingChat = command == Command::EnableStudentChat;
 		const bool blockingWriting = command == Command::BlockStudentWriting;
+		const bool blockingReplies = command == Command::BlockStudentReplies;
 		QStringList affectedComputers;
 		for (auto* item : selectedItems)
 		{
@@ -604,12 +621,15 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			if (enablingChat) m_masterStudentChatDisabled.remove(computerName);
 			if (blockingWriting) m_masterStudentWritingBlocked.insert(computerName);
 			if (command == Command::UnblockStudentWriting) m_masterStudentWritingBlocked.remove(computerName);
+			if (blockingReplies) m_masterStudentRepliesBlocked.insert(computerName);
+			if (command == Command::UnblockStudentReplies) m_masterStudentRepliesBlocked.remove(computerName);
 		}
 		if (affectedComputers.isEmpty()) return;
 		if (persistStudentAdministration() == false)
 		{
 			m_masterStudentChatDisabled = previousDisabledStudents;
 			m_masterStudentWritingBlocked = previousBlockedStudents;
+			m_masterStudentRepliesBlocked = previousBlockedReplyStudents;
 			QMessageBox::warning(m_masterDialog, tr("Gestione studenti"),
 				tr("Impossibile salvare le autorizzazioni. Nessun comando è stato inviato."));
 			return;
@@ -632,6 +652,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			QStringList statuses;
 			if (m_masterStudentChatDisabled.contains(computerName)) statuses.append(tr("CHAT DISABILITATA"));
 			if (m_masterStudentWritingBlocked.contains(computerName)) statuses.append(tr("SCRITTURA BLOCCATA"));
+			if (m_masterStudentRepliesBlocked.contains(computerName)) statuses.append(tr("RISPOSTE BLOCCATE"));
 			if (m_masterSuspendedComputers.contains(computerName)) statuses.append(tr("SOSPESA"));
 			if (m_masterClosedComputers.contains(computerName)) statuses.append(tr("CHIUSA"));
 			if (statuses.isEmpty()) statuses.append(tr("ATTIVA"));
@@ -643,6 +664,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(enableStudentChatButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::EnableStudentChat); });
 	connect(blockStudentWritingButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::BlockStudentWriting); });
 	connect(unblockStudentWritingButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::UnblockStudentWriting); });
+	connect(blockStudentRepliesButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::BlockStudentReplies); });
+	connect(unblockStudentRepliesButton, &QPushButton::clicked, this, [applyStudentAdministration]() { applyStudentAdministration(Command::UnblockStudentReplies); });
 
 	connect(enableClassChatButton, &QPushButton::clicked, this, [this]() {
 		const auto previousState = m_masterChatGloballyDisabled;
@@ -740,7 +763,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	});
 	const auto refreshRoster = [this, roster]() {
 		refreshClassroomChatRoster(roster, m_masterStudentChatDisabled, m_masterStudentWritingBlocked,
-			m_masterSuspendedComputers, m_masterClosedComputers);
+			m_masterStudentRepliesBlocked, m_masterSuspendedComputers, m_masterClosedComputers);
 	};
 	connect(roster, &QListWidget::itemSelectionChanged, this, [this, roster, studentSelector]() {
 		const auto selectedItems = roster->selectedItems();
@@ -1333,6 +1356,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat});
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
 			m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting});
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterStudentRepliesBlocked.contains(computerName) ? Command::BlockStudentReplies : Command::UnblockStudentReplies});
 
 			if (m_masterClosedComputers.contains(computerName))
 			{
@@ -1578,6 +1603,11 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 			removeStudentHelpRequestId(requestId);
 			appendStudentMessage(tr("Sistema"), tr("Impossibile inviare la richiesta di aiuto. Riprova."));
 		}
+		return;
+	}
+
+	if (m_studentRepliesBlocked)
+	{
 		return;
 	}
 
@@ -1955,7 +1985,7 @@ void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
 		}
 	}
 	refreshClassroomChatRoster(m_masterRoster, m_masterStudentChatDisabled, m_masterStudentWritingBlocked,
-		m_masterSuspendedComputers, m_masterClosedComputers);
+		m_masterStudentRepliesBlocked, m_masterSuspendedComputers, m_masterClosedComputers);
 	refreshMasterTranscript();
 }
 
@@ -2235,7 +2265,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentInput = input;
 	m_studentSendButton = sendButton;
 	m_studentHelpButton = helpButton;
-	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentConversationSuspended == false);
+	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false);
 	helpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 	input->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 
@@ -2427,22 +2457,28 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 
 	const auto command = message.command<Command>();
 	if (command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
-		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting)
+		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
+		command == Command::BlockStudentReplies || command == Command::UnblockStudentReplies)
 	{
 		const auto previousChatDisabled = m_serverStudentChatDisabled;
 		const auto previousWritingBlocked = m_serverStudentWritingBlocked;
+		const auto previousRepliesBlocked = m_serverStudentRepliesBlocked;
 		m_serverStudentChatDisabled = command == Command::DisableStudentChat ? true :
 			(command == Command::EnableStudentChat ? false : m_serverStudentChatDisabled);
 		m_serverStudentWritingBlocked = command == Command::BlockStudentWriting ? true :
 			(command == Command::UnblockStudentWriting ? false : m_serverStudentWritingBlocked);
+		m_serverStudentRepliesBlocked = command == Command::BlockStudentReplies ? true :
+			(command == Command::UnblockStudentReplies ? false : m_serverStudentRepliesBlocked);
 		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 		settings.setValue(QStringLiteral("classroomChat/serverStudentChatDisabled"), m_serverStudentChatDisabled);
 		settings.setValue(QStringLiteral("classroomChat/serverStudentWritingBlocked"), m_serverStudentWritingBlocked);
+		settings.setValue(QStringLiteral("classroomChat/serverStudentRepliesBlocked"), m_serverStudentRepliesBlocked);
 		settings.sync();
 		if (settings.status() != QSettings::NoError)
 		{
 			m_serverStudentChatDisabled = previousChatDisabled;
 			m_serverStudentWritingBlocked = previousWritingBlocked;
+			m_serverStudentRepliesBlocked = previousRepliesBlocked;
 			qWarning() << "Classroom Chat: unable to persist student administration state.";
 			return true;
 		}
@@ -2769,7 +2805,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 	if (command == Command::StudentText)
 	{
-		if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverStudentWritingBlocked) return true;
+		if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked) return true;
 		const auto text = message.argument(Argument::Text).toString();
 		const auto context = m_conversationContexts.constFind(conversationId);
 		if (isValidMessage(text) == false ||
@@ -2940,6 +2976,9 @@ bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, F
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 			FeatureMessage{m_chatFeature.uid(), m_serverStudentWritingBlocked
 				? Command::BlockStudentWriting : Command::UnblockStudentWriting});
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), m_serverStudentRepliesBlocked
+				? Command::BlockStudentReplies : Command::UnblockStudentReplies});
 		// Replay the latest administrative state for every non-archived help request.
 		// A student worker may have been offline when the teacher changed a status.
 		for (auto it = m_serverHelpRequestStatuses.cbegin(); it != m_serverHelpRequestStatuses.cend(); ++it)
@@ -2964,25 +3003,31 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 
 	const auto command = message.command<Command>();
 	if (command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
-		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting)
+		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
+		command == Command::BlockStudentReplies || command == Command::UnblockStudentReplies)
 	{
 		if (command == Command::DisableStudentChat) m_studentChatIndividuallyDisabled = true;
 		if (command == Command::EnableStudentChat) m_studentChatIndividuallyDisabled = false;
 		if (command == Command::BlockStudentWriting) m_studentWritingBlocked = true;
 		if (command == Command::UnblockStudentWriting) m_studentWritingBlocked = false;
+		if (command == Command::BlockStudentReplies) m_studentRepliesBlocked = true;
+		if (command == Command::UnblockStudentReplies) m_studentRepliesBlocked = false;
 		const bool canWrite = m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
-		if (m_studentSendButton) m_studentSendButton->setEnabled(canWrite && m_studentConversationSuspended == false);
+		const bool canReply = canWrite && m_studentRepliesBlocked == false;
+		if (m_studentSendButton) m_studentSendButton->setEnabled(canReply && m_studentConversationSuspended == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 		if (m_studentInput) m_studentInput->setEnabled(canWrite);
 		appendStudentMessage(tr("Sistema"), m_studentChatIndividuallyDisabled
 			? tr("Chat disabilitata individualmente dal docente.")
-			: (m_studentWritingBlocked ? tr("Scrittura chat bloccata dal docente. Puoi comunque inviare una richiesta di aiuto.") : tr("Autorizzazioni chat ripristinate.")));
+			: (m_studentWritingBlocked ? tr("Scrittura chat bloccata dal docente. Puoi comunque inviare una richiesta di aiuto.")
+				: (m_studentRepliesBlocked ? tr("Risposte ai messaggi del docente bloccate. Puoi comunque inviare richieste di aiuto.")
+					: tr("Autorizzazioni chat ripristinate."))));
 		return true;
 	}
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)
 	{
 		m_studentChatGloballyDisabled = command == Command::DisableClassChat;
-		if (m_studentSendButton) m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentConversationSuspended == false);
+		if (m_studentSendButton) m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 		if (m_studentInput) m_studentInput->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
@@ -3049,7 +3094,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		m_studentConversationSuspended = false;
 		if (m_studentSendButton)
 		{
-			m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
+			m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false);
 		}
 		showStudentDialog();
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
@@ -3116,7 +3161,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 				m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
 			if (m_studentSendButton)
 			{
-				m_studentSendButton->setEnabled(canWrite);
+				m_studentSendButton->setEnabled(canWrite && m_studentRepliesBlocked == false);
 			}
 			if (m_studentInput)
 			{

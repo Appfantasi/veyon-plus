@@ -122,6 +122,37 @@ bool isValidMessage(const QString& text)
 	const auto normalizedText = text.trimmed();
 	return normalizedText.isEmpty() == false && normalizedText.size() <= 2000;
 }
+
+
+void persistServerHelpQueue(const QList<FeatureMessage>& pendingRequests,
+							const QSet<QUuid>& activeRequestIds,
+							Feature::Uid featureUid)
+{
+	QVariantList savedQueue;
+	for (const auto& pending : pendingRequests)
+	{
+		QVariantMap request;
+		request.insert(QStringLiteral("id"), pending.argument(ClassroomChatFeaturePlugin::Argument::RequestId).toUuid().toString(QUuid::WithoutBraces));
+		request.insert(QStringLiteral("text"), pending.argument(ClassroomChatFeaturePlugin::Argument::Text).toString());
+		savedQueue.append(request);
+	}
+	QStringList savedIds;
+	for (const auto& requestId : activeRequestIds)
+	{
+		if (requestId.isNull() == false)
+		{
+			savedIds.append(requestId.toString(QUuid::WithoutBraces));
+		}
+	}
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	settings.setValue(QStringLiteral("classroomChat/serverPendingHelpQueue"), savedQueue);
+	settings.setValue(QStringLiteral("classroomChat/serverActiveHelpRequestIds"), savedIds);
+	settings.sync();
+	if (settings.status() != QSettings::NoError)
+	{
+		qWarning() << "Classroom Chat: unable to persist server help requests.";
+	}
+}
 }
 
 
@@ -176,6 +207,39 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 		m_masterHelpRequestDetails.remove(oldestId);
 		m_masterHelpRequestStatuses.remove(oldestId);
 		if (!m_pendingMasterHelpRequests.isEmpty()) m_pendingMasterHelpRequests.removeFirst();
+	}
+
+	// Restore server-side help requests that had not yet reached a Master connection.
+	const auto savedServerQueue = settings.value(QStringLiteral("classroomChat/serverPendingHelpQueue")).toList();
+	for (const auto& value : savedServerQueue)
+	{
+		const auto request = value.toMap();
+		const auto requestId = QUuid(request.value(QStringLiteral("id")).toString());
+		const auto requestText = request.value(QStringLiteral("text")).toString();
+		if (requestId.isNull() || requestText.isEmpty() ||
+			m_pendingHelpRequestIds.contains(requestId) ||
+			m_pendingHelpRequests.size() >= MaximumPendingHelpRequests)
+		{
+			continue;
+		}
+		m_pendingHelpRequestIds.insert(requestId);
+		m_pendingHelpRequests.append(FeatureMessage{m_chatFeature.uid(), Command::StudentHelpRequest}
+			.addArgument(Argument::RequestId, requestId)
+			.addArgument(Argument::Text, boundedMessage(requestText))
+			.addArgument(Argument::Sender, QStringLiteral("Studente")));
+	}
+	const auto savedActiveRequestIds = settings.value(QStringLiteral("classroomChat/serverActiveHelpRequestIds")).toStringList();
+	for (const auto& requestIdText : savedActiveRequestIds)
+	{
+		const auto requestId = QUuid(requestIdText);
+		if (requestId.isNull() == false)
+		{
+			m_pendingHelpRequestIds.insert(requestId);
+		}
+	}
+	while (m_pendingHelpRequestIds.size() > MaximumPendingHelpRequests)
+	{
+		m_pendingHelpRequestIds.erase(m_pendingHelpRequestIds.begin());
 	}
 }
 
@@ -1705,6 +1769,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 					++it;
 				}
 			}
+			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_chatFeature.uid());
 		}
 		return true;
 	}
@@ -1866,10 +1931,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		{
 			if (m_pendingHelpRequests.size() >= MaximumPendingHelpRequests)
 			{
+				const auto expiredId = m_pendingHelpRequests.first().argument(Argument::RequestId).toUuid();
 				m_pendingHelpRequests.removeFirst();
+				m_pendingHelpRequestIds.remove(expiredId);
 			}
 			m_pendingHelpRequests.append(safeMessage);
 		}
+		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_chatFeature.uid());
 		return true;
 	}
 
@@ -1973,16 +2041,22 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 		m_masterContexts.append(messageContext);
 	}
 
+	bool helpQueueChanged = false;
 	for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
 	{
 		if (server.sendFeatureMessageReply(messageContext, *it))
 		{
 			it = m_pendingHelpRequests.erase(it);
+			helpQueueChanged = true;
 		}
 		else
 		{
 			++it;
 		}
+	}
+	if (helpQueueChanged)
+	{
+		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_chatFeature.uid());
 	}
 }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDate>
 #include <QTimer>
@@ -30,6 +31,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QSaveFile>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QPushButton>
@@ -106,6 +108,51 @@ QString studentHelpRequestIdsSettingsKey()
 QString formatChatHistoryEntry(const QString& timestamp, const QString& sender, const QString& text)
 {
 	return QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text);
+}
+
+
+void refreshClassroomChatRoster(QListWidget* roster,
+								const QSet<QString>& disabledChats,
+								const QSet<QString>& blockedWriting,
+								const QSet<QString>& suspended,
+								const QSet<QString>& closed)
+{
+	if (roster == nullptr)
+	{
+		return;
+	}
+
+	for (int row = 0; row < roster->count(); ++row)
+	{
+		auto* item = roster->item(row);
+		if (item == nullptr)
+		{
+			continue;
+		}
+		const auto computerName = item->data(Qt::UserRole).toString();
+		QStringList statuses;
+		if (disabledChats.contains(computerName))
+		{
+			statuses.append(QCoreApplication::translate("ClassroomChatFeaturePlugin", "CHAT DISABILITATA"));
+		}
+		if (blockedWriting.contains(computerName))
+		{
+			statuses.append(QCoreApplication::translate("ClassroomChatFeaturePlugin", "SCRITTURA BLOCCATA"));
+		}
+		if (suspended.contains(computerName))
+		{
+			statuses.append(QCoreApplication::translate("ClassroomChatFeaturePlugin", "SOSPESA"));
+		}
+		if (closed.contains(computerName))
+		{
+			statuses.append(QCoreApplication::translate("ClassroomChatFeaturePlugin", "CHIUSA"));
+		}
+		if (statuses.isEmpty())
+		{
+			statuses.append(QCoreApplication::translate("ClassroomChatFeaturePlugin", "ATTIVA"));
+		}
+		item->setText(QStringLiteral("%1 — %2").arg(computerName, statuses.join(QStringLiteral(" · "))));
+	}
 }
 
 
@@ -692,18 +739,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		historyDate->clear();
 	});
 	const auto refreshRoster = [this, roster]() {
-		for (int row = 0; row < roster->count(); ++row)
-		{
-			auto item = roster->item(row);
-			const auto computerName = item->data(Qt::UserRole).toString();
-			QStringList statuses;
-			if (m_masterStudentChatDisabled.contains(computerName)) statuses.append(tr("CHAT DISABILITATA"));
-			if (m_masterStudentWritingBlocked.contains(computerName)) statuses.append(tr("SCRITTURA BLOCCATA"));
-			if (m_masterSuspendedComputers.contains(computerName)) statuses.append(tr("SOSPESA"));
-			if (m_masterClosedComputers.contains(computerName)) statuses.append(tr("CHIUSA"));
-			if (statuses.isEmpty()) statuses.append(tr("ATTIVA"));
-			item->setText(QStringLiteral("%1 — %2").arg(computerName, statuses.join(QStringLiteral(" · "))));
-		}
+		refreshClassroomChatRoster(roster, m_masterStudentChatDisabled, m_masterStudentWritingBlocked,
+			m_masterSuspendedComputers, m_masterClosedComputers);
 	};
 	connect(roster, &QListWidget::itemSelectionChanged, this, [this, roster, studentSelector]() {
 		const auto selectedItems = roster->selectedItems();
@@ -789,7 +826,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			}
 
 			auto conversationId = m_masterConversationIds.value(computerName);
-			if (command == Command::OpenConversation && controlInterface && conversationId.isNull())
+			if (command == Command::OpenConversation)
 			{
 				conversationId = QUuid::createUuid();
 				m_masterConversationIds.insert(computerName, conversationId);
@@ -1274,8 +1311,13 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterStudentSelector->addItem(computerName, computerName);
 		auto rosterItem = new QListWidgetItem(QStringLiteral("%1 — %2").arg(computerName, tr("ATTIVA")), roster);
 		rosterItem->setData(Qt::UserRole, computerName);
-		const auto synchronizeStudent = [this, controlInterface, computerName, conversationId]() {
+		const auto synchronizeStudent = [this, controlInterface, computerName]() {
 			if (!controlInterface || controlInterface->state() != ComputerControlInterface::State::Connected)
+			{
+				return;
+			}
+			const auto conversationId = m_masterConversationIds.value(computerName);
+			if (conversationId.isNull())
 			{
 				return;
 			}
@@ -1306,8 +1348,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 		connect(controlInterface.data(), &ComputerControlInterface::stateChanged, dialog, synchronizeStudent);
 		synchronizeStudent();
-		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat});
-		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting});
 	}
 	refreshRoster();
 	loadSavedGroups();
@@ -1738,7 +1778,26 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	m_masterTranscript->moveCursor(QTextCursor::End);
 
 	const bool broadcastSelected = selectedComputer == QStringLiteral("__all_selected__");
-	const bool singleStudentSelected = selectedComputer.isEmpty() == false && broadcastSelected == false;
+	const bool rosterSelection = selectedComputer == QStringLiteral("__roster_selected__");
+	const bool singleStudentSelected = selectedComputer.isEmpty() == false &&
+		broadcastSelected == false && rosterSelection == false;
+	bool rosterHasActiveTarget = false;
+	if (rosterSelection && m_masterRoster)
+	{
+		for (const auto* item : m_masterRoster->selectedItems())
+		{
+			if (item == nullptr) continue;
+			const auto computerName = item->data(Qt::UserRole).toString();
+			if (!computerName.isEmpty() && !m_masterConversationIds.value(computerName).isNull() &&
+				!m_masterStudentChatDisabled.contains(computerName) &&
+				!m_masterSuspendedComputers.contains(computerName) &&
+				!m_masterClosedComputers.contains(computerName))
+			{
+				rosterHasActiveTarget = true;
+				break;
+			}
+		}
+	}
 	const bool closed = singleStudentSelected && m_masterClosedComputers.contains(selectedComputer);
 	const bool suspended = singleStudentSelected && m_masterSuspendedComputers.contains(selectedComputer);
 	const bool individualChatDisabled = singleStudentSelected && m_masterStudentChatDisabled.contains(selectedComputer);
@@ -1761,12 +1820,12 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	if (m_masterInput)
 	{
 		m_masterInput->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false &&
-			(broadcastSelected || (singleStudentSelected && suspended == false && closed == false)));
+			(broadcastSelected || rosterHasActiveTarget || (singleStudentSelected && suspended == false && closed == false)));
 	}
 	if (m_masterSendButton)
 	{
 		m_masterSendButton->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false &&
-			(broadcastSelected || (singleStudentSelected && suspended == false && closed == false)));
+			(broadcastSelected || rosterHasActiveTarget || (singleStudentSelected && suspended == false && closed == false)));
 	}
 	if (m_masterExportButton)
 	{
@@ -1860,7 +1919,7 @@ void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
 
 	const auto computerName = m_masterStudentSelector->currentData().toString();
 	const auto conversationId = m_masterConversationIds.value(computerName);
-	if (computerName.isEmpty() || computerName == QStringLiteral("__all_selected__") || conversationId.isNull())
+	if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")) || conversationId.isNull())
 	{
 		return;
 	}
@@ -1895,6 +1954,8 @@ void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
 			break;
 		}
 	}
+	refreshClassroomChatRoster(m_masterRoster, m_masterStudentChatDisabled, m_masterStudentWritingBlocked,
+		m_masterSuspendedComputers, m_masterClosedComputers);
 	refreshMasterTranscript();
 }
 
@@ -1907,7 +1968,7 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 	}
 
 	const auto computerName = m_masterStudentSelector->currentData().toString();
-	if (computerName.isEmpty() || computerName == QStringLiteral("__all_selected__"))
+	if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
 	{
 		return;
 	}
@@ -1931,7 +1992,6 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 	else
 	{
 		conversationId = QUuid::createUuid();
-		m_masterConversationIds.insert(computerName, conversationId);
 		m_masterClosedComputers.remove(computerName);
 		m_masterSuspendedComputers.remove(computerName);
 	}
@@ -1948,6 +2008,11 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 		return;
 	}
 
+	if (!closed)
+	{
+		m_masterConversationIds.insert(computerName, conversationId);
+	}
+
 	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 	{
 		if (!controlInterface || controlInterface->computerName() != computerName) continue;
@@ -1961,6 +2026,8 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 	appendMasterMessage(computerName, tr("Sistema"), closed
 		? tr("Conversazione chiusa dal docente.")
 		: tr("Conversazione riaperta dal docente."));
+	refreshClassroomChatRoster(m_masterRoster, m_masterStudentChatDisabled, m_masterStudentWritingBlocked,
+		m_masterSuspendedComputers, m_masterClosedComputers);
 	refreshMasterTranscript();
 }
 

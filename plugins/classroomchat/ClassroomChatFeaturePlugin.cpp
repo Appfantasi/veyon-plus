@@ -1374,12 +1374,17 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 }
 
 
-void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId)
+bool ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId)
 {
-	if (computerName.isEmpty() || text.isEmpty() || requestId.isNull() ||
-		m_masterHelpRequestDetails.contains(requestId))
+	if (computerName.isEmpty() || text.isEmpty() || requestId.isNull())
 	{
-		return;
+		return false;
+	}
+	// A retransmitted request may already exist in memory after a previous
+	// settings write failed. Retry persistence before acknowledging it.
+	if (m_masterHelpRequestDetails.contains(requestId))
+	{
+		return persistMasterHelpRequests();
 	}
 	if (m_pendingMasterHelpRequests.size() >= MaximumPendingHelpRequests)
 	{
@@ -1411,11 +1416,11 @@ void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 	}
 	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);
 	m_masterHelpRequestStatuses.insert(requestId, tr("IN ATTESA"));
-	persistMasterHelpRequests();
+	return persistMasterHelpRequests();
 }
 
 
-void ClassroomChatFeaturePlugin::persistMasterHelpRequests()
+bool ClassroomChatFeaturePlugin::persistMasterHelpRequests()
 {
 	QVariantMap savedRequests;
 	for (auto it = m_masterHelpRequestDetails.cbegin(); it != m_masterHelpRequestDetails.cend(); ++it)
@@ -1432,7 +1437,9 @@ void ClassroomChatFeaturePlugin::persistMasterHelpRequests()
 	if (settings.status() != QSettings::NoError)
 	{
 		qWarning() << "Classroom Chat: unable to persist teacher help requests.";
+		return false;
 	}
+	return true;
 }
 
 
@@ -1667,9 +1674,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	{
 		const auto text = boundedMessage(message.argument(Argument::Text).toString());
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
-		addMasterHelpRequest(computerName, text, requestId);
-		// Acknowledge only after the teacher-side record has been synchronously saved.
-		if (computerControlInterface && requestId.isNull() == false)
+		const bool requestSaved = addMasterHelpRequest(computerName, text, requestId);
+		// Acknowledge only after QSettings confirms the teacher-side record was saved.
+		if (requestSaved && computerControlInterface && requestId.isNull() == false)
 		{
 			computerControlInterface->sendFeatureMessage(
 				FeatureMessage{m_chatFeature.uid(), Command::HelpRequestReceipt}

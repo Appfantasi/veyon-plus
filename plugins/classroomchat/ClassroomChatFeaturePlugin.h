@@ -125,9 +125,9 @@ private:
 	void exportMasterTranscript();
 	void setMasterConversationSuspended(bool suspended);
 	void setMasterConversationClosed(bool closed);
-	void addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);
+	bool addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);
 	void updateSelectedHelpRequestStatus(const QString& status);
-	void persistMasterHelpRequests();
+	bool persistMasterHelpRequests();
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendTeacherMessageToComputer(const QString& computerName, const QUuid& conversationId,

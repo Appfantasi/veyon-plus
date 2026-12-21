@@ -179,6 +179,7 @@ private:
 	QList<MessageContext> m_masterContexts;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QUuid> m_pendingHelpRequestIds;
+	bool m_serverHelpQueuePersistenceHealthy{true};
 	QSet<QUuid> m_studentHelpRequestIds;
 	QSet<QObject*> m_observedMasterConnections;
 	QSet<QUuid> m_suspendedConversations;

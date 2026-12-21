@@ -124,7 +124,7 @@ bool isValidMessage(const QString& text)
 }
 
 
-void persistServerHelpQueue(const QList<FeatureMessage>& pendingRequests,
+bool persistServerHelpQueue(const QList<FeatureMessage>& pendingRequests,
 							const QSet<QUuid>& activeRequestIds)
 {
 	QVariantList savedQueue;
@@ -150,7 +150,9 @@ void persistServerHelpQueue(const QList<FeatureMessage>& pendingRequests,
 	if (settings.status() != QSettings::NoError)
 	{
 		qWarning() << "Classroom Chat: unable to persist server help requests.";
+		return false;
 	}
+	return true;
 }
 }
 
@@ -1779,6 +1781,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
 		if (requestId.isNull() == false && m_pendingHelpRequestIds.contains(requestId))
 		{
+			const auto previousPendingRequests = m_pendingHelpRequests;
 			bool removed = false;
 			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
 			{
@@ -1795,7 +1798,12 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			// Keep the active ID: the teacher may still update or archive this request.
 			if (removed)
 			{
-				persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+				m_serverHelpQueuePersistenceHealthy =
+					persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+				if (m_serverHelpQueuePersistenceHealthy == false)
+				{
+					m_pendingHelpRequests = previousPendingRequests;
+				}
 			}
 		}
 		return true;
@@ -1813,12 +1821,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		{
 			return true;
 		}
-		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
-			FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
-				.addArgument(Argument::RequestId, requestId)
-				.addArgument(Argument::Status, status));
 		if (status == QStringLiteral("ARCHIVIATA"))
 		{
+			const auto previousPendingRequests = m_pendingHelpRequests;
+			const auto previousActiveRequestIds = m_pendingHelpRequestIds;
 			m_pendingHelpRequestIds.remove(requestId);
 			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
 			{
@@ -1831,8 +1837,19 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 					++it;
 				}
 			}
-			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+			m_serverHelpQueuePersistenceHealthy =
+				persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+			if (m_serverHelpQueuePersistenceHealthy == false)
+			{
+				m_pendingHelpRequests = previousPendingRequests;
+				m_pendingHelpRequestIds = previousActiveRequestIds;
+				return true;
+			}
 		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+				.addArgument(Argument::RequestId, requestId)
+				.addArgument(Argument::Status, status));
 		return true;
 	}
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
@@ -1978,7 +1995,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 		// Keep the request durable until a Master confirms that its own copy was saved.
 		m_pendingHelpRequests.append(safeMessage);
-		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+		m_serverHelpQueuePersistenceHealthy =
+			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+		if (m_serverHelpQueuePersistenceHealthy == false)
+		{
+			// Do not expose a request to the Master until the server has a durable copy.
+			return true;
+		}
 
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
@@ -2095,7 +2118,17 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 	}
 
 	// Delivery to the transport is not an application-level acknowledgement.
-	// Keep every request durable and retry it until the Master sends HelpRequestReceipt.
+	// Retry persistence before allowing queued requests to be delivered again.
+	if (m_pendingHelpRequests.isEmpty() == false && m_serverHelpQueuePersistenceHealthy == false)
+	{
+		m_serverHelpQueuePersistenceHealthy =
+			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+		if (m_serverHelpQueuePersistenceHealthy == false)
+		{
+			return;
+		}
+	}
+	// Keep every request queued until the Master sends HelpRequestReceipt.
 	for (const auto& pendingRequest : std::as_const(m_pendingHelpRequests))
 	{
 		server.sendFeatureMessageReply(messageContext, pendingRequest);

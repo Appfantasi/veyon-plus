@@ -696,12 +696,13 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		{
 			auto item = roster->item(row);
 			const auto computerName = item->data(Qt::UserRole).toString();
-			QString status = tr("ATTIVA");
-			if (m_masterStudentChatDisabled.contains(computerName)) status = tr("CHAT DISABILITATA");
-			else if (m_masterStudentWritingBlocked.contains(computerName)) status = tr("SCRITTURA BLOCCATA");
-			if (m_masterClosedComputers.contains(computerName)) status = tr("CHIUSA");
-			else if (m_masterSuspendedComputers.contains(computerName)) status = tr("SOSPESA");
-			item->setText(QStringLiteral("%1 — %2").arg(computerName, status));
+			QStringList statuses;
+			if (m_masterStudentChatDisabled.contains(computerName)) statuses.append(tr("CHAT DISABILITATA"));
+			if (m_masterStudentWritingBlocked.contains(computerName)) statuses.append(tr("SCRITTURA BLOCCATA"));
+			if (m_masterSuspendedComputers.contains(computerName)) statuses.append(tr("SOSPESA"));
+			if (m_masterClosedComputers.contains(computerName)) statuses.append(tr("CHIUSA"));
+			if (statuses.isEmpty()) statuses.append(tr("ATTIVA"));
+			item->setText(QStringLiteral("%1 — %2").arg(computerName, statuses.join(QStringLiteral(" · "))));
 		}
 	};
 	connect(roster, &QListWidget::itemSelectionChanged, this, [this, roster, studentSelector]() {

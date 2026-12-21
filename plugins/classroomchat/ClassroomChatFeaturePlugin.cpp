@@ -3064,7 +3064,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			? tr("Chat disabilitata individualmente dal docente.")
 			: (m_studentWritingBlocked ? tr("Scrittura chat bloccata dal docente. Puoi comunque inviare una richiesta di aiuto.")
 				: (m_studentRepliesBlocked ? tr("Risposte ai messaggi del docente bloccate. Puoi comunque inviare richieste di aiuto.")
-					: tr("Autorizzazioni chat ripristinate.")))));
+					: tr("Autorizzazioni chat ripristinate."))))));
 		return true;
 	}
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)

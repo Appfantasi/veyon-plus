@@ -3189,7 +3189,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			m_studentConversationSuspended = false;
 			if (m_studentSendButton)
 			{
-				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
+				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
 		}

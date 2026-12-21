@@ -2426,7 +2426,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	if (command == Command::AdministrationReceipt)
 	{
 		const auto receipt = message.argument(Argument::Status).toString();
-		const bool saved = receipt.startsWith(QStringLiteral("OK:"));
+		const bool applied = receipt.startsWith(QStringLiteral("APPLIED:"));
+		const bool pending = receipt.startsWith(QStringLiteral("PENDING:"));
+		const bool saved = applied || pending;
 		const auto separator = receipt.indexOf(QLatin1Char(':'));
 		bool commandNumberValid = false;
 		const auto commandNumber = receipt.mid(separator + 1).toInt(&commandNumberValid);
@@ -2449,10 +2451,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 			}
 		}
 		if (action.isEmpty()) action = tr("comando amministrativo");
-		if (saved)
+		if (applied)
 		{
-			appendMasterMessage(computerName, tr("Amministrazione"),
-				tr("Conferma dal servizio Veyon: %1 registrata sul PC.").arg(action));
+			appendMasterMessage(computerName, tr("Amministrazione"), tr("Conferma dal PC studente: %1 applicata.").arg(action));
+		}
+		else if (pending)
+		{
+			appendMasterMessage(computerName, tr("Amministrazione"), tr("%1 salvata nel servizio; in attesa di conferma dal PC studente.").arg(action));
 		}
 		else
 		{
@@ -2587,13 +2592,19 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			}
 			return true;
 		}
-		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		FeatureMessage workerMessage(message);
 		if (message.argument(Argument::Status).toString() == QStringLiteral("REQUEST"))
 		{
+			const auto requestId = QUuid::createUuid();
+			workerMessage.addArgument(Argument::RequestId, requestId);
+			if (m_pendingAdministrationContexts.size() >= 256)
+				m_pendingAdministrationContexts.erase(m_pendingAdministrationContexts.begin());
+			m_pendingAdministrationContexts.insert(requestId, messageContext);
 			server.sendFeatureMessageReply(messageContext,
 				FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
-					.addArgument(Argument::Status, QStringLiteral("OK:%1").arg(static_cast<int>(command))));
+					.addArgument(Argument::Status, QStringLiteral("PENDING:%1").arg(static_cast<int>(command))));
 		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(workerMessage);
 		return true;
 	}
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)
@@ -2615,13 +2626,19 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			}
 			return true;
 		}
-		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		FeatureMessage workerMessage(message);
 		if (message.argument(Argument::Status).toString() == QStringLiteral("REQUEST"))
 		{
+			const auto requestId = QUuid::createUuid();
+			workerMessage.addArgument(Argument::RequestId, requestId);
+			if (m_pendingAdministrationContexts.size() >= 256)
+				m_pendingAdministrationContexts.erase(m_pendingAdministrationContexts.begin());
+			m_pendingAdministrationContexts.insert(requestId, messageContext);
 			server.sendFeatureMessageReply(messageContext,
-					FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
-						.addArgument(Argument::Status, QStringLiteral("OK:%1").arg(static_cast<int>(command))));
+				FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
+					.addArgument(Argument::Status, QStringLiteral("PENDING:%1").arg(static_cast<int>(command))));
 		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(workerMessage);
 		return true;
 	}
 	if (command == Command::HelpRequestReceipt)
@@ -2844,6 +2861,17 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 	// FeatureWorkerManager invokes this only after validating the worker's per-feature auth token.
 	const auto command = message.command<Command>();
+	if (command == Command::AdministrationApplied)
+	{
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		auto context = m_pendingAdministrationContexts.find(requestId);
+		if (requestId.isNull() || context == m_pendingAdministrationContexts.end()) return true;
+		if (server.isMessageContextAuthorized(context.value()))
+			server.sendFeatureMessageReply(context.value(), FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
+				.addArgument(Argument::Status, QStringLiteral("APPLIED:%1").arg(message.argument(Argument::Status).toInt())));
+		m_pendingAdministrationContexts.erase(context);
+		return true;
+	}
 	if (command == Command::StudentHelpRequest)
 	{
 		if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled) return true;
@@ -3152,6 +3180,11 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			: (m_studentWritingBlocked ? tr("Scrittura chat bloccata dal docente. Puoi comunque inviare una richiesta di aiuto.")
 				: (m_studentRepliesBlocked ? tr("Risposte ai messaggi del docente bloccate. Puoi comunque inviare richieste di aiuto.")
 					: tr("Autorizzazioni chat ripristinate."))))));
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		if (requestId.isNull() == false)
+			worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::AdministrationApplied}
+				.addArgument(Argument::RequestId, requestId)
+				.addArgument(Argument::Status, static_cast<int>(command)));
 		return true;
 	}
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)
@@ -3163,6 +3196,11 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
 			? tr("Chat disattivata dal docente per la classe.")
 			: tr("Chat riattivata dal docente."));
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		if (requestId.isNull() == false)
+			worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::AdministrationApplied}
+				.addArgument(Argument::RequestId, requestId)
+				.addArgument(Argument::Status, static_cast<int>(command)));
 		return true;
 	}
 	if (command == Command::DeliveryReceipt)

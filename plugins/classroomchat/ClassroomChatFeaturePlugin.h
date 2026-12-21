@@ -61,7 +61,8 @@ public:
 		UnblockStudentReplies = 20,
 		BlockTeacherMessages = 21,
 		UnblockTeacherMessages = 22,
-		AdministrationReceipt = 23
+		AdministrationReceipt = 23,
+		AdministrationApplied = 24
 	};
 	Q_ENUM(Command)
 
@@ -186,6 +187,7 @@ private:
 	// A separate service instance stores the authenticated master connection for each chat session.
 	QMap<QUuid, MessageContext> m_conversationContexts;
 	QList<MessageContext> m_masterContexts;
+	QMap<QUuid, MessageContext> m_pendingAdministrationContexts;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QUuid> m_pendingHelpRequestIds;
 	QMap<QUuid, QString> m_serverHelpRequestStatuses;

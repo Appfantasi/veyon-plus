@@ -55,7 +55,8 @@ public:
 		DisableStudentChat = 14,
 		EnableStudentChat = 15,
 		BlockStudentWriting = 16,
-		UnblockStudentWriting = 17
+		UnblockStudentWriting = 17,
+		HelpRequestReceipt = 18
 	};
 	Q_ENUM(Command)
 

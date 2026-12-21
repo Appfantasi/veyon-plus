@@ -125,8 +125,7 @@ bool isValidMessage(const QString& text)
 
 
 void persistServerHelpQueue(const QList<FeatureMessage>& pendingRequests,
-							const QSet<QUuid>& activeRequestIds,
-							Feature::Uid featureUid)
+							const QSet<QUuid>& activeRequestIds)
 {
 	QVariantList savedQueue;
 	for (const auto& pending : pendingRequests)
@@ -1377,7 +1376,8 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 
 void ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId)
 {
-	if (computerName.isEmpty() || text.isEmpty() || requestId.isNull())
+	if (computerName.isEmpty() || text.isEmpty() || requestId.isNull() ||
+		m_masterHelpRequestDetails.contains(requestId))
 	{
 		return;
 	}
@@ -1666,7 +1666,15 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	else if (command == Command::StudentHelpRequest)
 	{
 		const auto text = boundedMessage(message.argument(Argument::Text).toString());
-		addMasterHelpRequest(computerName, text, message.argument(Argument::RequestId).toUuid());
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		addMasterHelpRequest(computerName, text, requestId);
+		// Acknowledge only after the teacher-side record has been synchronously saved.
+		if (computerControlInterface && requestId.isNull() == false)
+		{
+			computerControlInterface->sendFeatureMessage(
+				FeatureMessage{m_chatFeature.uid(), Command::HelpRequestReceipt}
+					.addArgument(Argument::RequestId, requestId));
+		}
 		if (m_masterDialog == nullptr)
 		{
 			auto notification = new QMessageBox(QMessageBox::Information,
@@ -1769,7 +1777,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 					++it;
 				}
 			}
-			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_chatFeature.uid());
+			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
 		}
 		return true;
 	}
@@ -1914,7 +1922,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		safeMessage.addArgument(Argument::Text, boundedMessage(text))
 			.addArgument(Argument::Sender, QStringLiteral("Studente"));
 
-		bool delivered = false;
+		// Keep the request durable until a Master confirms that its own copy was saved.
+		m_pendingHelpRequests.append(safeMessage);
+		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
 			if (server.isMessageContextAuthorized(*it) == false)
@@ -1923,21 +1934,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 				continue;
 			}
 
-			delivered = server.sendFeatureMessageReply(*it, safeMessage) || delivered;
+			server.sendFeatureMessageReply(*it, safeMessage);
 			++it;
 		}
-
-		if (delivered == false)
-		{
-			if (m_pendingHelpRequests.size() >= MaximumPendingHelpRequests)
-			{
-				const auto expiredId = m_pendingHelpRequests.first().argument(Argument::RequestId).toUuid();
-				m_pendingHelpRequests.removeFirst();
-				m_pendingHelpRequestIds.remove(expiredId);
-			}
-			m_pendingHelpRequests.append(safeMessage);
-		}
-		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_chatFeature.uid());
 		return true;
 	}
 
@@ -2056,7 +2055,7 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 	}
 	if (helpQueueChanged)
 	{
-		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_chatFeature.uid());
+		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
 	}
 }
 
@@ -2209,6 +2208,26 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	{
 		m_worker = &worker;
 		showStudentDialog();
+		return true;
+	}
+	if (command == Command::HelpRequestReceipt)
+	{
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		if (requestId.isNull() == false && m_pendingHelpRequestIds.contains(requestId))
+		{
+			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
+			{
+				if (it->argument(Argument::RequestId).toUuid() == requestId)
+				{
+					it = m_pendingHelpRequests.erase(it);
+				}
+				else
+				{
+					++it;
+				}
+			}
+			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+		}
 		return true;
 	}
 	if (command == Command::HelpRequestStatus)

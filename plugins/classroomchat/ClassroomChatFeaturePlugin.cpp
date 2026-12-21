@@ -130,7 +130,8 @@ bool isValidMessage(const QString& text)
 
 
 bool persistServerHelpQueue(const QList<FeatureMessage>& pendingRequests,
-							const QSet<QUuid>& activeRequestIds)
+							const QSet<QUuid>& activeRequestIds,
+							const QMap<QUuid, QString>& requestStatuses)
 {
 	QVariantList savedQueue;
 	for (const auto& pending : pendingRequests)
@@ -149,8 +150,17 @@ bool persistServerHelpQueue(const QList<FeatureMessage>& pendingRequests,
 		}
 	}
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	QVariantMap savedStatuses;
+	for (auto it = requestStatuses.cbegin(); it != requestStatuses.cend(); ++it)
+	{
+		if (it.key().isNull() == false && activeRequestIds.contains(it.key()))
+		{
+			savedStatuses.insert(it.key().toString(QUuid::WithoutBraces), it.value());
+		}
+	}
 	settings.setValue(QStringLiteral("classroomChat/serverPendingHelpQueue"), savedQueue);
 	settings.setValue(QStringLiteral("classroomChat/serverActiveHelpRequestIds"), savedIds);
+	settings.setValue(QStringLiteral("classroomChat/serverHelpRequestStatuses"), savedStatuses);
 	settings.sync();
 	if (settings.status() != QSettings::NoError)
 	{
@@ -253,6 +263,20 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 	while (m_pendingHelpRequestIds.size() > MaximumPendingHelpRequests)
 	{
 		m_pendingHelpRequestIds.erase(m_pendingHelpRequestIds.begin());
+	}
+	const auto savedServerStatuses = settings.value(QStringLiteral("classroomChat/serverHelpRequestStatuses")).toMap();
+	static const QSet<QString> allowedHelpStatuses{
+		QStringLiteral("IN ATTESA"), QStringLiteral("PRESA IN CARICO"), QStringLiteral("RISOLTA")
+	};
+	for (auto it = savedServerStatuses.cbegin(); it != savedServerStatuses.cend(); ++it)
+	{
+		const auto requestId = QUuid(it.key());
+		const auto status = it.value().toString();
+		if (requestId.isNull() == false && m_pendingHelpRequestIds.contains(requestId) &&
+			allowedHelpStatuses.contains(status))
+		{
+			m_serverHelpRequestStatuses.insert(requestId, status);
+		}
 	}
 }
 
@@ -1909,7 +1933,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			if (removed)
 			{
 				m_serverHelpQueuePersistenceHealthy =
-					persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+					persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_serverHelpRequestStatuses);
 				if (m_serverHelpQueuePersistenceHealthy == false)
 				{
 					m_pendingHelpRequests = previousPendingRequests;
@@ -1931,11 +1955,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		{
 			return true;
 		}
+		const auto previousRequestStatuses = m_serverHelpRequestStatuses;
 		if (status == QStringLiteral("ARCHIVIATA"))
 		{
 			const auto previousPendingRequests = m_pendingHelpRequests;
 			const auto previousActiveRequestIds = m_pendingHelpRequestIds;
 			m_pendingHelpRequestIds.remove(requestId);
+			m_serverHelpRequestStatuses.remove(requestId);
 			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
 			{
 				if (it->argument(Argument::RequestId).toUuid() == requestId)
@@ -1948,11 +1974,23 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 				}
 			}
 			m_serverHelpQueuePersistenceHealthy =
-				persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+				persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_serverHelpRequestStatuses);
 			if (m_serverHelpQueuePersistenceHealthy == false)
 			{
 				m_pendingHelpRequests = previousPendingRequests;
 				m_pendingHelpRequestIds = previousActiveRequestIds;
+				m_serverHelpRequestStatuses = previousRequestStatuses;
+				return true;
+			}
+		}
+		else
+		{
+			m_serverHelpRequestStatuses.insert(requestId, status);
+			m_serverHelpQueuePersistenceHealthy =
+				persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_serverHelpRequestStatuses);
+			if (m_serverHelpQueuePersistenceHealthy == false)
+			{
+				m_serverHelpRequestStatuses = previousRequestStatuses;
 				return true;
 			}
 		}
@@ -2112,7 +2150,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		// Keep the request durable until a Master confirms that its own copy was saved.
 		m_pendingHelpRequests.append(safeMessage);
 		m_serverHelpQueuePersistenceHealthy =
-			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_serverHelpRequestStatuses);
 		if (m_serverHelpQueuePersistenceHealthy == false)
 		{
 			// Do not expose a request to the Master until the server has a durable copy.
@@ -2238,7 +2276,7 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 	if (m_pendingHelpRequests.isEmpty() == false && m_serverHelpQueuePersistenceHealthy == false)
 	{
 		m_serverHelpQueuePersistenceHealthy =
-			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds, m_serverHelpRequestStatuses);
 		if (m_serverHelpQueuePersistenceHealthy == false)
 		{
 			return;
@@ -2346,6 +2384,15 @@ bool ClassroomChatFeaturePlugin::isFeatureActive(VeyonServerInterface& server, F
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 			FeatureMessage{m_chatFeature.uid(), m_serverStudentWritingBlocked
 				? Command::BlockStudentWriting : Command::UnblockStudentWriting});
+		// Replay the latest administrative state for every non-archived help request.
+		// A student worker may have been offline when the teacher changed a status.
+		for (auto it = m_serverHelpRequestStatuses.cbegin(); it != m_serverHelpRequestStatuses.cend(); ++it)
+		{
+			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+				FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+					.addArgument(Argument::RequestId, it.key())
+					.addArgument(Argument::Status, it.value()));
+		}
 	}
 	return server.featureWorkerManager().isWorkerRunning(m_chatFeature.uid());
 }

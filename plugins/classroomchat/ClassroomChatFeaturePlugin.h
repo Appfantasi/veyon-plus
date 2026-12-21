@@ -180,6 +180,7 @@ private:
 	QList<MessageContext> m_masterContexts;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QUuid> m_pendingHelpRequestIds;
+	QMap<QUuid, QString> m_serverHelpRequestStatuses;
 	bool m_serverHelpQueuePersistenceHealthy{true};
 	QSet<QUuid> m_studentHelpRequestIds;
 	QSet<QObject*> m_observedMasterConnections;

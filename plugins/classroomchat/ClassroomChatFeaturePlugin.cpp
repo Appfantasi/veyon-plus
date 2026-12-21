@@ -1572,25 +1572,73 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	}
 	const auto searchText = m_masterHistorySearch ? m_masterHistorySearch->text().trimmed() : QString();
 	const auto dateText = m_masterHistoryDate ? m_masterHistoryDate->text().trimmed() : QString();
-	const bool validDateFilter = dateText.isEmpty() || QDate::fromString(dateText, Qt::ISODate).isValid();
+	if (dateText.isEmpty() == false)
+	{
+		const auto parsedDate = QDate::fromString(dateText, Qt::ISODate);
+		if (parsedDate.isValid() == false || parsedDate.toString(Qt::ISODate) != dateText)
+		{
+			m_masterTranscript->setPlainText(tr("Data non valida. Usa il formato AAAA-MM-GG."));
+			return;
+		}
+	}
+
 	if (searchText.isEmpty() == false || dateText.isEmpty() == false)
 	{
 		QStringList filteredLines;
+		QString currentSection;
+		QStringList sectionLines;
+		bool sectionMatchesSearch = false;
+		auto appendSection = [&]() {
+			if (sectionLines.isEmpty())
+			{
+				return;
+			}
+			if (sectionMatchesSearch)
+			{
+				for (const auto& sectionLine : std::as_const(sectionLines))
+				{
+					if (dateText.isEmpty() || sectionLine.startsWith(QStringLiteral("[%1]").arg(dateText)))
+					{
+						filteredLines.append(sectionLine);
+					}
+				}
+			}
+			sectionLines.clear();
+			sectionMatchesSearch = false;
+		};
+
 		for (const auto& line : std::as_const(lines))
 		{
-			if (line.startsWith(QStringLiteral("===== ")) && dateText.isEmpty())
+			if (line.startsWith(QStringLiteral("===== ")))
 			{
-				if (searchText.isEmpty() || line.contains(searchText, Qt::CaseInsensitive))
-				{
-					filteredLines.append(line);
-				}
+				appendSection();
+				currentSection = line;
+				sectionLines.append(line);
+				sectionMatchesSearch = searchText.isEmpty() ||
+					line.contains(searchText, Qt::CaseInsensitive);
 				continue;
 			}
-			if (validDateFilter == false ||
-				(dateText.isEmpty() == false && line.startsWith(QStringLiteral("[%1]").arg(dateText))) ||
-				(dateText.isEmpty() && line.startsWith(QStringLiteral("====="))))
+
+			sectionLines.append(line);
+			if (searchText.isEmpty() == false && line.contains(searchText, Qt::CaseInsensitive))
 			{
-				if (searchText.isEmpty() || line.contains(searchText, Qt::CaseInsensitive))
+				sectionMatchesSearch = true;
+			}
+		}
+		appendSection();
+
+		// When viewing one student's transcript there is no section header.
+		// Filter its message rows directly, while preserving the original order.
+		if (currentSection.isEmpty())
+		{
+			filteredLines.clear();
+			for (const auto& line : std::as_const(lines))
+			{
+				const bool matchesDate = dateText.isEmpty() ||
+					line.startsWith(QStringLiteral("[%1]").arg(dateText));
+				const bool matchesText = searchText.isEmpty() ||
+					line.contains(searchText, Qt::CaseInsensitive);
+				if (matchesDate && matchesText)
 				{
 					filteredLines.append(line);
 				}

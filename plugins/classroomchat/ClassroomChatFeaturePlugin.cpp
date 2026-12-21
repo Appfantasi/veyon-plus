@@ -3089,6 +3089,20 @@ void ClassroomChatFeaturePlugin::observeMasterConnection(QObject* connection)
 				++it;
 			}
 		}
+
+		// The disconnected Master cannot receive administrative acknowledgements.
+		// Remove only its reply contexts; worker commands already queued remain intact.
+		for (auto it = m_pendingAdministrationContexts.begin(); it != m_pendingAdministrationContexts.end();)
+		{
+			if (it.value().connection() == nullptr || it.value().ioDevice() == nullptr)
+			{
+				it = m_pendingAdministrationContexts.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
 	});
 }
 

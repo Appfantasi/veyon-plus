@@ -1450,6 +1450,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 			const auto computerName = item->data(Qt::UserRole).toString();
 			const auto conversationId = m_masterConversationIds.value(computerName);
 			if (computerName.isEmpty() || m_masterStudentChatDisabled.contains(computerName) ||
+				m_masterTeacherMessagesBlocked.contains(computerName) ||
 				seenComputers.contains(computerName) ||
 				conversationId.isNull() || m_masterSuspendedComputers.contains(computerName) ||
 				m_masterClosedComputers.contains(computerName))
@@ -1528,6 +1529,7 @@ void ClassroomChatFeaturePlugin::sendTeacherMessage()
 	{
 		const auto conversationId = m_masterConversationIds.value(selectedComputer);
 		if (selectedComputer.isEmpty() || conversationId.isNull() ||
+			m_masterSuspendedComputers.contains(selectedComputer) ||
 			m_masterClosedComputers.contains(selectedComputer) ||
 			m_masterStudentChatDisabled.contains(selectedComputer) ||
 			m_masterTeacherMessagesBlocked.contains(selectedComputer))

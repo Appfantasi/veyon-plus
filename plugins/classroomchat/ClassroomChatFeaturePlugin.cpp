@@ -3144,6 +3144,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return true;
 
 	case Command::TeacherText:
+		if (m_studentTeacherMessagesBlocked)
+		{
+			return true;
+		}
 		if (conversationId == m_studentConversationId)
 		{
 			const auto text = boundedMessage(message.argument(Argument::Text).toString());

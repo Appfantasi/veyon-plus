@@ -60,7 +60,8 @@ public:
 		BlockStudentReplies = 19,
 		UnblockStudentReplies = 20,
 		BlockTeacherMessages = 21,
-		UnblockTeacherMessages = 22
+		UnblockTeacherMessages = 22,
+		AdministrationReceipt = 23
 	};
 	Q_ENUM(Command)
 

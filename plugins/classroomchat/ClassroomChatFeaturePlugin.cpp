@@ -596,7 +596,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterChatGloballyDisabled = true;
 		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 			if (controlInterface) controlInterface->sendFeatureMessage(
-				FeatureMessage{m_chatFeature.uid(), Command::DisableClassChat});
+				FeatureMessage{m_chatFeature.uid(), Command::DisableClassChat}
+					.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 		m_masterDisableClassChatButton->setEnabled(false);
 		m_masterEnableClassChatButton->setEnabled(true);
 		refreshMasterTranscript();
@@ -658,7 +659,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			{
 				if (controlInterface && controlInterface->computerName() == computerName)
 				{
-					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command});
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
+					.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 					break;
 				}
 			}
@@ -703,7 +705,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterChatGloballyDisabled = false;
 		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 			if (controlInterface) controlInterface->sendFeatureMessage(
-				FeatureMessage{m_chatFeature.uid(), Command::EnableClassChat});
+				FeatureMessage{m_chatFeature.uid(), Command::EnableClassChat}
+					.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 		m_masterDisableClassChatButton->setEnabled(true);
 		m_masterEnableClassChatButton->setEnabled(false);
 		refreshMasterTranscript();
@@ -2420,6 +2423,49 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
 	const auto command = message.command<Command>();
 
+	if (command == Command::AdministrationReceipt)
+	{
+		const auto receipt = message.argument(Argument::Status).toString();
+		const bool saved = receipt.startsWith(QStringLiteral("OK:"));
+		const auto separator = receipt.indexOf(QLatin1Char(':'));
+		bool commandNumberValid = false;
+		const auto commandNumber = receipt.mid(separator + 1).toInt(&commandNumberValid);
+		QString action;
+		if (commandNumberValid)
+		{
+			switch (static_cast<Command>(commandNumber))
+			{
+			case Command::DisableStudentChat: action = tr("disabilitazione chat studente"); break;
+			case Command::EnableStudentChat: action = tr("riattivazione chat studente"); break;
+			case Command::BlockStudentWriting: action = tr("blocco scrittura"); break;
+			case Command::UnblockStudentWriting: action = tr("riattivazione scrittura"); break;
+			case Command::BlockStudentReplies: action = tr("blocco risposte"); break;
+			case Command::UnblockStudentReplies: action = tr("riattivazione risposte"); break;
+			case Command::BlockTeacherMessages: action = tr("blocco ricezione docente"); break;
+			case Command::UnblockTeacherMessages: action = tr("riattivazione ricezione docente"); break;
+			case Command::DisableClassChat: action = tr("disattivazione chat classe"); break;
+			case Command::EnableClassChat: action = tr("riattivazione chat classe"); break;
+			default: break;
+			}
+		}
+		if (action.isEmpty()) action = tr("comando amministrativo");
+		if (saved)
+		{
+			appendMasterMessage(computerName, tr("Amministrazione"),
+				tr("Conferma dal servizio Veyon: %1 registrata sul PC.").arg(action));
+		}
+		else
+		{
+			const auto errorText = tr("Il servizio Veyon non è riuscito a salvare: %1 su %2.").arg(action, computerName);
+			appendMasterMessage(computerName, tr("ERRORE AMMINISTRAZIONE"), errorText);
+			if (m_masterDialog)
+			{
+				QMessageBox::warning(m_masterDialog, tr("Sincronizzazione autorizzazioni"), errorText);
+			}
+		}
+		return true;
+	}
+
 	if (command == Command::DeliveryReceipt)
 	{
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
@@ -2533,9 +2579,21 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			m_serverStudentRepliesBlocked = previousRepliesBlocked;
 			m_serverTeacherMessagesBlocked = previousTeacherMessagesBlocked;
 			qWarning() << "Classroom Chat: unable to persist student administration state.";
+			if (message.argument(Argument::Status).toString() == QStringLiteral("REQUEST"))
+			{
+				server.sendFeatureMessageReply(messageContext,
+					FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
+						.addArgument(Argument::Status, QStringLiteral("ERROR:%1").arg(static_cast<int>(command))));
+			}
 			return true;
 		}
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		if (message.argument(Argument::Status).toString() == QStringLiteral("REQUEST"))
+		{
+			server.sendFeatureMessageReply(messageContext,
+				FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
+					.addArgument(Argument::Status, QStringLiteral("OK:%1").arg(static_cast<int>(command))));
+		}
 		return true;
 	}
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)
@@ -2549,9 +2607,21 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		{
 			m_serverChatGloballyDisabled = previousGlobalDisabled;
 			qWarning() << "Classroom Chat: unable to persist global chat administration state.";
+			if (message.argument(Argument::Status).toString() == QStringLiteral("REQUEST"))
+			{
+				server.sendFeatureMessageReply(messageContext,
+					FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
+						.addArgument(Argument::Status, QStringLiteral("ERROR:%1").arg(static_cast<int>(command))));
+			}
 			return true;
 		}
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		if (message.argument(Argument::Status).toString() == QStringLiteral("REQUEST"))
+		{
+			server.sendFeatureMessageReply(messageContext,
+					FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
+						.addArgument(Argument::Status, QStringLiteral("OK:%1").arg(static_cast<int>(command))));
+		}
 		return true;
 	}
 	if (command == Command::HelpRequestReceipt)

@@ -214,14 +214,12 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 		}
 		m_masterHelpRequestDetails.insert(requestId, qMakePair(computerName, requestText));
 		m_masterHelpRequestStatuses.insert(requestId, status);
-		m_pendingMasterHelpRequests.append(qMakePair(computerName, requestText));
 	}
 	while (m_masterHelpRequestDetails.size() > MaximumPendingHelpRequests)
 	{
 		const auto oldestId = m_masterHelpRequestDetails.firstKey();
 		m_masterHelpRequestDetails.remove(oldestId);
 		m_masterHelpRequestStatuses.remove(oldestId);
-		if (!m_pendingMasterHelpRequests.isEmpty()) m_pendingMasterHelpRequests.removeFirst();
 	}
 
 	// Restore server-side help requests that had not yet reached a Master connection.
@@ -827,22 +825,12 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		if (computerName.isEmpty() || requestText.isEmpty() || requestId.isNull()) return;
 
 		const auto previousStatus = m_masterHelpRequestStatuses.value(requestId, tr("IN ATTESA"));
-		const auto previousPendingRequests = m_pendingMasterHelpRequests;
 		m_masterHelpRequestDetails.remove(requestId);
 		m_masterHelpRequestStatuses.remove(requestId);
-		for (auto it = m_pendingMasterHelpRequests.begin(); it != m_pendingMasterHelpRequests.end(); ++it)
-		{
-			if (it->first == computerName && it->second == requestText)
-			{
-				m_pendingMasterHelpRequests.erase(it);
-				break;
-			}
-		}
 		if (persistMasterHelpRequests() == false)
 		{
 			m_masterHelpRequestDetails.insert(requestId, qMakePair(computerName, requestText));
 			m_masterHelpRequestStatuses.insert(requestId, previousStatus);
-			m_pendingMasterHelpRequests = previousPendingRequests;
 			QMessageBox::warning(m_masterDialog, tr("Richieste di aiuto"),
 				tr("Impossibile archiviare la richiesta: il salvataggio non è riuscito."));
 			return;
@@ -1477,24 +1465,12 @@ bool ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 	{
 		return persistMasterHelpRequests();
 	}
-	if (m_pendingMasterHelpRequests.size() >= MaximumPendingHelpRequests)
+	// Never evict another request to make room: the server retains and retries
+	// requests until this Master can persist them. UUIDs are the stable identity.
+	if (m_masterHelpRequestDetails.size() >= MaximumPendingHelpRequests)
 	{
-		const auto oldest = m_pendingMasterHelpRequests.takeFirst();
-		for (auto it = m_masterHelpRequestDetails.begin(); it != m_masterHelpRequestDetails.end(); ++it)
-		{
-			if (it.value() == oldest)
-			{
-					m_masterHelpRequestStatuses.remove(it.key());
-			m_masterHelpRequestDetails.erase(it);
-				break;
-			}
-		}
-		if (m_masterHelpQueue && m_masterHelpQueue->count() > 0)
-		{
-			delete m_masterHelpQueue->takeItem(0);
-		}
+		return false;
 	}
-	m_pendingMasterHelpRequests.append(qMakePair(computerName, text));
 	m_masterHelpRequestDetails.insert(requestId, qMakePair(computerName, text));
 	if (m_masterHelpQueue)
 	{

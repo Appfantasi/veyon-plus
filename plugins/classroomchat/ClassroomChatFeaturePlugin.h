@@ -159,7 +159,6 @@ private:
 	QPointer<QPushButton> m_masterDisableClassChatButton;
 	QPointer<QPushButton> m_masterEnableClassChatButton;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
-	QList<QPair<QString, QString>> m_pendingMasterHelpRequests;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
 	QMap<QUuid, QString> m_masterHelpRequestStatuses;
 	QMap<QString, QUuid> m_masterConversationIds;

@@ -1764,6 +1764,8 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	if (command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
 		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting)
 	{
+		const auto previousChatDisabled = m_serverStudentChatDisabled;
+		const auto previousWritingBlocked = m_serverStudentWritingBlocked;
 		m_serverStudentChatDisabled = command == Command::DisableStudentChat ? true :
 			(command == Command::EnableStudentChat ? false : m_serverStudentChatDisabled);
 		m_serverStudentWritingBlocked = command == Command::BlockStudentWriting ? true :
@@ -1772,15 +1774,29 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		settings.setValue(QStringLiteral("classroomChat/serverStudentChatDisabled"), m_serverStudentChatDisabled);
 		settings.setValue(QStringLiteral("classroomChat/serverStudentWritingBlocked"), m_serverStudentWritingBlocked);
 		settings.sync();
+		if (settings.status() != QSettings::NoError)
+		{
+			m_serverStudentChatDisabled = previousChatDisabled;
+			m_serverStudentWritingBlocked = previousWritingBlocked;
+			qWarning() << "Classroom Chat: unable to persist student administration state.";
+			return true;
+		}
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)
 	{
+		const auto previousGlobalDisabled = m_serverChatGloballyDisabled;
 		m_serverChatGloballyDisabled = command == Command::DisableClassChat;
 		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 		settings.setValue(QStringLiteral("classroomChat/serverGlobalDisabled"), m_serverChatGloballyDisabled);
 		settings.sync();
+		if (settings.status() != QSettings::NoError)
+		{
+			m_serverChatGloballyDisabled = previousGlobalDisabled;
+			qWarning() << "Classroom Chat: unable to persist global chat administration state.";
+			return true;
+		}
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}

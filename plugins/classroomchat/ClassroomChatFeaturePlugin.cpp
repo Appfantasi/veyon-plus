@@ -1849,10 +1849,27 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 			const auto computerName = item->data(Qt::UserRole).toString();
 			if (!computerName.isEmpty() && !m_masterConversationIds.value(computerName).isNull() &&
 				!m_masterStudentChatDisabled.contains(computerName) &&
+				!m_masterTeacherMessagesBlocked.contains(computerName) &&
 				!m_masterSuspendedComputers.contains(computerName) &&
 				!m_masterClosedComputers.contains(computerName))
 			{
 				rosterHasActiveTarget = true;
+				break;
+			}
+		}
+	}
+	bool broadcastHasActiveTarget = false;
+	if (broadcastSelected)
+	{
+		for (const auto& computerName : m_masterConversationIds.keys())
+		{
+			if (!m_masterConversationIds.value(computerName).isNull() &&
+				!m_masterStudentChatDisabled.contains(computerName) &&
+				!m_masterTeacherMessagesBlocked.contains(computerName) &&
+				!m_masterSuspendedComputers.contains(computerName) &&
+				!m_masterClosedComputers.contains(computerName))
+			{
+				broadcastHasActiveTarget = true;
 				break;
 			}
 		}
@@ -1876,15 +1893,16 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	{
 		m_masterReopenButton->setEnabled(singleStudentSelected && closed);
 	}
+	const bool teacherMessagesBlocked = singleStudentSelected && m_masterTeacherMessagesBlocked.contains(selectedComputer);
+	const bool hasSendTarget = broadcastHasActiveTarget || rosterHasActiveTarget ||
+		(singleStudentSelected && suspended == false && closed == false && teacherMessagesBlocked == false);
 	if (m_masterInput)
 	{
-		m_masterInput->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false &&
-			(broadcastSelected || rosterHasActiveTarget || (singleStudentSelected && suspended == false && closed == false)));
+		m_masterInput->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false && hasSendTarget);
 	}
 	if (m_masterSendButton)
 	{
-		m_masterSendButton->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false &&
-			(broadcastSelected || rosterHasActiveTarget || (singleStudentSelected && suspended == false && closed == false)));
+		m_masterSendButton->setEnabled(m_masterChatGloballyDisabled == false && individualChatDisabled == false && hasSendTarget);
 	}
 	if (m_masterExportButton)
 	{

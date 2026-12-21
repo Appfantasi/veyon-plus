@@ -1746,6 +1746,32 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
+	if (command == Command::HelpRequestReceipt)
+	{
+		const auto requestId = message.argument(Argument::RequestId).toUuid();
+		if (requestId.isNull() == false && m_pendingHelpRequestIds.contains(requestId))
+		{
+			bool removed = false;
+			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
+			{
+				if (it->argument(Argument::RequestId).toUuid() == requestId)
+				{
+					it = m_pendingHelpRequests.erase(it);
+					removed = true;
+				}
+				else
+				{
+					++it;
+				}
+			}
+			// Keep the active ID: the teacher may still update or archive this request.
+			if (removed)
+			{
+				persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+			}
+		}
+		return true;
+	}
 	if (command == Command::HelpRequestStatus)
 	{
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
@@ -2040,22 +2066,11 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 		m_masterContexts.append(messageContext);
 	}
 
-	bool helpQueueChanged = false;
-	for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
+	// Delivery to the transport is not an application-level acknowledgement.
+	// Keep every request durable and retry it until the Master sends HelpRequestReceipt.
+	for (const auto& pendingRequest : std::as_const(m_pendingHelpRequests))
 	{
-		if (server.sendFeatureMessageReply(messageContext, *it))
-		{
-			it = m_pendingHelpRequests.erase(it);
-			helpQueueChanged = true;
-		}
-		else
-		{
-			++it;
-		}
-	}
-	if (helpQueueChanged)
-	{
-		persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
+		server.sendFeatureMessageReply(messageContext, pendingRequest);
 	}
 }
 
@@ -2208,26 +2223,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	{
 		m_worker = &worker;
 		showStudentDialog();
-		return true;
-	}
-	if (command == Command::HelpRequestReceipt)
-	{
-		const auto requestId = message.argument(Argument::RequestId).toUuid();
-		if (requestId.isNull() == false && m_pendingHelpRequestIds.contains(requestId))
-		{
-			for (auto it = m_pendingHelpRequests.begin(); it != m_pendingHelpRequests.end();)
-			{
-				if (it->argument(Argument::RequestId).toUuid() == requestId)
-				{
-					it = m_pendingHelpRequests.erase(it);
-				}
-				else
-				{
-					++it;
-				}
-			}
-			persistServerHelpQueue(m_pendingHelpRequests, m_pendingHelpRequestIds);
-		}
 		return true;
 	}
 	if (command == Command::HelpRequestStatus)

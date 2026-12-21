@@ -345,20 +345,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	const auto blockedStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentWritingBlocked")).toStringList();
 	m_masterStudentChatDisabled = QSet<QString>(disabledStudents.cbegin(), disabledStudents.cend());
 	m_masterStudentWritingBlocked = QSet<QString>(blockedStudents.cbegin(), blockedStudents.cend());
-	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
-	{
-		if (controlInterface)
-		{
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-				m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat});
-			const auto computerName = controlInterface->computerName();
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-				m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat});
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-				m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting});
-		}
-	}
-
 	auto dialog = new TeacherChatDialog(master.mainWindow());
 	dialog->setWindowTitle(tr("Veyon Plus - Classroom Chat"));
 	dialog->setMinimumSize(520, 360);
@@ -1238,9 +1224,38 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		m_masterStudentSelector->addItem(computerName, computerName);
 		auto rosterItem = new QListWidgetItem(QStringLiteral("%1 — %2").arg(computerName, tr("ATTIVA")), roster);
 		rosterItem->setData(Qt::UserRole, computerName);
-		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
-													.addArgument(Argument::ConversationId, conversationId)
-													.addArgument(Argument::Sender, QStringLiteral("Docente")));
+		const auto synchronizeStudent = [this, controlInterface, computerName, conversationId]() {
+			if (!controlInterface || controlInterface->state() != ComputerControlInterface::State::Connected)
+			{
+				return;
+			}
+
+			// Feature messages are dropped while disconnected. Reopen the conversation context
+			// and then restore the current administrative state whenever this PC reconnects.
+			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
+				.addArgument(Argument::ConversationId, conversationId)
+				.addArgument(Argument::Sender, QStringLiteral("Docente")));
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat});
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat});
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting});
+
+			if (m_masterClosedComputers.contains(computerName))
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+					.addArgument(Argument::ConversationId, conversationId));
+			}
+			else if (m_masterSuspendedComputers.contains(computerName))
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::PauseConversation}
+					.addArgument(Argument::ConversationId, conversationId));
+			}
+		};
+
+		connect(controlInterface.data(), &ComputerControlInterface::stateChanged, dialog, synchronizeStudent);
+		synchronizeStudent();
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat});
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting});
 	}
@@ -1399,7 +1414,9 @@ void ClassroomChatFeaturePlugin::sendTeacherMessageToComputer(const QString& com
 																	const QString& label)
 {
 	if (computerName.isEmpty() || conversationId.isNull() || text.isEmpty() ||
-		m_masterStudentChatDisabled.contains(computerName))
+		m_masterStudentChatDisabled.contains(computerName) ||
+		m_masterSuspendedComputers.contains(computerName) ||
+		m_masterClosedComputers.contains(computerName))
 	{
 		return;
 	}

@@ -345,6 +345,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	const auto blockedStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentWritingBlocked")).toStringList();
 	m_masterStudentChatDisabled = QSet<QString>(disabledStudents.cbegin(), disabledStudents.cend());
 	m_masterStudentWritingBlocked = QSet<QString>(blockedStudents.cbegin(), blockedStudents.cend());
+	const auto suspendedStudents = masterSettings.value(QStringLiteral("classroomChat/masterSuspendedComputers")).toStringList();
+	const auto closedStudents = masterSettings.value(QStringLiteral("classroomChat/masterClosedComputers")).toStringList();
+	m_masterSuspendedComputers = QSet<QString>(suspendedStudents.cbegin(), suspendedStudents.cend());
+	m_masterClosedComputers = QSet<QString>(closedStudents.cbegin(), closedStudents.cend());
 	auto dialog = new TeacherChatDialog(master.mainWindow());
 	dialog->setWindowTitle(tr("Veyon Plus - Classroom Chat"));
 	dialog->setMinimumSize(520, 360);
@@ -732,7 +736,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
 						.addArgument(Argument::ConversationId, conversationId));
 					if (command == Command::PauseConversation) m_masterSuspendedComputers.insert(computerName);
+					(void) persistMasterConversationAdministration();
 					else m_masterSuspendedComputers.remove(computerName);
+					(void) persistMasterConversationAdministration();
 				}
 				else if (command == Command::CloseConversation)
 				{
@@ -742,6 +748,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 						controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
 							.addArgument(Argument::ConversationId, conversationId));
 						m_masterClosedComputers.insert(computerName);
+					(void) persistMasterConversationAdministration();
 						m_masterSuspendedComputers.remove(computerName);
 						appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
 					}
@@ -751,6 +758,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 					const auto conversationId = QUuid::createUuid();
 					m_masterConversationIds.insert(computerName, conversationId);
 					m_masterClosedComputers.remove(computerName);
+					(void) persistMasterConversationAdministration();
 					m_masterSuspendedComputers.remove(computerName);
 					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
 						.addArgument(Argument::ConversationId, conversationId)
@@ -1784,6 +1792,23 @@ void ClassroomChatFeaturePlugin::exportMasterTranscript()
 }
 
 
+bool ClassroomChatFeaturePlugin::persistMasterConversationAdministration()
+{
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	settings.setValue(QStringLiteral("classroomChat/masterSuspendedComputers"),
+		QStringList(m_masterSuspendedComputers.begin(), m_masterSuspendedComputers.end()));
+	settings.setValue(QStringLiteral("classroomChat/masterClosedComputers"),
+		QStringList(m_masterClosedComputers.begin(), m_masterClosedComputers.end()));
+	settings.sync();
+	if (settings.status() != QSettings::NoError)
+	{
+		qWarning() << "Classroom Chat: unable to persist conversation administration state.";
+		return false;
+	}
+	return true;
+}
+
+
 void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
 {
 	if (m_masterStudentSelector == nullptr)
@@ -1857,6 +1882,7 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
 				.addArgument(Argument::ConversationId, conversationId));
 			m_masterClosedComputers.insert(computerName);
+					(void) persistMasterConversationAdministration();
 			m_masterSuspendedComputers.remove(computerName);
 			appendMasterMessage(computerName, tr("Sistema"), tr("Conversazione chiusa dal docente."));
 		}
@@ -1865,6 +1891,7 @@ void ClassroomChatFeaturePlugin::setMasterConversationClosed(bool closed)
 			const auto conversationId = QUuid::createUuid();
 			m_masterConversationIds.insert(computerName, conversationId);
 			m_masterClosedComputers.remove(computerName);
+					(void) persistMasterConversationAdministration();
 			m_masterSuspendedComputers.remove(computerName);
 			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
 				.addArgument(Argument::ConversationId, conversationId)

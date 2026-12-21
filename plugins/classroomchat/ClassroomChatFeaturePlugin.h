@@ -128,6 +128,7 @@ private:
 	bool addMasterHelpRequest(const QString& computerName, const QString& text, const QUuid& requestId);
 	void updateSelectedHelpRequestStatus(const QString& status);
 	bool persistMasterHelpRequests();
+	bool persistStudentHelpRequestIds();
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
 	void sendTeacherMessageToComputer(const QString& computerName, const QUuid& conversationId,

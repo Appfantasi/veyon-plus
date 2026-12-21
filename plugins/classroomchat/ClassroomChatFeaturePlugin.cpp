@@ -91,6 +91,11 @@ QString studentHistorySettingsKey()
 	return QStringLiteral("classroomChat/studentHistoryByIdentity/") + QString::fromLatin1(digest);
 }
 
+QString studentHelpRequestIdsSettingsKey()
+{
+	return studentHistorySettingsKey() + QStringLiteral("/helpRequestIds");
+}
+
 
 QString formatChatHistoryEntry(const QString& timestamp, const QString& sender, const QString& text)
 {
@@ -171,6 +176,15 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 	// Keep a bounded local transcript across Veyon restarts. Master and student
 	// histories use separate settings keys and remain local to the Windows user.
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	const auto savedStudentHelpRequestIds = settings.value(studentHelpRequestIdsSettingsKey()).toStringList();
+	for (const auto& requestIdText : savedStudentHelpRequestIds)
+	{
+		const auto requestId = QUuid(requestIdText);
+		if (requestId.isNull() == false)
+		{
+			m_studentHelpRequestIds.insert(requestId);
+		}
+	}
 	const auto savedHistories = settings.value(QStringLiteral("classroomChat/masterHistory")).toMap();
 	for (auto it = savedHistories.cbegin(); it != savedHistories.cend(); ++it)
 	{
@@ -1121,9 +1135,14 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 		helpRequest.addArgument(Argument::Text, text)
 			.addArgument(Argument::Sender, QStringLiteral("Studente"))
 			.addArgument(Argument::RequestId, requestId);
+		m_studentHelpRequestIds.insert(requestId);
+		if (persistStudentHelpRequestIds() == false)
+		{
+			m_studentHelpRequestIds.remove(requestId);
+			return;
+		}
 		if (m_worker->sendFeatureMessageReply(helpRequest))
 		{
-			m_studentHelpRequestIds.insert(requestId);
 			appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
 			m_studentInput->clear();
 		}
@@ -1172,9 +1191,14 @@ void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 		.addArgument(Argument::Sender, QStringLiteral("Studente"))
 		.addArgument(Argument::RequestId, requestId);
 
+	m_studentHelpRequestIds.insert(requestId);
+	if (persistStudentHelpRequestIds() == false)
+	{
+		m_studentHelpRequestIds.remove(requestId);
+		return;
+	}
 	if (m_worker->sendFeatureMessageReply(helpRequest))
 	{
-		m_studentHelpRequestIds.insert(requestId);
 		appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
 		m_studentInput->clear();
 	}
@@ -1543,6 +1567,28 @@ void ClassroomChatFeaturePlugin::updateSelectedHelpRequestStatus(const QString& 
 			break;
 		}
 	}
+}
+
+
+bool ClassroomChatFeaturePlugin::persistStudentHelpRequestIds()
+{
+	QStringList savedIds;
+	for (const auto& requestId : std::as_const(m_studentHelpRequestIds))
+	{
+		if (requestId.isNull() == false)
+		{
+			savedIds.append(requestId.toString(QUuid::WithoutBraces));
+		}
+	}
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	settings.setValue(studentHelpRequestIdsSettingsKey(), savedIds);
+	settings.sync();
+	if (settings.status() != QSettings::NoError)
+	{
+		qWarning() << "Classroom Chat: unable to persist student help request identifiers.";
+		return false;
+	}
+	return true;
 }
 
 
@@ -2366,6 +2412,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		if (status == QStringLiteral("ARCHIVIATA"))
 		{
 			m_studentHelpRequestIds.remove(requestId);
+			if (persistStudentHelpRequestIds() == false)
+			{
+				m_studentHelpRequestIds.insert(requestId);
+			}
 		}
 		return true;
 	}

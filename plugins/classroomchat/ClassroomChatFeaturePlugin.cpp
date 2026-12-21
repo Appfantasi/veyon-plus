@@ -2552,6 +2552,16 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		}
 	}
 
+	// A disconnected Master cannot receive the eventual acknowledgement. Drop only
+	// its stale reply context; the worker's queued administrative command remains intact.
+	for (auto it = m_pendingAdministrationContexts.begin(); it != m_pendingAdministrationContexts.end();)
+	{
+		if (server.isMessageContextAuthorized(it.value()) == false)
+			it = m_pendingAdministrationContexts.erase(it);
+		else
+			++it;
+	}
+
 	const auto command = message.command<Command>();
 	const bool isAdministrativeCommand =
 		command == Command::DisableStudentChat || command == Command::EnableStudentChat ||

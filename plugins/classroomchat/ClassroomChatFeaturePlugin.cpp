@@ -1375,15 +1375,20 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				.addArgument(Argument::ConversationId, conversationId)
 				.addArgument(Argument::Sender, QStringLiteral("Docente")));
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-			m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat});
+			m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-			m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat});
+			m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-			m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting});
+			m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-			m_masterStudentRepliesBlocked.contains(computerName) ? Command::BlockStudentReplies : Command::UnblockStudentReplies});
+			m_masterStudentRepliesBlocked.contains(computerName) ? Command::BlockStudentReplies : Command::UnblockStudentReplies}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
-			m_masterTeacherMessagesBlocked.contains(computerName) ? Command::BlockTeacherMessages : Command::UnblockTeacherMessages});
+			m_masterTeacherMessagesBlocked.contains(computerName) ? Command::BlockTeacherMessages : Command::UnblockTeacherMessages}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 
 			if (m_masterClosedComputers.contains(computerName))
 			{

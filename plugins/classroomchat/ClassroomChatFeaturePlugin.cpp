@@ -804,30 +804,18 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(reopenHelpButton, &QPushButton::clicked, this, [this]() { updateSelectedHelpRequestStatus(tr("IN ATTESA")); });
 	connect(removeHelpButton, &QPushButton::clicked, this, [this, helpQueue]() {
 		const auto row = helpQueue->currentRow();
-		if (row < 0)
-		{
-			return;
-		}
-		auto item = helpQueue->takeItem(row);
+		if (row < 0) return;
+		const auto* item = helpQueue->item(row);
+		if (item == nullptr) return;
 		const auto computerName = item->data(Qt::UserRole).toString();
 		const auto requestText = item->data(Qt::UserRole + 1).toString();
 		const auto requestId = item->data(Qt::UserRole + 3).toUuid();
-		if (requestId.isNull() == false)
-		{
-			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
-			{
-				if (controlInterface && controlInterface->computerName() == computerName)
-				{
-					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
-						.addArgument(Argument::RequestId, requestId)
-						.addArgument(Argument::Status, QStringLiteral("ARCHIVIATA")));
-					break;
-				}
-			}
-		}
+		if (computerName.isEmpty() || requestText.isEmpty() || requestId.isNull()) return;
+
+		const auto previousStatus = m_masterHelpRequestStatuses.value(requestId, tr("IN ATTESA"));
+		const auto previousPendingRequests = m_pendingMasterHelpRequests;
 		m_masterHelpRequestDetails.remove(requestId);
 		m_masterHelpRequestStatuses.remove(requestId);
-		delete item;
 		for (auto it = m_pendingMasterHelpRequests.begin(); it != m_pendingMasterHelpRequests.end(); ++it)
 		{
 			if (it->first == computerName && it->second == requestText)
@@ -836,7 +824,27 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				break;
 			}
 		}
-		persistMasterHelpRequests();
+		if (persistMasterHelpRequests() == false)
+		{
+			m_masterHelpRequestDetails.insert(requestId, qMakePair(computerName, requestText));
+			m_masterHelpRequestStatuses.insert(requestId, previousStatus);
+			m_pendingMasterHelpRequests = previousPendingRequests;
+			QMessageBox::warning(m_masterDialog, tr("Richieste di aiuto"),
+				tr("Impossibile archiviare la richiesta: il salvataggio non è riuscito."));
+			return;
+		}
+
+		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+		{
+			if (controlInterface && controlInterface->computerName() == computerName)
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::HelpRequestStatus}
+					.addArgument(Argument::RequestId, requestId)
+					.addArgument(Argument::Status, QStringLiteral("ARCHIVIATA")));
+				break;
+			}
+		}
+		delete helpQueue->takeItem(row);
 	});
 	for (auto it = m_masterHelpRequestDetails.cbegin(); it != m_masterHelpRequestDetails.cend(); ++it)
 	{

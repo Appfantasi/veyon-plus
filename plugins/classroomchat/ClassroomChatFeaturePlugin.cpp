@@ -2428,7 +2428,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		const auto receipt = message.argument(Argument::Status).toString();
 		const bool applied = receipt.startsWith(QStringLiteral("APPLIED:"));
 		const bool pending = receipt.startsWith(QStringLiteral("PENDING:"));
-		const bool saved = applied || pending;
 		const auto separator = receipt.indexOf(QLatin1Char(':'));
 		bool commandNumberValid = false;
 		const auto commandNumber = receipt.mid(separator + 1).toInt(&commandNumberValid);

@@ -1606,7 +1606,7 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 
 void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 {
-	if (m_studentInput == nullptr || m_worker == nullptr || m_studentChatGloballyDisabled || m_studentChatIndividuallyDisabled || m_studentWritingBlocked)
+	if (m_studentInput == nullptr || m_worker == nullptr || m_studentChatGloballyDisabled || m_studentChatIndividuallyDisabled)
 	{
 		return;
 	}
@@ -2236,7 +2236,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentSendButton = sendButton;
 	m_studentHelpButton = helpButton;
 	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentConversationSuspended == false);
-	helpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
+	helpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 	input->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 
 	// Restore a transcript scoped to this student PC and Windows account.
@@ -2689,7 +2689,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	const auto command = message.command<Command>();
 	if (command == Command::StudentHelpRequest)
 	{
-		if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverStudentWritingBlocked) return true;
+		if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled) return true;
 		const auto text = message.argument(Argument::Text).toString();
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
 		if (isValidMessage(text) == false || requestId.isNull() || m_pendingHelpRequestIds.contains(requestId) ||
@@ -2971,18 +2971,18 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		if (command == Command::UnblockStudentWriting) m_studentWritingBlocked = false;
 		const bool canWrite = m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
 		if (m_studentSendButton) m_studentSendButton->setEnabled(canWrite && m_studentConversationSuspended == false);
-		if (m_studentHelpButton) m_studentHelpButton->setEnabled(canWrite);
+		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 		if (m_studentInput) m_studentInput->setEnabled(canWrite);
 		appendStudentMessage(tr("Sistema"), m_studentChatIndividuallyDisabled
 			? tr("Chat disabilitata individualmente dal docente.")
-			: (m_studentWritingBlocked ? tr("Scrittura bloccata dal docente.") : tr("Autorizzazioni chat ripristinate.")));
+			: (m_studentWritingBlocked ? tr("Scrittura chat bloccata dal docente. Puoi comunque inviare una richiesta di aiuto.") : tr("Autorizzazioni chat ripristinate.")));
 		return true;
 	}
 	if (command == Command::DisableClassChat || command == Command::EnableClassChat)
 	{
 		m_studentChatGloballyDisabled = command == Command::DisableClassChat;
 		if (m_studentSendButton) m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentConversationSuspended == false);
-		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
+		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 		if (m_studentInput) m_studentInput->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
 			? tr("Chat disattivata dal docente per la classe.")
@@ -3123,7 +3123,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			}
 			if (m_studentHelpButton)
 			{
-				m_studentHelpButton->setEnabled(canWrite);
+				m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 			}
 			appendStudentMessage(tr("Sistema"), tr("Conversazione terminata. Puoi chiedere aiuto quando vuoi."));
 		}

@@ -408,10 +408,12 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	groupSelector->addItem(tr("Gruppi salvati"), QString());
 	auto saveGroupButton = new QPushButton(tr("Salva selezione come gruppo"), dialog);
 	auto updateGroupButton = new QPushButton(tr("Aggiorna gruppo selezionato"), dialog);
+	auto renameGroupButton = new QPushButton(tr("Rinomina gruppo"), dialog);
 	auto deleteGroupButton = new QPushButton(tr("Elimina gruppo"), dialog);
 	groupControls->addWidget(groupSelector, 1);
 	groupControls->addWidget(saveGroupButton);
 	groupControls->addWidget(updateGroupButton);
+	groupControls->addWidget(renameGroupButton);
 	groupControls->addWidget(deleteGroupButton);
 	layout->addLayout(groupControls);
 
@@ -773,6 +775,59 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				QMessageBox::information(m_masterDialog, tr("Gruppi"),
 					tr("Gruppo '%1' aggiornato con %2 PC.").arg(groupName).arg(computers.size()));
 			});
+	connect(renameGroupButton, &QPushButton::clicked, this,
+			[this, groupSelector, loadSavedGroups]() {
+				const auto oldName = groupSelector->currentData().toString();
+				if (oldName.isEmpty())
+				{
+					QMessageBox::information(m_masterDialog, tr("Gruppi"),
+						tr("Seleziona prima il gruppo da rinominare."));
+					return;
+				}
+				bool accepted = false;
+				const auto newName = QInputDialog::getText(m_masterDialog, tr("Rinomina gruppo"),
+					tr("Nuovo nome del gruppo:"), QLineEdit::Normal, oldName, &accepted).trimmed();
+				if (!accepted || newName.isEmpty() || newName == oldName) return;
+				if (newName.size() > 64)
+				{
+					QMessageBox::warning(m_masterDialog, tr("Gruppi"),
+						tr("Il nome del gruppo non può superare 64 caratteri."));
+					return;
+				}
+				QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+				auto groups = settings.value(QStringLiteral("classroomChat/groups")).toMap();
+				if (!groups.contains(oldName))
+				{
+					QMessageBox::warning(m_masterDialog, tr("Gruppi"),
+						tr("Il gruppo selezionato non esiste più. Aggiorna l'elenco."));
+					loadSavedGroups();
+					return;
+				}
+				if (groups.contains(newName))
+				{
+					QMessageBox::warning(m_masterDialog, tr("Gruppi"),
+						tr("Esiste già un gruppo con questo nome. Scegli un nome diverso."));
+					return;
+				}
+				const auto originalGroups = groups;
+				const auto members = groups.take(oldName);
+				groups.insert(newName, members);
+				settings.setValue(QStringLiteral("classroomChat/groups"), groups);
+				settings.sync();
+				if (settings.status() != QSettings::NoError)
+				{
+					settings.setValue(QStringLiteral("classroomChat/groups"), originalGroups);
+					settings.sync();
+					QMessageBox::warning(m_masterDialog, tr("Gruppi"),
+						tr("Impossibile salvare il nuovo nome del gruppo. La modifica non è stata confermata."));
+					return;
+				}
+				loadSavedGroups();
+				const auto renamedIndex = groupSelector->findData(newName);
+				if (renamedIndex >= 0) groupSelector->setCurrentIndex(renamedIndex);
+				QMessageBox::information(m_masterDialog, tr("Gruppi"),
+					tr("Il gruppo '%1' è stato rinominato in '%2'.").arg(oldName, newName));
+			});
 	connect(groupSelector, qOverload<int>(&QComboBox::currentIndexChanged), this,
 			[this, groupSelector, roster, studentSelector]() {
 				const auto groupName = groupSelector->currentData().toString();
@@ -794,10 +849,27 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 					studentSelector->setItemText(selectedIndex, tr("Solo PC evidenziati (%1)").arg(selectedCount));
 					studentSelector->setCurrentIndex(selectedIndex);
 				}
-				if (selectedCount == 0)
+				if (selectedCount < computers.size())
 				{
+					QStringList unavailableComputers;
+					for (const auto& computerName : computers)
+					{
+						bool present = false;
+						for (int row = 0; row < roster->count(); ++row)
+						{
+							const auto* item = roster->item(row);
+							if (item && item->data(Qt::UserRole).toString() == computerName)
+							{
+								present = true;
+								break;
+							}
+						}
+						if (!present) unavailableComputers.append(computerName);
+					}
 					QMessageBox::information(m_masterDialog, tr("Gruppi"),
-						tr("Nessuno dei PC salvati nel gruppo è attualmente presente nella selezione Veyon."));
+						tr("Sono disponibili %1 PC su %2 membri del gruppo.\nI seguenti PC non sono presenti nella selezione Veyon: %3")
+							.arg(selectedCount).arg(computers.size())
+							.arg(unavailableComputers.join(QStringLiteral(", "))));
 				}
 			});
 	connect(deleteGroupButton, &QPushButton::clicked, this, [this, groupSelector, loadSavedGroups, studentSelector]() {

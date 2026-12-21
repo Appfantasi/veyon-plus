@@ -2660,7 +2660,8 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		const auto context = m_conversationContexts.constFind(conversationId);
 		if (context == m_conversationContexts.cend() ||
 			context->ioDevice() != messageContext.ioDevice() ||
-			context->connection() != messageContext.connection())
+			context->connection() != messageContext.connection() ||
+			server.isMessageContextAuthorized(context.value()) == false)
 		{
 			return true;
 		}

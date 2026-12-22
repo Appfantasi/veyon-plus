@@ -1974,8 +1974,8 @@ void ClassroomChatFeaturePlugin::sendStudentAttachment()
 		appendStudentMessage(tr("Allegato"), tr("Impossibile inviare la richiesta al docente."));
 		return;
 	}
-	appendStudentMessage(tr("Allegato"), tr("Invio richiesto: %1 (%2 byte).").arg(sender->fileName()).arg(sender->fileSize()));
-	QTimer::singleShot(120000, this, [this, transferId]() {
+	appendStudentMessage(tr("Allegato"), tr("Richiesta inviata al docente: %1 (%2 byte). Resta in attesa finché non viene accettata.").arg(sender->fileName()).arg(sender->fileSize()));
+	QTimer::singleShot(4 * 60 * 60 * 1000, this, [this, transferId]() {
 		if (m_studentAttachmentSenders.contains(transferId) && !m_studentAcceptedAttachmentTransfers.contains(transferId))
 		{
 			if (m_worker) m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentCancel}
@@ -1984,10 +1984,80 @@ void ClassroomChatFeaturePlugin::sendStudentAttachment()
 			m_studentAttachmentSenders.remove(transferId);
 			m_studentAttachmentAwaitingChunkAcks.remove(transferId);
 			m_studentAttachmentLastChunkSent.remove(transferId);
-			appendStudentMessage(tr("Allegato"), tr("Trasferimento scaduto."));
+			appendStudentMessage(tr("Allegato"), tr("Richiesta scaduta: il docente non ha potuto avviare la ricezione entro quattro ore."));
 		}
 	});
 }
+
+void ClassroomChatFeaturePlugin::startNextQueuedStudentAttachment()
+{
+	while (m_masterStudentAttachmentComputers.size() < MaximumActiveAttachmentTransfers &&
+		m_masterStudentAttachmentQueue.isEmpty() == false)
+	{
+		const auto transferId = m_masterStudentAttachmentQueue.takeFirst();
+		const auto offer = m_masterQueuedStudentAttachmentOffers.take(transferId);
+		const auto computerName = m_masterQueuedStudentAttachmentComputers.take(transferId);
+		const auto conversationId = offer.argument(Argument::ConversationId).toUuid();
+
+		ComputerControlInterface::Pointer target;
+		for (const auto& ci : std::as_const(m_masterComputerInterfaces))
+		{
+			if (ci && ci->computerName() == computerName)
+			{
+				target = ci;
+				break;
+			}
+		}
+		const bool allowed = target && !conversationId.isNull() &&
+			m_masterConversationIds.value(computerName) == conversationId &&
+			!m_masterChatGloballyDisabled &&
+			!m_masterStudentChatDisabled.contains(computerName) &&
+			!m_masterStudentWritingBlocked.contains(computerName) &&
+			!m_masterStudentRepliesBlocked.contains(computerName) &&
+			!m_masterSuspendedComputers.contains(computerName) &&
+			!m_masterClosedComputers.contains(computerName);
+		if (!allowed)
+		{
+			if (target)
+			{
+				target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::TransferId, transferId)
+					.addArgument(Argument::Status, QStringLiteral("UNAVAILABLE")));
+			}
+			appendMasterMessage(computerName, tr("Allegato studente"),
+				tr("Richiesta in coda rimossa: PC non disponibile o autorizzazioni revocate."));
+			continue;
+		}
+
+		const auto result = m_masterAttachmentReceiver.begin(transferId,
+			offer.argument(Argument::FileName).toString(),
+			offer.argument(Argument::FileSize).toLongLong(),
+			offer.argument(Argument::Sha256).toByteArray(),
+			ClassroomChatAttachmentReceiver::Destination::StudentSubmissions, computerName);
+		if (result != ClassroomChatAttachmentReceiver::Result::Success)
+		{
+			target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
+				.addArgument(Argument::ConversationId, conversationId)
+				.addArgument(Argument::TransferId, transferId)
+				.addArgument(Argument::Status, QStringLiteral("RECEIVE_ERROR")));
+			appendMasterMessage(computerName, tr("Allegato studente"),
+				tr("Richiesta rifiutata: impossibile preparare la ricezione."));
+			continue;
+		}
+
+		m_masterStudentAttachmentComputers.insert(transferId, computerName);
+		target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentAccept}
+			.addArgument(Argument::ConversationId, conversationId)
+			.addArgument(Argument::TransferId, transferId)
+			.addArgument(Argument::Status, QStringLiteral("ACCEPTED")));
+		appendMasterMessage(computerName, tr("Allegato studente"),
+			tr("Ricezione avviata: %1 (%2 byte).")
+				.arg(offer.argument(Argument::FileName).toString())
+				.arg(offer.argument(Argument::FileSize).toLongLong()));
+	}
+}
+
 
 void ClassroomChatFeaturePlugin::sendNextStudentAttachmentChunk(const QUuid& transferId)
 {
@@ -2869,25 +2939,40 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 			!m_masterClosedComputers.contains(computerName);
 		if (command == Command::StudentAttachmentOffer)
 		{
-			if (!studentUploadsAllowed)
+			if (!studentUploadsAllowed ||
+				m_masterStudentAttachmentComputers.contains(transferId) ||
+				m_masterQueuedStudentAttachmentOffers.contains(transferId) ||
+				m_masterStudentAttachmentQueue.size() >= MaximumQueuedStudentAttachmentTransfers ||
+				message.argument(Argument::FileName).toString().isEmpty() ||
+				message.argument(Argument::FileSize).toLongLong() <= 0 ||
+				message.argument(Argument::FileSize).toLongLong() > MaximumAttachmentSize ||
+				message.argument(Argument::Sha256).toByteArray().size() != 32)
 			{
 				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
 					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-					.addArgument(Argument::Status, QStringLiteral("BLOCKED")));
-				appendMasterMessage(computerName, tr("Allegato studente"), tr("Invio rifiutato: autorizzazioni chat non consentite."));
+					.addArgument(Argument::Status, studentUploadsAllowed ? QStringLiteral("QUEUE_FULL") : QStringLiteral("BLOCKED")));
+				appendMasterMessage(computerName, tr("Allegato studente"),
+					studentUploadsAllowed ? tr("Coda piena: richiesta rifiutata.") : tr("Invio rifiutato: autorizzazioni chat non consentite."));
 				return true;
 			}
-			const auto result = m_masterAttachmentReceiver.begin(transferId, message.argument(Argument::FileName).toString(),
-				message.argument(Argument::FileSize).toLongLong(), message.argument(Argument::Sha256).toByteArray(),
-				ClassroomChatAttachmentReceiver::Destination::StudentSubmissions, computerName);
-			const bool accepted = result == ClassroomChatAttachmentReceiver::Result::Success;
-			if (accepted) m_masterStudentAttachmentComputers.insert(transferId, computerName);
-			computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), accepted ? Command::StudentAttachmentAccept : Command::StudentAttachmentReject}
-				.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-				.addArgument(Argument::Status, accepted ? QStringLiteral("ACCEPTED") : QStringLiteral("REJECTED")));
-			appendMasterMessage(computerName, tr("Allegato studente"), accepted
-				? tr("Ricezione avviata: %1 (%2 byte).").arg(message.argument(Argument::FileName).toString()).arg(message.argument(Argument::FileSize).toLongLong())
-				: tr("Allegato rifiutato: impossibile ricevere il file."));
+			m_masterStudentAttachmentQueue.append(transferId);
+			m_masterQueuedStudentAttachmentOffers.insert(transferId, message);
+			m_masterQueuedStudentAttachmentComputers.insert(transferId, computerName);
+			const auto position = m_masterStudentAttachmentQueue.size();
+			appendMasterMessage(computerName, tr("Allegato studente"),
+				tr("Richiesta in coda (posizione %1). Partirà automaticamente appena si libera uno dei due trasferimenti.")
+					.arg(position));
+			startNextQueuedStudentAttachment();
+			return true;
+		}
+		if (m_masterQueuedStudentAttachmentOffers.contains(transferId) &&
+			m_masterQueuedStudentAttachmentComputers.value(transferId) == computerName &&
+			command == Command::StudentAttachmentCancel)
+		{
+			m_masterStudentAttachmentQueue.removeAll(transferId);
+			m_masterQueuedStudentAttachmentOffers.remove(transferId);
+			m_masterQueuedStudentAttachmentComputers.remove(transferId);
+			appendMasterMessage(computerName, tr("Allegato studente"), tr("Richiesta rimossa dalla coda su annullamento dello studente."));
 			return true;
 		}
 		if (m_masterStudentAttachmentComputers.value(transferId) != computerName) return true;
@@ -2900,6 +2985,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 				.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
 				.addArgument(Argument::Status, QStringLiteral("BLOCKED")));
 			appendMasterMessage(computerName, tr("Allegato studente"), tr("Trasferimento interrotto: autorizzazioni chat revocate."));
+			startNextQueuedStudentAttachment();
 			return true;
 		}
 		if (command == Command::StudentAttachmentChunk)
@@ -2916,6 +3002,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
 					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
 					.addArgument(Argument::Status, QStringLiteral("ERROR_CHUNK")));
+				startNextQueuedStudentAttachment();
 			}
 			return true;
 		}
@@ -2930,10 +3017,12 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 			appendMasterMessage(computerName, tr("Allegato studente"), result == ClassroomChatAttachmentReceiver::Result::Success
 				? tr("File ricevuto: %1.").arg(QFileInfo(savedPath).fileName()) : tr("Ricezione non riuscita."));
 			m_masterStudentAttachmentComputers.remove(transferId);
+			startNextQueuedStudentAttachment();
 			return true;
 		}
 		m_masterAttachmentReceiver.cancel(transferId); m_masterStudentAttachmentComputers.remove(transferId);
 		appendMasterMessage(computerName, tr("Allegato studente"), tr("Trasferimento annullato."));
+		startNextQueuedStudentAttachment();
 		return true;
 	}
 	if (command == Command::AdministrationReceipt)
@@ -3681,10 +3770,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		}
 		if (command == Command::StudentAttachmentOffer)
 		{
-			int active = 0;
-			for (auto it = m_studentAttachmentTransfers.cbegin(); it != m_studentAttachmentTransfers.cend(); ++it) if (it.value() == conversationId) ++active;
 			const auto fileSize = message.argument(Argument::FileSize).toLongLong();
-			if (m_studentAttachmentTransfers.contains(transferId) || active >= MaximumActiveAttachmentTransfers ||
+			if (m_studentAttachmentTransfers.contains(transferId) ||
+				m_studentAttachmentTransfers.size() >= MaximumActiveAttachmentTransfers + MaximumQueuedStudentAttachmentTransfers ||
 				message.argument(Argument::FileName).toString().isEmpty() || fileSize <= 0 || fileSize > MaximumAttachmentSize ||
 				message.argument(Argument::Sha256).toByteArray().size() != 32)
 			{

@@ -150,6 +150,7 @@ private:
 	static constexpr qint64 MaximumAttachmentSize = 2LL * 1024 * 1024 * 1024;
 	static constexpr int AttachmentChunkSize = 64 * 1024;
 	static constexpr int MaximumActiveAttachmentTransfers = 2;
+	static constexpr int MaximumQueuedStudentAttachmentTransfers = 30;
 	static constexpr int MaximumMessageLength = 2000;
 	static constexpr int MaximumActiveConversations = 128;
 	static constexpr int MaximumMasterContexts = 32;
@@ -179,6 +180,7 @@ private:
 	void sendStudentMessage();
 	void sendStudentAttachment();
 	void sendNextStudentAttachmentChunk(const QUuid& transferId);
+	void startNextQueuedStudentAttachment();
 	void sendStudentHelpRequest();
 	void showStudentDialog();
 	void observeMasterConnection(QObject* connection);
@@ -214,6 +216,9 @@ private:
 	QMap<QUuid, QUuid> m_masterAttachmentConversations;
 	QMap<QUuid, quint32> m_masterAttachmentAwaitingChunkAcks;
 	QMap<QUuid, QString> m_masterStudentAttachmentComputers;
+	QList<QUuid> m_masterStudentAttachmentQueue;
+	QMap<QUuid, FeatureMessage> m_masterQueuedStudentAttachmentOffers;
+	QMap<QUuid, QString> m_masterQueuedStudentAttachmentComputers;
 	ClassroomChatAttachmentReceiver m_masterAttachmentReceiver;
 	QSet<QUuid> m_masterAttachmentLastChunkSent;
 	QSet<QUuid> m_masterAcceptedAttachmentTransfers;

@@ -196,17 +196,17 @@ void FileCollectDialog::updateCollectionSummary()
 	const auto skippedComputers = m_controller->skippedComputers().size();
 	const auto selectedComputers = m_controller->collections().size() + skippedComputers;
 	ui->collectionSummaryLabel->setText(tr(
-		"PC selezionati/considerati: %1\\n"
-		"PC inclusi nella raccolta: %2\\n"
-		"PC esclusi dalla raccolta: %3\\n"
-		"  Non connessi/non raggiungibili: %4\\n"
-		"  Senza utente rilevato: %5\\n"
-		"Consegne acquisite senza errori: %6\\n"
-		"PC senza file da raccogliere: %7\\n"
-		"Raccolte interrotte: %8\\n"
-		"File individuati: %9\\n"
-		"File elaborati: %10\\n"
-		"File non acquisiti: %11\\n\\n"
+		"PC selezionati/considerati: %1\n"
+		"PC inclusi nella raccolta: %2\n"
+		"PC esclusi dalla raccolta: %3\n"
+		"  Non connessi/non raggiungibili: %4\n"
+		"  Senza utente rilevato: %5\n"
+		"Consegne acquisite senza errori: %6\n"
+		"PC senza file da raccogliere: %7\n"
+		"Raccolte interrotte: %8\n"
+		"File individuati: %9\n"
+		"File elaborati: %10\n"
+		"File non acquisiti: %11\n\n"
 		"La raccolta considera solo i PC connessi e con un utente collegato.")
 		.arg(selectedComputers)
 		.arg(m_controller->collections().size())

@@ -2788,7 +2788,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	const auto command = message.command<Command>();
 	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
 	{
-		qInfo() << "ClassroomChat MASTER_RX" << static_cast<int>(command)
+		qWarning() << "ClassroomChat MASTER_RX" << static_cast<int>(command)
 			<< message.argument(Argument::ConversationId).toUuid()
 			<< message.argument(Argument::TransferId).toUuid();
 	}
@@ -3068,7 +3068,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	const auto command = message.command<Command>();
 	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
 	{
-		qInfo() << "ClassroomChat SERVER_MASTER_RX" << static_cast<int>(command)
+		qWarning() << "ClassroomChat SERVER_MASTER_RX" << static_cast<int>(command)
 			<< message.argument(Argument::ConversationId).toUuid()
 			<< message.argument(Argument::TransferId).toUuid();
 	}
@@ -3502,7 +3502,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	const auto command = message.command<Command>();
 	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
 	{
-		qInfo() << "ClassroomChat SERVER_WORKER_RX" << static_cast<int>(command)
+		qWarning() << "ClassroomChat SERVER_WORKER_RX" << static_cast<int>(command)
 			<< message.argument(Argument::ConversationId).toUuid()
 			<< message.argument(Argument::TransferId).toUuid();
 	}
@@ -3918,7 +3918,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	const auto command = message.command<Command>();
 	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
 	{
-		qInfo() << "ClassroomChat WORKER_RX" << static_cast<int>(command)
+		qWarning() << "ClassroomChat WORKER_RX" << static_cast<int>(command)
 			<< message.argument(Argument::ConversationId).toUuid()
 			<< message.argument(Argument::TransferId).toUuid();
 	}

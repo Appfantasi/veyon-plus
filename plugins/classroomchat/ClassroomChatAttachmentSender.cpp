@@ -9,7 +9,7 @@ bool ClassroomChatAttachmentSender::open(const QString& path)
 	close();
 	QFileInfo info(path);
 	if (path.isEmpty() || info.exists() == false || info.isFile() == false ||
-		info.isReadable() == false || info.size() < 0 || info.size() > MaximumFileSize)
+		info.isReadable() == false || info.size() <= 0 || info.size() > MaximumFileSize)
 	{
 		m_error = QStringLiteral("Invalid or oversized attachment file.");
 		return false;
@@ -30,9 +30,10 @@ bool ClassroomChatAttachmentSender::open(const QString& path)
 		const auto block = m_file.read(ChunkSize);
 		if (block.isEmpty())
 		{
-			m_error = m_file.errorString().isEmpty()
+			const auto error = m_file.errorString().isEmpty()
 				? QStringLiteral("Unable to read attachment file.") : m_file.errorString();
 			close();
+			m_error = error;
 			return false;
 		}
 		hash.addData(block);
@@ -40,8 +41,8 @@ bool ClassroomChatAttachmentSender::open(const QString& path)
 	}
 	if (m_file.error() != QFileDevice::NoError || hashedBytes != m_fileSize || m_file.seek(0) == false)
 	{
-		m_error = QStringLiteral("Attachment changed or could not be read completely.");
 		close();
+		m_error = QStringLiteral("Attachment changed or could not be read completely.");
 		return false;
 	}
 

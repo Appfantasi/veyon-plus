@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QTextEdit>
 
+#include "ClassroomChatAttachmentReceiver.h"
 #include "FeatureProviderInterface.h"
 #include "VeyonWorkerInterface.h"
 
@@ -215,6 +216,9 @@ private:
 	QMap<QUuid, MessageContext> m_conversationContexts;
 	QList<MessageContext> m_masterContexts;
 	QMap<QUuid, MessageContext> m_pendingAdministrationContexts;
+	QMap<QUuid, QUuid> m_teacherAttachmentTransfers;
+	QSet<QUuid> m_acceptedTeacherAttachmentTransfers;
+	ClassroomChatAttachmentReceiver m_attachmentReceiver;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QUuid> m_pendingHelpRequestIds;
 	QMap<QUuid, QString> m_serverHelpRequestStatuses;

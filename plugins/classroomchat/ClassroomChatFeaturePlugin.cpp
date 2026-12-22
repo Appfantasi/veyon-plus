@@ -11,6 +11,7 @@
 #include <QDebug>
 #include <QSysInfo>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QApplication>
 #include <QAbstractItemView>
@@ -2881,6 +2882,65 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		return true;
 	}
 
+	case Command::TeacherAttachmentOffer:
+	{
+		const auto transferId = message.argument(Argument::TransferId).toUuid();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		const auto fileSize = message.argument(Argument::FileSize).toLongLong();
+		const auto fileName = message.argument(Argument::FileName).toString();
+		const auto sha256 = message.argument(Argument::Sha256).toByteArray();
+		if (transferId.isNull() || m_teacherAttachmentTransfers.contains(transferId) ||
+			m_teacherAttachmentTransfers.size() >= MaximumActiveAttachmentTransfers ||
+			fileName.isEmpty() || fileSize <= 0 || fileSize > MaximumAttachmentSize || sha256.size() != 32 ||
+			m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverTeacherMessagesBlocked ||
+			m_suspendedConversations.contains(conversationId) || context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection() ||
+			server.isMessageContextAuthorized(context.value()) == false)
+		{
+			return true;
+		}
+		m_teacherAttachmentTransfers.insert(transferId, conversationId);
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		return true;
+	}
+
+	case Command::TeacherAttachmentChunk:
+	case Command::TeacherAttachmentFinish:
+	case Command::TeacherAttachmentCancel:
+	{
+		const auto transferId = message.argument(Argument::TransferId).toUuid();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (transferId.isNull() || m_teacherAttachmentTransfers.value(transferId) != conversationId ||
+			context == m_conversationContexts.cend() ||
+			context->ioDevice() != messageContext.ioDevice() ||
+			context->connection() != messageContext.connection() ||
+			server.isMessageContextAuthorized(context.value()) == false ||
+			m_suspendedConversations.contains(conversationId))
+		{
+			return true;
+		}
+		if (command == Command::TeacherAttachmentChunk &&
+			(m_acceptedTeacherAttachmentTransfers.contains(transferId) == false ||
+			 message.argument(Argument::Data).toByteArray().isEmpty() ||
+			 message.argument(Argument::Data).toByteArray().size() > AttachmentChunkSize))
+		{
+			return true;
+		}
+		if (command == Command::TeacherAttachmentFinish &&
+			m_acceptedTeacherAttachmentTransfers.contains(transferId) == false)
+		{
+			return true;
+		}
+		if (command == Command::TeacherAttachmentCancel)
+		{
+			m_teacherAttachmentTransfers.remove(transferId);
+			m_acceptedTeacherAttachmentTransfers.remove(transferId);
+		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		return true;
+	}
+
 	case Command::DeliveryReceipt:
 	{
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
@@ -2933,6 +2993,18 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		}
 
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+		for (auto it = m_teacherAttachmentTransfers.begin(); it != m_teacherAttachmentTransfers.end();)
+		{
+			if (it.value() == conversationId)
+			{
+				m_acceptedTeacherAttachmentTransfers.remove(it.key());
+				it = m_teacherAttachmentTransfers.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
 		m_conversationContexts.remove(conversationId);
 		m_conversationMessageTimes.remove(conversationId);
 		m_suspendedConversations.remove(conversationId);
@@ -2963,6 +3035,29 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 			server.sendFeatureMessageReply(context.value(), FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
 				.addArgument(Argument::Status, QStringLiteral("APPLIED:%1").arg(message.argument(Argument::Status).toInt())));
 		m_pendingAdministrationContexts.erase(context);
+		return true;
+	}
+	if (command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentReject ||
+		command == Command::AttachmentReceipt)
+	{
+		const auto transferId = message.argument(Argument::TransferId).toUuid();
+		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (transferId.isNull() || m_teacherAttachmentTransfers.value(transferId) != conversationId ||
+			context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false)
+		{
+			return true;
+		}
+		if (command == Command::TeacherAttachmentAccept)
+		{
+			m_acceptedTeacherAttachmentTransfers.insert(transferId);
+		}
+		else
+		{
+			m_teacherAttachmentTransfers.remove(transferId);
+			m_acceptedTeacherAttachmentTransfers.remove(transferId);
+		}
+		server.sendFeatureMessageReply(context.value(), message);
 		return true;
 	}
 	if (command == Command::StudentHelpRequest)
@@ -3373,6 +3468,73 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		}
 		showStudentDialog();
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
+		return true;
+
+	case Command::TeacherAttachmentOffer:
+	{
+		const auto transferId = message.argument(Argument::TransferId).toUuid();
+		ClassroomChatAttachmentReceiver::Result result = ClassroomChatAttachmentReceiver::Result::InvalidMetadata;
+		if (conversationId == m_studentConversationId && !m_studentConversationSuspended &&
+			!m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled &&
+			!m_studentTeacherMessagesBlocked && !transferId.isNull())
+		{
+			result = m_attachmentReceiver.begin(transferId,
+				message.argument(Argument::FileName).toString(),
+				message.argument(Argument::FileSize).toLongLong(),
+				message.argument(Argument::Sha256).toByteArray(),
+				ClassroomChatAttachmentReceiver::Destination::IncomingTeacherFiles);
+		}
+		const auto accepted = result == ClassroomChatAttachmentReceiver::Result::Success;
+		worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(),
+			accepted ? Command::TeacherAttachmentAccept : Command::TeacherAttachmentReject}
+			.addArgument(Argument::ConversationId, conversationId)
+			.addArgument(Argument::TransferId, transferId)
+			.addArgument(Argument::Status, accepted ? QStringLiteral("ACCEPTED") : QStringLiteral("REJECTED")));
+		return true;
+	}
+
+	case Command::TeacherAttachmentChunk:
+	{
+		const auto transferId = message.argument(Argument::TransferId).toUuid();
+		const auto result = conversationId == m_studentConversationId && !m_studentConversationSuspended &&
+			!m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled &&
+			!m_studentTeacherMessagesBlocked
+			? m_attachmentReceiver.append(transferId,
+				message.argument(Argument::ChunkIndex).toUInt(),
+				message.argument(Argument::Data).toByteArray())
+			: ClassroomChatAttachmentReceiver::Result::UnknownTransfer;
+		if (result != ClassroomChatAttachmentReceiver::Result::Success)
+		{
+			m_attachmentReceiver.cancel(transferId);
+			worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
+				.addArgument(Argument::ConversationId, conversationId)
+				.addArgument(Argument::TransferId, transferId)
+				.addArgument(Argument::Status, QStringLiteral("ERROR_CHUNK")));
+		}
+		return true;
+	}
+
+	case Command::TeacherAttachmentFinish:
+	{
+		const auto transferId = message.argument(Argument::TransferId).toUuid();
+		QString savedPath;
+		const auto result = conversationId == m_studentConversationId && !m_studentConversationSuspended &&
+			!m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled &&
+			!m_studentTeacherMessagesBlocked
+			? m_attachmentReceiver.finish(transferId, &savedPath)
+			: ClassroomChatAttachmentReceiver::Result::UnknownTransfer;
+		worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
+			.addArgument(Argument::ConversationId, conversationId)
+			.addArgument(Argument::TransferId, transferId)
+			.addArgument(Argument::Status, result == ClassroomChatAttachmentReceiver::Result::Success
+				? QStringLiteral("SAVED") : QStringLiteral("ERROR_SAVE"))
+			.addArgument(Argument::FileName, result == ClassroomChatAttachmentReceiver::Result::Success
+				? QFileInfo(savedPath).fileName() : QString()));
+		return true;
+	}
+
+	case Command::TeacherAttachmentCancel:
+		m_attachmentReceiver.cancel(message.argument(Argument::TransferId).toUuid());
 		return true;
 
 	case Command::TeacherText:

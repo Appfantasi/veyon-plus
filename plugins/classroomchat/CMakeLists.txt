@@ -7,5 +7,7 @@ build_veyon_plugin(classroomchat
 	ClassroomChatFeaturePlugin.h
 	ClassroomChatAttachmentReceiver.cpp
 	ClassroomChatAttachmentReceiver.h
+	ClassroomChatAttachmentSender.cpp
+	ClassroomChatAttachmentSender.h
 	classroomchat.qrc
 )

@@ -2803,8 +2803,22 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 		if (transferId.isNull() || conversationId.isNull() || m_masterConversationIds.value(computerName) != conversationId || !computerControlInterface) return true;
+		const bool studentUploadsAllowed = !m_masterChatGloballyDisabled &&
+			!m_masterStudentChatDisabled.contains(computerName) &&
+			!m_masterStudentWritingBlocked.contains(computerName) &&
+			!m_masterStudentRepliesBlocked.contains(computerName) &&
+			!m_masterSuspendedComputers.contains(computerName) &&
+			!m_masterClosedComputers.contains(computerName);
 		if (command == Command::StudentAttachmentOffer)
 		{
+			if (!studentUploadsAllowed)
+			{
+				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
+					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
+					.addArgument(Argument::Status, QStringLiteral("BLOCKED")));
+				appendMasterMessage(computerName, tr("Allegato studente"), tr("Invio rifiutato: autorizzazioni chat non consentite."));
+				return true;
+			}
 			const auto result = m_masterAttachmentReceiver.begin(transferId, message.argument(Argument::FileName).toString(),
 				message.argument(Argument::FileSize).toLongLong(), message.argument(Argument::Sha256).toByteArray(),
 				ClassroomChatAttachmentReceiver::Destination::StudentSubmissions, computerName);
@@ -2819,6 +2833,17 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 			return true;
 		}
 		if (m_masterStudentAttachmentComputers.value(transferId) != computerName) return true;
+		if ((command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentFinish) &&
+			!studentUploadsAllowed)
+		{
+			m_masterAttachmentReceiver.cancel(transferId);
+			m_masterStudentAttachmentComputers.remove(transferId);
+			computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
+				.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
+				.addArgument(Argument::Status, QStringLiteral("BLOCKED")));
+			appendMasterMessage(computerName, tr("Allegato studente"), tr("Trasferimento interrotto: autorizzazioni chat revocate."));
+			return true;
+		}
 		if (command == Command::StudentAttachmentChunk)
 		{
 			const auto index = message.argument(Argument::ChunkIndex).toUInt();

@@ -19,6 +19,7 @@ on:
       - 'server/**'
       - 'cmake/**'
       - 'nsis/**'
+      - '.gitmodules'
       - '.github/workflows/build-classroomchat-win64.yml'
 
 permissions:

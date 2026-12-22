@@ -3966,6 +3966,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	switch (static_cast<int>(command))
 	{
 	case static_cast<int>(Command::OpenConversation):
+	{
 		m_worker = &worker;
 		m_studentConversationId = conversationId;
 		m_studentConversationSuspended = false;
@@ -3983,6 +3984,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		showStudentDialog();
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
 		return true;
+	}
 
 	case static_cast<int>(Command::TeacherAttachmentOffer):
 	{

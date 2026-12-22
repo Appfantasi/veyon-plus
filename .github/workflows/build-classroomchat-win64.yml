@@ -6,8 +6,10 @@ on:
     branches:
       - rebase/veyon-4.11.7-classroomchat
       - feature/classroomchat-persistent-history
+      - feature/classroom-file-transfer
     paths:
       - 'plugins/classroomchat/**'
+      - 'plugins/filetransfer/**'
       - 'plugins/demo/**'
       - 'plugins/platform/windows/**'
       - 'packaging/installers/ClassroomChat.iss'
@@ -24,7 +26,7 @@ permissions:
 
 concurrency:
   group: classroomchat-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:

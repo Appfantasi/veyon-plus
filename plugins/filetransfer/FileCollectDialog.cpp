@@ -88,13 +88,13 @@ FileCollectDialog::FileCollectDialog(FileCollectController* controller, QWidget*
 			}
 		}
 		ui->collectionSummaryLabel->setText(tr(
-			"PC inclusi nella raccolta: %1\\n"
-			"Consegne acquisite senza errori: %2\\n"
-			"PC senza file da raccogliere: %3\\n"
-			"Raccolte interrotte: %4\\n"
-			"File individuati: %5\\n"
-			"File elaborati: %6\\n"
-			"File non acquisiti: %7\\n\\n"
+			"PC inclusi nella raccolta: %1\n"
+			"Consegne acquisite senza errori: %2\n"
+			"PC senza file da raccogliere: %3\n"
+			"Raccolte interrotte: %4\n"
+			"File individuati: %5\n"
+			"File elaborati: %6\n"
+			"File non acquisiti: %7\n\n"
 			"La raccolta considera solo i PC connessi e con un utente collegato.")
 			.arg(m_controller->collections().size())
 			.arg(completedCollections)

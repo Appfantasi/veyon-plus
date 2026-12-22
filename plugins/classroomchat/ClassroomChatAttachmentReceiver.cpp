@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "ClassroomChatAttachmentReceiver.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QStandardPaths>
+
+ClassroomChatAttachmentReceiver::~ClassroomChatAttachmentReceiver()
+{
+	cancelAll();
+}
+
+bool ClassroomChatAttachmentReceiver::isSafeFileName(const QString& fileName)
+{
+	if (fileName.isEmpty() || fileName.size() > 255 ||
+		fileName == QStringLiteral(".") || fileName == QStringLiteral("..") ||
+		fileName.contains(QLatin1Char('/')) || fileName.contains(QLatin1Char('\\')) ||
+		fileName.contains(QChar::Null))
+	{
+		return false;
+	}
+
+	for (const auto character : fileName)
+	{
+		if (character.isNull() || character.category() == QChar::Other_Control)
+		{
+			return false;
+		}
+	}
+	return QFileInfo(fileName).fileName() == fileName;
+}
+
+QString ClassroomChatAttachmentReceiver::collisionSafePath(const QString& directory, const QString& fileName)
+{
+	const QFileInfo info(fileName);
+	const auto baseName = info.completeBaseName();
+	const auto suffix = info.suffix();
+	const auto extension = suffix.isEmpty() ? QString() : QStringLiteral(".") + suffix;
+
+	auto candidate = QDir(directory).filePath(fileName);
+	for (int index = 1; QFileInfo::exists(candidate); ++index)
+	{
+		candidate = QDir(directory).filePath(
+			QStringLiteral("%1 (%2)%3").arg(baseName).arg(index).arg(extension));
+	}
+	return candidate;
+}
+
+ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
+	const QUuid& transferId, const QString& fileName, qint64 fileSize,
+	const QByteArray& sha256, Destination destination, const QString& studentFolder)
+{
+	if (transferId.isNull() || m_transfers.contains(transferId) ||
+		!isSafeFileName(fileName) || fileSize <= 0 || fileSize > MaximumFileSize ||
+		sha256.size() != 32 || m_transfers.size() >= MaximumActiveTransfers)
+	{
+		return m_transfers.size() >= MaximumActiveTransfers
+			? Result::TooManyTransfers : Result::InvalidMetadata;
+	}
+
+	QString relativeDirectory;
+	if (destination == Destination::IncomingTeacherFiles)
+	{
+		relativeDirectory = QStringLiteral("Incoming teacher files");
+	}
+	else
+	{
+		if (!isSafeFileName(studentFolder))
+		{
+			return Result::InvalidMetadata;
+		}
+		relativeDirectory = QDir(QStringLiteral("Student submissions")).filePath(studentFolder);
+	}
+
+	const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+	if (documents.isEmpty())
+	{
+		return Result::WriteFailed;
+	}
+
+	const auto directoryPath = QDir(documents).filePath(
+		QDir(QStringLiteral("Veyon Plus/Classroom Chat")).filePath(relativeDirectory));
+	QDir directory;
+	if (!directory.mkpath(directoryPath))
+	{
+		return Result::WriteFailed;
+	}
+
+	auto transfer = std::make_shared<Transfer>();
+	transfer->targetPath = collisionSafePath(directoryPath, fileName);
+	transfer->expectedSize = fileSize;
+	transfer->expectedSha256 = sha256.toLower();
+	transfer->file = std::make_unique<QSaveFile>(transfer->targetPath);
+	transfer->file->setDirectWriteFallback(false);
+	if (!transfer->file->open(QIODevice::WriteOnly))
+	{
+		return Result::WriteFailed;
+	}
+
+	m_transfers.insert(transferId, transfer);
+	return Result::Success;
+}
+
+ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::append(
+	const QUuid& transferId, quint32 chunkIndex, const QByteArray& data)
+{
+	const auto it = m_transfers.find(transferId);
+	if (it == m_transfers.end())
+	{
+		return Result::UnknownTransfer;
+	}
+	const auto& transfer = *it;
+	if (data.isEmpty() || data.size() > ChunkSize ||
+		chunkIndex != transfer->nextChunkIndex ||
+		transfer->receivedSize + data.size() > transfer->expectedSize)
+	{
+		return Result::InvalidChunk;
+	}
+	if (transfer->file->write(data) != data.size())
+	{
+		cancel(transferId);
+		return Result::WriteFailed;
+	}
+
+	transfer->hash.addData(data);
+	transfer->receivedSize += data.size();
+	++transfer->nextChunkIndex;
+	return Result::Success;
+}
+
+ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::finish(
+	const QUuid& transferId, QString* savedPath)
+{
+	const auto it = m_transfers.find(transferId);
+	if (it == m_transfers.end())
+	{
+		return Result::UnknownTransfer;
+	}
+	const auto transfer = it.value();
+	if (transfer->receivedSize != transfer->expectedSize)
+	{
+		cancel(transferId);
+		return Result::SizeMismatch;
+	}
+	if (transfer->hash.result().toHex().toLower() != transfer->expectedSha256)
+	{
+		cancel(transferId);
+		return Result::HashMismatch;
+	}
+	if (!transfer->file->commit())
+	{
+		cancel(transferId);
+		return Result::CommitFailed;
+	}
+
+	if (savedPath)
+	{
+		*savedPath = transfer->targetPath;
+	}
+	m_transfers.remove(transferId);
+	return Result::Success;
+}
+
+bool ClassroomChatAttachmentReceiver::cancel(const QUuid& transferId)
+{
+	const auto it = m_transfers.find(transferId);
+	if (it == m_transfers.end())
+	{
+		return false;
+	}
+	if (it.value()->file)
+	{
+		it.value()->file->cancelWriting();
+	}
+	m_transfers.erase(it);
+	return true;
+}
+
+void ClassroomChatAttachmentReceiver::cancelAll()
+{
+	for (auto it = m_transfers.begin(); it != m_transfers.end(); ++it)
+	{
+		if (it.value()->file)
+		{
+			it.value()->file->cancelWriting();
+		}
+	}
+	m_transfers.clear();
+}
+
+int ClassroomChatAttachmentReceiver::activeTransferCount() const
+{
+	return m_transfers.size();
+}

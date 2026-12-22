@@ -214,11 +214,17 @@ void FileCollectDialog::writeCollectionReport()
 	}
 
 	QTextStream stream(&report);
+	#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 	stream.setEncoding(QStringConverter::Utf8);
+	#else
+	stream.setCodec("UTF-8");
+	#endif
 	const auto csv = [](const QString& value) {
-		auto escaped = value;
+		QString escaped(value);
 		escaped.replace(QLatin1Char('"'), QStringLiteral("\"\""));
-		return QLatin1Char('"') + escaped + QLatin1Char('"');
+		escaped.prepend(QLatin1Char('"'));
+		escaped.append(QLatin1Char('"'));
+		return escaped;
 	};
 	const auto writeRow = [&stream, &csv](const QStringList& values) {
 		QStringList fields;
@@ -227,7 +233,7 @@ void FileCollectDialog::writeCollectionReport()
 		{
 			fields.append(csv(value));
 		}
-		stream << fields.join(QLatin1Char(';')) << QLatin1Char('\\n');
+		stream << fields.join(QLatin1Char(';')) << QLatin1Char('\n');
 	};
 
 	writeRow({tr("Computer"), tr("User"), tr("Login"), tr("Completed at"), tr("Status"),
@@ -265,7 +271,7 @@ void FileCollectDialog::writeCollectionReport()
 	}
 
 	ui->collectionSummaryLabel->setText(ui->collectionSummaryLabel->text() +
-		QLatin1Char('\\n') + tr("Report saved: %1").arg(reportPath));
+		QStringLiteral("\n") + tr("Report saved: %1").arg(reportPath));
 }
 
 

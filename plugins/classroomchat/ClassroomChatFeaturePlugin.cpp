@@ -1995,7 +1995,13 @@ void ClassroomChatFeaturePlugin::startNextQueuedStudentAttachment()
 		m_masterStudentAttachmentQueue.isEmpty() == false)
 	{
 		const auto transferId = m_masterStudentAttachmentQueue.takeFirst();
-		const auto offer = m_masterQueuedStudentAttachmentOffers.take(transferId);
+		const auto offerIt = m_masterQueuedStudentAttachmentOffers.constFind(transferId);
+		if (offerIt == m_masterQueuedStudentAttachmentOffers.cend())
+		{
+			continue;
+		}
+		const auto offer = FeatureMessage(offerIt.value());
+		m_masterQueuedStudentAttachmentOffers.erase(offerIt);
 		const auto computerName = m_masterQueuedStudentAttachmentComputers.take(transferId);
 		const auto conversationId = offer.argument(Argument::ConversationId).toUuid();
 

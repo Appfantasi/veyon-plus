@@ -3868,6 +3868,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	{
 		m_studentChatGloballyDisabled = command == Command::DisableClassChat;
 		if (m_studentSendButton) m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false);
+		if (m_studentAttachButton) m_studentAttachButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false && m_studentConversationId.isNull() == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 		if (m_studentInput) m_studentInput->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
@@ -3962,9 +3963,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return true;
 	}
 
-	switch (command)
+	switch (static_cast<int>(command))
 	{
-	case Command::OpenConversation:
+	case static_cast<int>(Command::OpenConversation):
 		m_worker = &worker;
 		m_studentConversationId = conversationId;
 		m_studentConversationSuspended = false;
@@ -3983,7 +3984,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
 		return true;
 
-	case Command::TeacherAttachmentOffer:
+	case static_cast<int>(Command::TeacherAttachmentOffer):
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		ClassroomChatAttachmentReceiver::Result result = ClassroomChatAttachmentReceiver::Result::InvalidMetadata;
@@ -4006,7 +4007,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return true;
 	}
 
-	case Command::TeacherAttachmentChunk:
+	case static_cast<int>(Command::TeacherAttachmentChunk):
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		const auto result = conversationId == m_studentConversationId && !m_studentConversationSuspended &&
@@ -4035,7 +4036,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return true;
 	}
 
-	case Command::TeacherAttachmentFinish:
+	case static_cast<int>(Command::TeacherAttachmentFinish):
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		QString savedPath;
@@ -4054,11 +4055,11 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return true;
 	}
 
-	case Command::TeacherAttachmentCancel:
+	case static_cast<int>(Command::TeacherAttachmentCancel):
 		m_attachmentReceiver.cancel(message.argument(Argument::TransferId).toUuid());
 		return true;
 
-	case Command::TeacherText:
+	case static_cast<int>(Command::TeacherText):
 		if (m_studentTeacherMessagesBlocked)
 		{
 			return true;
@@ -4090,7 +4091,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		}
 		return true;
 
-	case Command::PauseConversation:
+	case static_cast<int>(Command::PauseConversation):
 		if (conversationId == m_studentConversationId)
 		{
 			m_studentConversationSuspended = true;
@@ -4103,7 +4104,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		}
 		return true;
 
-	case Command::ResumeConversation:
+	case static_cast<int>(Command::ResumeConversation):
 		if (conversationId == m_studentConversationId)
 		{
 			m_studentConversationSuspended = false;
@@ -4116,7 +4117,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		}
 		return true;
 
-	case Command::CloseConversation:
+	case static_cast<int>(Command::CloseConversation):
 		if (conversationId == m_studentConversationId)
 		{
 			m_studentConversationId = QUuid{};
@@ -4143,4 +4144,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	default:
 		return true;
 	}
+
+	return true;
 }

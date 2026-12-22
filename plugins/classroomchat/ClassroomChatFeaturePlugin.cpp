@@ -1693,7 +1693,7 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 		m_masterAttachmentConversations.remove(transferId);
 		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
 		m_masterAttachmentLastChunkSent.remove(transferId);
-		m_masterAcceptedTeacherAttachmentTransfers.remove(transferId);
+		m_acceptedTeacherAttachmentTransfers.remove(transferId);
 		appendMasterMessage(computerName, tr("Allegato"), tr("Trasferimento interrotto: nessuna conferma ricevuta entro 30 secondi."));
 	});
 }

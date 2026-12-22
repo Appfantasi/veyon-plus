@@ -31,7 +31,7 @@ done
 mkdir -p "${install_name}/plugins"
 # Include both the native Veyon File Transfer plugin (Distribuisci/Raccogli)
 # and the independent Classroom Chat plugin in the complete installer.
-find plugins/ -name '*.dll' -exec cp '{}' "${install_name}/plugins/" \\;
+find plugins/ -name '*.dll' -exec cp '{}' "${install_name}/plugins/" \;
 
 # Fail packaging if either required plugin is missing.
 test -s "${install_name}/plugins/classroomchat.dll"

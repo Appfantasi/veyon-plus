@@ -228,26 +228,33 @@ jobs:
           New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
           Copy-Item $plugin (Join-Path $packageDir 'classroomchat.dll')
           @'
-          Veyon Plus - Classroom Chat and Attachments add-on
+          Veyon Plus - FileTransfer Add-on (Classroom Chat attachments only)
           Windows x64 - Veyon 4.11.7
 
-          Classroom Chat includes teacher-to-student and student-to-teacher file attachments.
-          The attachment transfer code is built into classroomchat.dll; there is no
-          separate File Transfer DLL for chat attachments.
+          This ZIP contains only classroomchat.dll, the Classroom Chat plugin
+          that handles file attachments in teacher-student conversations.
+          It does NOT contain, replace, rename, or modify Veyon's native
+          filetransfer.dll. The native Distribuisci/Raccogli commands remain
+          provided by Veyon's original filetransfer.dll in the full installer.
 
           Copy classroomchat.dll into the Veyon plugins directory on both the
           teacher and student computers. Close Veyon before replacing the file
-          and keep a backup of the existing DLL. This plugin DLL is built for
+          and keep a backup of the existing classroomchat.dll. Do not rename
+          classroomchat.dll to filetransfer.dll. This plugin is built for
           Veyon 4.11.7 and is not a standalone application.
           '@ | Set-Content -Path (Join-Path $packageDir 'README.txt') -Encoding UTF8
-          $zip = Join-Path $env:GITHUB_WORKSPACE 'Veyon-Plus-ClassroomChat-Attachments-Addon-Windows-x64.zip'
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'Veyon-Plus-FileTransfer-Addon-Windows-x64.zip'
           Compress-Archive -Path (Join-Path $packageDir '*') -DestinationPath $zip -CompressionLevel Optimal -Force
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
           try {
             $entry = $archive.Entries | Where-Object { $_.FullName -eq 'classroomchat.dll' }
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
             if (-not $entry -or $entry.Length -ne $length) {
-              throw 'Standalone plugin ZIP verification failed.'
+              throw 'Standalone plugin ZIP verification failed: classroomchat.dll is missing or has the wrong size.'
+            }
+            if (($entries.Count -ne 2) -or ($entries -notcontains 'README.txt') -or ($entries -contains 'filetransfer.dll')) {
+              throw 'Standalone add-on must contain only classroomchat.dll and README.txt, never the native filetransfer.dll.'
             }
           } finally {
             $archive.Dispose()
@@ -257,8 +264,8 @@ jobs:
       - name: Upload Classroom Chat attachments add-on
         uses: actions/upload-artifact@v4
         with:
-          name: Veyon-Plus-ClassroomChat-Attachments-Addon-Windows-x64
-          path: Veyon-Plus-ClassroomChat-Attachments-Addon-Windows-x64.zip
+          name: Veyon-Plus-FileTransfer-Addon-Windows-x64
+          path: Veyon-Plus-FileTransfer-Addon-Windows-x64.zip
           if-no-files-found: error
 
       - name: Upload Veyon Plus Windows installer

@@ -34,7 +34,13 @@ public:
 		Sender,
 		RequestId,
 		Status,
-		MessageId
+		MessageId,
+		TransferId,
+		FileName,
+		FileSize,
+		ChunkIndex,
+		Data,
+		Sha256
 	};
 	Q_ENUM(Argument)
 
@@ -62,7 +68,23 @@ public:
 		BlockTeacherMessages = 21,
 		UnblockTeacherMessages = 22,
 		AdministrationReceipt = 23,
-		AdministrationApplied = 24
+		AdministrationApplied = 24,
+
+		// Chat attachment protocol. Keep these values append-only: existing command
+		// numbers are persisted in deployed Veyon Plus builds.
+		TeacherAttachmentOffer = 25,
+		TeacherAttachmentAccept = 26,
+		TeacherAttachmentReject = 27,
+		TeacherAttachmentChunk = 28,
+		TeacherAttachmentFinish = 29,
+		TeacherAttachmentCancel = 30,
+		StudentAttachmentOffer = 31,
+		StudentAttachmentAccept = 32,
+		StudentAttachmentReject = 33,
+		StudentAttachmentChunk = 34,
+		StudentAttachmentFinish = 35,
+		StudentAttachmentCancel = 36,
+		AttachmentReceipt = 37
 	};
 	Q_ENUM(Command)
 
@@ -117,6 +139,11 @@ public:
 	bool isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const override;
 
 private:
+	// Attachment transport limits. Chunks are intentionally much smaller than the
+	// Veyon feature-message transport limit; transfer state is bounded per session.
+	static constexpr qint64 MaximumAttachmentSize = 100LL * 1024 * 1024;
+	static constexpr int AttachmentChunkSize = 64 * 1024;
+	static constexpr int MaximumActiveAttachmentTransfers = 2;
 	static constexpr int MaximumMessageLength = 2000;
 	static constexpr int MaximumActiveConversations = 128;
 	static constexpr int MaximumMasterContexts = 32;

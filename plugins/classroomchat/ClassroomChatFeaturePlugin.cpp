@@ -2786,6 +2786,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 
 	const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
 	const auto command = message.command<Command>();
+	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
+	{
+		qInfo() << "ClassroomChat MASTER_RX" << static_cast<int>(command)
+			<< message.argument(Argument::ConversationId).toUuid()
+			<< message.argument(Argument::TransferId).toUuid();
+	}
+
 
 	if (command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentReject ||
 		command == Command::TeacherAttachmentChunkAck || command == Command::AttachmentReceipt)
@@ -3059,6 +3066,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	}
 
 	const auto command = message.command<Command>();
+	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
+	{
+		qInfo() << "ClassroomChat SERVER_MASTER_RX" << static_cast<int>(command)
+			<< message.argument(Argument::ConversationId).toUuid()
+			<< message.argument(Argument::TransferId).toUuid();
+	}
+
 	const bool isAdministrativeCommand =
 		command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
 		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
@@ -3486,6 +3500,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 	// FeatureWorkerManager invokes this only after validating the worker's per-feature auth token.
 	const auto command = message.command<Command>();
+	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
+	{
+		qInfo() << "ClassroomChat SERVER_WORKER_RX" << static_cast<int>(command)
+			<< message.argument(Argument::ConversationId).toUuid()
+			<< message.argument(Argument::TransferId).toUuid();
+	}
+
 	if (command == Command::AdministrationApplied)
 	{
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
@@ -3895,6 +3916,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	}
 
 	const auto command = message.command<Command>();
+	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
+	{
+		qInfo() << "ClassroomChat WORKER_RX" << static_cast<int>(command)
+			<< message.argument(Argument::ConversationId).toUuid()
+			<< message.argument(Argument::TransferId).toUuid();
+	}
+
 	if (command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
 		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
 		command == Command::BlockStudentReplies || command == Command::UnblockStudentReplies ||

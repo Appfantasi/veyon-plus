@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <QList>
+
 #include "ComputerControlInterface.h"
 #include "FileCollection.h"
 
@@ -51,6 +53,19 @@ public:
 		Recursive,
 	};
 	Q_ENUM(SubfolderHandling)
+
+	enum class SkippedComputerReason {
+		NotConnected,
+		NoLoggedOnUser
+	};
+
+	struct SkippedComputer
+	{
+		QString computerName;
+		QString userFullName;
+		QString userLoginName;
+		SkippedComputerReason reason;
+	};
 
 	explicit FileCollectController(FileTransferPlugin* plugin);
 	~FileCollectController() override;
@@ -122,6 +137,11 @@ public:
 		return m_collections;
 	}
 
+	const auto& skippedComputers() const
+	{
+		return m_skippedComputers;
+	}
+
 Q_SIGNALS:
 	void collectionsAboutToChange();
 	void collectionsChanged();
@@ -145,6 +165,7 @@ private:
 	FileTransferPlugin* m_plugin = nullptr;
 
 	QMap<ComputerControlInterface::Pointer, FileCollection> m_collections{};
+	QList<SkippedComputer> m_skippedComputers{};
 
 	QString m_destinationDirectory;
 	QString m_collectionName;

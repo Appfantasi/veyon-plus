@@ -63,56 +63,7 @@ FileCollectDialog::FileCollectDialog(FileCollectController* controller, QWidget*
 	});
 
 	connect(m_controller, &FileCollectController::finished, this, [this]() {
-		showFailedFiles();
-		writeCollectionReport();
-
-		int completedCollections = 0;
-		int emptyCollections = 0;
-		int cancelledCollections = 0;
-		int totalFiles = 0;
-		int processedFiles = 0;
-		int notCollectedFiles = 0;
-		for (const auto& collection : m_controller->collections())
-		{
-			totalFiles += collection.files.size();
-			processedFiles += collection.processedFilesCount;
-			notCollectedFiles += collection.notCollectedFilesCount();
-			if (collection.isCancelled())
-			{
-				++cancelledCollections;
-			}
-			else if (collection.state == FileCollection::State::Finished && collection.files.isEmpty())
-			{
-				++emptyCollections;
-			}
-			else if (collection.state == FileCollection::State::Finished && collection.notCollectedFilesCount() == 0)
-			{
-				++completedCollections;
-			}
-		}
-		ui->collectionSummaryLabel->setText(tr(
-			"PC inclusi nella raccolta: %1\n"
-			"Consegne acquisite senza errori: %2\n"
-			"PC senza file da raccogliere: %3\n"
-			"Raccolte interrotte: %4\n"
-			"File individuati: %5\n"
-			"File elaborati: %6\n"
-			"File non acquisiti: %7\n\n"
-			"La raccolta considera solo i PC connessi e con un utente collegato.")
-			.arg(m_controller->collections().size())
-			.arg(completedCollections)
-			.arg(emptyCollections)
-			.arg(cancelledCollections)
-			.arg(totalFiles)
-			.arg(processedFiles)
-			.arg(notCollectedFiles));
-		ui->collectionSummaryLabel->show();
-
-		ui->buttonBox->setStandardButtons(QDialogButtonBox::Open | QDialogButtonBox::Close);
-
-		const auto darkSuffix = VeyonCore::useDarkMode() ? QStringLiteral("-dark") : QString();
-		ui->buttonBox->button(QDialogButtonBox::Open)->setText(tr("Open output directory"));
-		ui->buttonBox->button(QDialogButtonBox::Open)->setIcon(QIcon(QStringLiteral(":/core/document-open%1.png").arg(darkSuffix)));
+		finishCollection();
 	});
 
 	const auto availableSize = screen()->availableSize();
@@ -190,7 +141,101 @@ void FileCollectDialog::start()
 		return;
 	}
 
+	if (m_controller->collections().isEmpty())
+	{
+		finishCollection();
+		return;
+	}
+
 	m_controller->start();
+}
+
+
+void FileCollectDialog::updateCollectionSummary()
+{
+	int completedCollections = 0;
+	int emptyCollections = 0;
+	int cancelledCollections = 0;
+	int totalFiles = 0;
+	int processedFiles = 0;
+	int notCollectedFiles = 0;
+	int notConnectedComputers = 0;
+	int computersWithoutUser = 0;
+
+	for (const auto& collection : m_controller->collections())
+	{
+		totalFiles += collection.files.size();
+		processedFiles += collection.processedFilesCount;
+		notCollectedFiles += collection.notCollectedFilesCount();
+		if (collection.isCancelled())
+		{
+			++cancelledCollections;
+		}
+		else if (collection.state == FileCollection::State::Finished && collection.files.isEmpty())
+		{
+			++emptyCollections;
+		}
+		else if (collection.state == FileCollection::State::Finished && collection.notCollectedFilesCount() == 0)
+		{
+			++completedCollections;
+		}
+	}
+
+	for (const auto& computer : m_controller->skippedComputers())
+	{
+		if (computer.reason == FileCollectController::SkippedComputerReason::NotConnected)
+		{
+			++notConnectedComputers;
+		}
+		else
+		{
+			++computersWithoutUser;
+		}
+	}
+
+	const auto skippedComputers = m_controller->skippedComputers().size();
+	const auto selectedComputers = m_controller->collections().size() + skippedComputers;
+	ui->collectionSummaryLabel->setText(tr(
+		"PC selezionati/considerati: %1\\n"
+		"PC inclusi nella raccolta: %2\\n"
+		"PC esclusi dalla raccolta: %3\\n"
+		"  Non connessi/non raggiungibili: %4\\n"
+		"  Senza utente rilevato: %5\\n"
+		"Consegne acquisite senza errori: %6\\n"
+		"PC senza file da raccogliere: %7\\n"
+		"Raccolte interrotte: %8\\n"
+		"File individuati: %9\\n"
+		"File elaborati: %10\\n"
+		"File non acquisiti: %11\\n\\n"
+		"La raccolta considera solo i PC connessi e con un utente collegato.")
+		.arg(selectedComputers)
+		.arg(m_controller->collections().size())
+		.arg(skippedComputers)
+		.arg(notConnectedComputers)
+		.arg(computersWithoutUser)
+		.arg(completedCollections)
+		.arg(emptyCollections)
+		.arg(cancelledCollections)
+		.arg(totalFiles)
+		.arg(processedFiles)
+		.arg(notCollectedFiles));
+	ui->collectionSummaryLabel->show();
+}
+
+
+
+void FileCollectDialog::finishCollection()
+{
+	showFailedFiles();
+	ui->settingsGroupBox->setEnabled(false);
+	updateCollectionSummary();
+	writeCollectionReport();
+
+	ui->buttonBox->setStandardButtons(QDialogButtonBox::Open | QDialogButtonBox::Close);
+
+	const auto darkSuffix = VeyonCore::useDarkMode() ? QStringLiteral("-dark") : QString();
+	ui->buttonBox->button(QDialogButtonBox::Open)->setText(tr("Open output directory"));
+	ui->buttonBox->button(QDialogButtonBox::Open)->setIcon(QIcon(QStringLiteral(":/core/document-open%1.png").arg(darkSuffix)));
 }
 
 
@@ -261,6 +306,14 @@ void FileCollectDialog::writeCollectionReport()
 						  collection.files.value(index), collection.notCollectedReason(index)});
 			}
 		}
+	}
+
+	for (const auto& computer : m_controller->skippedComputers())
+	{
+		const auto reason = computer.reason == FileCollectController::SkippedComputerReason::NotConnected ?
+			tr("Not connected or unreachable") : tr("No logged-on user detected");
+		writeRow({computer.computerName, computer.userFullName, computer.userLoginName,
+				  {}, tr("Excluded"), {}, {}, {}, {}, reason});
 	}
 
 	if (report.commit() == false)

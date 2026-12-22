@@ -22,6 +22,8 @@ public:
 private:
 	void start();
 	void showFailedFiles();
+	void updateCollectionSummary();
+	void finishCollection();
 	void writeCollectionReport();
 	void openOutputDirectory();
 

@@ -175,21 +175,34 @@ void FileCollectController::setInterfaces(const ComputerControlInterfaceList& co
 		Q_EMIT collectionsAboutToChange();
 
 		m_collections.clear();
+		m_skippedComputers.clear();
 
 		for (const auto& computerControlInterface : computerControlInterfaces)
 		{
-			if (computerControlInterface->state() == ComputerControlInterface::State::Connected &&
-				computerControlInterface->userLoginName().isEmpty() == false)
+			const auto computerName = computerControlInterface->computerName();
+			const auto userFullName = computerControlInterface->userFullName();
+			const auto userLoginName = computerControlInterface->userLoginName();
+
+			if (computerControlInterface->state() != ComputerControlInterface::State::Connected)
 			{
-				FileCollection collection{};
-				collection.state = FileCollection::State::Initializing;
-				collection.name = computerControlInterface->userFullName().isEmpty() ?
-					computerControlInterface->userLoginName() :
-					computerControlInterface->userFullName();
-				collection.computerName = computerControlInterface->computerName();
-				collection.userLoginName = computerControlInterface->userLoginName();
-				m_collections[computerControlInterface] = collection;
+				m_skippedComputers.append({computerName, userFullName, userLoginName,
+										   SkippedComputerReason::NotConnected});
+				continue;
 			}
+
+			if (userLoginName.isEmpty())
+			{
+				m_skippedComputers.append({computerName, userFullName, userLoginName,
+										   SkippedComputerReason::NoLoggedOnUser});
+				continue;
+			}
+
+			FileCollection collection{};
+			collection.state = FileCollection::State::Initializing;
+			collection.name = userFullName.isEmpty() ? userLoginName : userFullName;
+			collection.computerName = computerName;
+			collection.userLoginName = userLoginName;
+			m_collections[computerControlInterface] = collection;
 		}
 
 		Q_EMIT collectionsChanged();

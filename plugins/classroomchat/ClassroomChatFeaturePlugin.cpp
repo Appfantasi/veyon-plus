@@ -1599,7 +1599,7 @@ void ClassroomChatFeaturePlugin::sendTeacherAttachment()
 			}
 		}
 		QTimer::singleShot(120000, this, [this, transferId, computerName]() {
-			if (m_masterAttachmentSenders.contains(transferId))
+			if (m_masterAttachmentSenders.contains(transferId) && !m_masterAcceptedAttachmentTransfers.contains(transferId))
 			{
 				for (const auto& ci : std::as_const(m_masterComputerInterfaces))
 				{
@@ -1611,6 +1611,7 @@ void ClassroomChatFeaturePlugin::sendTeacherAttachment()
 						break;
 					}
 				}
+				m_masterAcceptedAttachmentTransfers.remove(transferId);
 				m_masterAttachmentSenders.remove(transferId);
 				m_masterAttachmentComputers.remove(transferId);
 				m_masterAttachmentConversations.remove(transferId);
@@ -1640,6 +1641,7 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 	}
 	if (!target)
 	{
+		m_masterAcceptedAttachmentTransfers.remove(transferId);
 		m_masterAttachmentSenders.remove(transferId);
 		m_masterAttachmentComputers.remove(transferId);
 		m_masterAttachmentConversations.remove(transferId);
@@ -1658,6 +1660,7 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 			.addArgument(Argument::TransferId, transferId));
 		appendMasterMessage(computerName, tr("Allegato"),
 			tr("Errore durante la lettura del file: %1").arg(sender->errorString()));
+		m_masterAcceptedAttachmentTransfers.remove(transferId);
 		m_masterAttachmentSenders.remove(transferId);
 		m_masterAttachmentComputers.remove(transferId);
 		m_masterAttachmentConversations.remove(transferId);
@@ -1688,6 +1691,7 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 				break;
 			}
 		}
+		m_masterAcceptedAttachmentTransfers.remove(transferId);
 		m_masterAttachmentSenders.remove(transferId);
 		m_masterAttachmentComputers.remove(transferId);
 		m_masterAttachmentConversations.remove(transferId);
@@ -1965,16 +1969,18 @@ void ClassroomChatFeaturePlugin::sendStudentAttachment()
 		.addArgument(Argument::Sha256, sender->sha256());
 	if (!m_worker->sendFeatureMessageReply(offer))
 	{
+		m_studentAcceptedAttachmentTransfers.remove(transferId);
 		m_studentAttachmentSenders.remove(transferId);
 		appendStudentMessage(tr("Allegato"), tr("Impossibile inviare la richiesta al docente."));
 		return;
 	}
 	appendStudentMessage(tr("Allegato"), tr("Invio richiesto: %1 (%2 byte).").arg(sender->fileName()).arg(sender->fileSize()));
 	QTimer::singleShot(120000, this, [this, transferId]() {
-		if (m_studentAttachmentSenders.contains(transferId))
+		if (m_studentAttachmentSenders.contains(transferId) && !m_studentAcceptedAttachmentTransfers.contains(transferId))
 		{
 			if (m_worker) m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentCancel}
 				.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId));
+			m_studentAcceptedAttachmentTransfers.remove(transferId);
 			m_studentAttachmentSenders.remove(transferId);
 			m_studentAttachmentAwaitingChunkAcks.remove(transferId);
 			m_studentAttachmentLastChunkSent.remove(transferId);
@@ -1995,6 +2001,7 @@ void ClassroomChatFeaturePlugin::sendNextStudentAttachmentChunk(const QUuid& tra
 	{
 		m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentCancel}
 			.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId));
+		m_studentAcceptedAttachmentTransfers.remove(transferId);
 		m_studentAttachmentSenders.remove(transferId);
 		m_studentAttachmentAwaitingChunkAcks.remove(transferId);
 		m_studentAttachmentLastChunkSent.remove(transferId);
@@ -2018,6 +2025,7 @@ void ClassroomChatFeaturePlugin::sendNextStudentAttachmentChunk(const QUuid& tra
 				.addArgument(Argument::ConversationId, m_studentConversationId)
 				.addArgument(Argument::TransferId, transferId));
 		}
+		m_studentAcceptedAttachmentTransfers.remove(transferId);
 		m_studentAttachmentSenders.remove(transferId);
 		m_studentAttachmentAwaitingChunkAcks.remove(transferId);
 		m_studentAttachmentLastChunkSent.remove(transferId);
@@ -2806,6 +2814,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		const auto status = message.argument(Argument::Status).toString();
 		if (command == Command::TeacherAttachmentAccept)
 		{
+			m_masterAcceptedAttachmentTransfers.insert(transferId);
 			appendMasterMessage(computerName, tr("Allegato"), tr("Ricezione accettata. Invio in corso..."));
 			QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
 		}
@@ -2838,6 +2847,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 					: (status == QStringLiteral("SAVED")
 						? tr("File consegnato: %1").arg(message.argument(Argument::FileName).toString())
 						: tr("Trasferimento non riuscito: %1").arg(status)));
+			m_masterAcceptedAttachmentTransfers.remove(transferId);
 			m_masterAttachmentSenders.remove(transferId);
 			m_masterAttachmentComputers.remove(transferId);
 			m_masterAttachmentConversations.remove(transferId);
@@ -3992,6 +4002,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			message.argument(Argument::ConversationId).toUuid() != m_studentConversationId) return true;
 		if (command == Command::StudentAttachmentAccept)
 		{
+			m_studentAcceptedAttachmentTransfers.insert(transferId);
 			appendStudentMessage(tr("Allegato"), tr("Il docente ha accettato. Invio in corso..."));
 			QTimer::singleShot(0, this, [this, transferId]() { sendNextStudentAttachmentChunk(transferId); });
 		}
@@ -4010,6 +4021,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			const auto status = message.argument(Argument::Status).toString();
 			appendStudentMessage(tr("Allegato"), command == Command::StudentAttachmentReject ? tr("Il docente non ha accettato il file.")
 				: (status == QStringLiteral("SAVED") ? tr("File consegnato al docente.") : tr("Trasferimento non riuscito: %1").arg(status)));
+			m_studentAcceptedAttachmentTransfers.remove(transferId);
 			m_studentAttachmentSenders.remove(transferId); m_studentAttachmentAwaitingChunkAcks.remove(transferId);
 			m_studentAttachmentLastChunkSent.remove(transferId);
 		}

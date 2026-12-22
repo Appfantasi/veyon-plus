@@ -216,6 +216,7 @@ private:
 	QMap<QUuid, QString> m_masterStudentAttachmentComputers;
 	ClassroomChatAttachmentReceiver m_masterAttachmentReceiver;
 	QSet<QUuid> m_masterAttachmentLastChunkSent;
+	QSet<QUuid> m_masterAcceptedAttachmentTransfers;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 
@@ -240,6 +241,7 @@ private:
 	QMap<QUuid, std::shared_ptr<ClassroomChatAttachmentSender>> m_studentAttachmentSenders;
 	QMap<QUuid, quint32> m_studentAttachmentAwaitingChunkAcks;
 	QSet<QUuid> m_studentAttachmentLastChunkSent;
+	QSet<QUuid> m_studentAcceptedAttachmentTransfers;
 	ClassroomChatAttachmentReceiver m_attachmentReceiver;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QUuid> m_pendingHelpRequestIds;

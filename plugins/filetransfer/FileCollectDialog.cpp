@@ -6,6 +6,8 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSaveFile>
+#include <QTextStream>
 #include <QScreen>
 
 #include "FileCollectController.h"
@@ -62,6 +64,7 @@ FileCollectDialog::FileCollectDialog(FileCollectController* controller, QWidget*
 
 	connect(m_controller, &FileCollectController::finished, this, [this]() {
 		showFailedFiles();
+		writeCollectionReport();
 
 		int completedCollections = 0;
 		int emptyCollections = 0;
@@ -188,6 +191,81 @@ void FileCollectDialog::start()
 	}
 
 	m_controller->start();
+}
+
+
+void FileCollectDialog::writeCollectionReport()
+{
+	const auto reportPath = FileCollectController::unusedFilePath(
+		m_controller->outputDirectory() + QDir::separator() + QStringLiteral("Riepilogo_consegne.csv"));
+	if (reportPath.isEmpty())
+	{
+		QMessageBox::warning(this, tr("Report not saved"),
+							 tr("A unique file name for the collection report could not be created."));
+		return;
+	}
+
+	QSaveFile report(reportPath);
+	if (report.open(QIODevice::WriteOnly | QIODevice::Text) == false)
+	{
+		QMessageBox::warning(this, tr("Report not saved"),
+							 tr("The collection report could not be opened: %1").arg(report.errorString()));
+		return;
+	}
+
+	QTextStream stream(&report);
+	stream.setEncoding(QStringConverter::Utf8);
+	const auto csv = [](const QString& value) {
+		auto escaped = value;
+		escaped.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+		return QLatin1Char('"') + escaped + QLatin1Char('"');
+	};
+	const auto writeRow = [&stream, &csv](const QStringList& values) {
+		QStringList fields;
+		fields.reserve(values.size());
+		for (const auto& value : values)
+		{
+			fields.append(csv(value));
+		}
+		stream << fields.join(QLatin1Char(';')) << QLatin1Char('\\n');
+	};
+
+	writeRow({tr("Computer"), tr("User"), tr("Login"), tr("Completed at"), tr("Status"),
+			  tr("Collected files"), tr("Collected bytes"), tr("Listed files"),
+			  tr("File not collected"), tr("Reason")});
+
+	for (const auto& collection : m_controller->collections())
+	{
+		const auto status = collection.isCancelled() ? tr("Interrupted") :
+			(collection.files.isEmpty() ? tr("No files") :
+			 (collection.notCollectedFilesCount() > 0 ? tr("Partial") : tr("Completed")));
+		const auto completedAt = collection.completedAt.isValid() ?
+			collection.completedAt.toString(Qt::ISODate) : QString{};
+		writeRow({collection.computerName, collection.name, collection.userLoginName,
+				  completedAt, status, QString::number(collection.collectedFilesCount),
+				  QString::number(collection.collectedBytes), QString::number(collection.files.size()),
+				  {}, {}});
+
+		for (int index = 0; index < collection.files.size(); ++index)
+		{
+			if (collection.isNotCollectedFile(index))
+			{
+				writeRow({collection.computerName, collection.name, collection.userLoginName,
+						  completedAt, status, {}, {}, {},
+						  collection.files.value(index), collection.notCollectedReason(index)});
+			}
+		}
+	}
+
+	if (report.commit() == false)
+	{
+		QMessageBox::warning(this, tr("Report not saved"),
+							 tr("The collection report could not be saved: %1").arg(report.errorString()));
+		return;
+	}
+
+	ui->collectionSummaryLabel->setText(ui->collectionSummaryLabel->text() +
+		QLatin1Char('\\n') + tr("Report saved: %1").arg(reportPath));
 }
 
 

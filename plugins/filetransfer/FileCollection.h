@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QFile>
 #include <QMap>
 #include <QUuid>
@@ -28,8 +29,13 @@ struct FileCollection
 	State state = State::Invalid;
 
 	QString name = {};
+	QString computerName = {};
+	QString userLoginName = {};
+	QDateTime completedAt = {};
 	QStringList files = {};
 	int processedFilesCount = 0;
+	int collectedFilesCount = 0;
+	qint64 collectedBytes = 0;
 	// files that were skipped or rejected (index in files → reason)
 	QMap<int, QString> failedFiles = {};
 	// set by cancel(), applies to all files that were not processed

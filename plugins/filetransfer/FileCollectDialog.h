@@ -22,6 +22,7 @@ public:
 private:
 	void start();
 	void showFailedFiles();
+	void writeCollectionReport();
 	void openOutputDirectory();
 
 	void accept() override;

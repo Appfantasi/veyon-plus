@@ -186,6 +186,8 @@ void FileCollectController::setInterfaces(const ComputerControlInterfaceList& co
 				collection.name = computerControlInterface->userFullName().isEmpty() ?
 					computerControlInterface->userLoginName() :
 					computerControlInterface->userFullName();
+				collection.computerName = computerControlInterface->computerName();
+				collection.userLoginName = computerControlInterface->userLoginName();
 				m_collections[computerControlInterface] = collection;
 			}
 		}
@@ -344,6 +346,7 @@ void FileCollectController::stop()
 			if (it->isEnded() == false)
 			{
 				it->cancel(tr("The collection was cancelled."));
+				it->completedAt = QDateTime::currentDateTime();
 				Q_EMIT collectionChanged(it->id);
 			}
 		}
@@ -405,6 +408,7 @@ void FileCollectController::finishFileCollection(ComputerControlInterface::Point
 	}
 
 	collection->state = FileCollection::State::Finished;
+	collection->completedAt = QDateTime::currentDateTime();
 
 	Q_EMIT collectionChanged(collectionId);
 
@@ -609,7 +613,10 @@ void FileCollectController::finishFileTransfer(ComputerControlInterface::Pointer
 			return;
 		}
 
+		const auto transferredBytes = collection.currentOutputFile->size();
 		collection.closeCurrentOutputFile();
+		collection.collectedBytes += transferredBytes;
+		++collection.collectedFilesCount;
 
 		collection.processedFilesCount += 1;
 

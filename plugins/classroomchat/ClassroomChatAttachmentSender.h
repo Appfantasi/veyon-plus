@@ -4,6 +4,7 @@
 
 #include <QCryptographicHash>
 #include <QFile>
+#include <QFileInfo>
 #include <QString>
 
 class ClassroomChatAttachmentSender final
@@ -17,7 +18,7 @@ public:
 	void close();
 
 	bool isOpen() const { return m_file.isOpen(); }
-	QString fileName() const { return m_file.fileName().isEmpty() ? QString() : QFileInfo(m_file).fileName(); }
+	QString fileName() const { return m_file.fileName().isEmpty() ? QString() : QFileInfo(m_file.fileName()).fileName(); }
 	qint64 fileSize() const { return m_fileSize; }
 	QByteArray sha256() const { return m_sha256; }
 	QString errorString() const { return m_error; }

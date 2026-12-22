@@ -63,6 +63,48 @@ FileCollectDialog::FileCollectDialog(FileCollectController* controller, QWidget*
 	connect(m_controller, &FileCollectController::finished, this, [this]() {
 		showFailedFiles();
 
+		int completedCollections = 0;
+		int emptyCollections = 0;
+		int cancelledCollections = 0;
+		int totalFiles = 0;
+		int processedFiles = 0;
+		int notCollectedFiles = 0;
+		for (const auto& collection : m_controller->collections())
+		{
+			totalFiles += collection.files.size();
+			processedFiles += collection.processedFilesCount;
+			notCollectedFiles += collection.notCollectedFilesCount();
+			if (collection.isCancelled())
+			{
+				++cancelledCollections;
+			}
+			else if (collection.state == FileCollection::State::Finished && collection.files.isEmpty())
+			{
+				++emptyCollections;
+			}
+			else if (collection.state == FileCollection::State::Finished && collection.notCollectedFilesCount() == 0)
+			{
+				++completedCollections;
+			}
+		}
+		ui->collectionSummaryLabel->setText(tr(
+			"PC inclusi nella raccolta: %1\\n"
+			"Consegne acquisite senza errori: %2\\n"
+			"PC senza file da raccogliere: %3\\n"
+			"Raccolte interrotte: %4\\n"
+			"File individuati: %5\\n"
+			"File elaborati: %6\\n"
+			"File non acquisiti: %7\\n\\n"
+			"La raccolta considera solo i PC connessi e con un utente collegato.")
+			.arg(m_controller->collections().size())
+			.arg(completedCollections)
+			.arg(emptyCollections)
+			.arg(cancelledCollections)
+			.arg(totalFiles)
+			.arg(processedFiles)
+			.arg(notCollectedFiles));
+		ui->collectionSummaryLabel->show();
+
 		ui->buttonBox->setStandardButtons(QDialogButtonBox::Open | QDialogButtonBox::Close);
 
 		const auto darkSuffix = VeyonCore::useDarkMode() ? QStringLiteral("-dark") : QString();

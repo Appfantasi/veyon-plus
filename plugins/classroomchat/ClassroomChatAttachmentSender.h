@@ -10,7 +10,7 @@
 class ClassroomChatAttachmentSender final
 {
 public:
-	static constexpr qint64 MaximumFileSize = 100LL * 1024 * 1024;
+	static constexpr qint64 MaximumFileSize = 2LL * 1024 * 1024 * 1024;
 	static constexpr int ChunkSize = 64 * 1024;
 
 	bool open(const QString& path);

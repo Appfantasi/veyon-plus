@@ -147,7 +147,7 @@ public:
 private:
 	// Attachment transport limits. Chunks are intentionally much smaller than the
 	// Veyon feature-message transport limit; transfer state is bounded per session.
-	static constexpr qint64 MaximumAttachmentSize = 100LL * 1024 * 1024;
+	static constexpr qint64 MaximumAttachmentSize = 2LL * 1024 * 1024 * 1024;
 	static constexpr int AttachmentChunkSize = 64 * 1024;
 	static constexpr int MaximumActiveAttachmentTransfers = 2;
 	static constexpr int MaximumMessageLength = 2000;

@@ -5,6 +5,7 @@ project(veyon)
 
 option(WITH_CORE_ONLY "Build core library only" OFF)
 option(WITH_ADDONS "Build add-ons" OFF)
+option(WITH_FILETRANSFER "Build File Transfer plugin" ON)
 option(WITH_TRANSLATIONS "Build translation files" ON)
 option(WITH_TESTS "Build tests and integrate runtime test extensions" OFF)
 option(WITH_LTO "Build with link-time optimization" ON)

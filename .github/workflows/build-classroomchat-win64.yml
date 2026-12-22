@@ -8,6 +8,7 @@ on:
       - feature/classroomchat-persistent-history
     paths:
       - 'plugins/classroomchat/**'
+      - 'plugins/CMakeLists.txt'
       - 'plugins/demo/**'
       - 'plugins/platform/windows/**'
       - 'packaging/installers/ClassroomChat.iss'
@@ -145,6 +146,7 @@ jobs:
           -DWITH_BUNDLED_LIBVNC=ON
           -DWITH_WEBAPI=OFF
           -DWITH_ADDONS=OFF
+          -DWITH_FILETRANSFER=OFF
           -DWITH_TESTS=OFF
           -DWITH_PCH=OFF
           -DWITH_UNITY_BUILD=OFF

@@ -89,7 +89,8 @@ public:
 		StudentAttachmentFinish = 35,
 		StudentAttachmentCancel = 36,
 		AttachmentReceipt = 37,
-		TeacherAttachmentChunkAck = 38
+		TeacherAttachmentChunkAck = 38,
+		StudentAttachmentChunkAck = 39
 	};
 	Q_ENUM(Command)
 
@@ -176,6 +177,8 @@ private:
 	void sendTeacherMessageToComputer(const QString& computerName, const QUuid& conversationId,
 									 const QString& text, const QString& label);
 	void sendStudentMessage();
+	void sendStudentAttachment();
+	void sendNextStudentAttachmentChunk(const QUuid& transferId);
 	void sendStudentHelpRequest();
 	void showStudentDialog();
 	void observeMasterConnection(QObject* connection);
@@ -210,6 +213,8 @@ private:
 	QMap<QUuid, QString> m_masterAttachmentComputers;
 	QMap<QUuid, QUuid> m_masterAttachmentConversations;
 	QMap<QUuid, quint32> m_masterAttachmentAwaitingChunkAcks;
+	QMap<QUuid, QString> m_masterStudentAttachmentComputers;
+	ClassroomChatAttachmentReceiver m_masterAttachmentReceiver;
 	QSet<QUuid> m_masterAttachmentLastChunkSent;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
@@ -219,6 +224,7 @@ private:
 	QPointer<QLineEdit> m_studentInput;
 	QPointer<QPushButton> m_studentSendButton;
 	QPointer<QPushButton> m_studentHelpButton;
+	QPointer<QPushButton> m_studentAttachButton;
 	QUuid m_studentConversationId;
 	VeyonWorkerInterface* m_worker{nullptr};
 	QSystemTrayIcon* m_studentTrayIcon{nullptr};
@@ -229,6 +235,11 @@ private:
 	QMap<QUuid, MessageContext> m_pendingAdministrationContexts;
 	QMap<QUuid, QUuid> m_teacherAttachmentTransfers;
 	QSet<QUuid> m_acceptedTeacherAttachmentTransfers;
+	QMap<QUuid, QUuid> m_studentAttachmentTransfers;
+	QSet<QUuid> m_acceptedStudentAttachmentTransfers;
+	QMap<QUuid, std::shared_ptr<ClassroomChatAttachmentSender>> m_studentAttachmentSenders;
+	QMap<QUuid, quint32> m_studentAttachmentAwaitingChunkAcks;
+	QSet<QUuid> m_studentAttachmentLastChunkSent;
 	ClassroomChatAttachmentReceiver m_attachmentReceiver;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QUuid> m_pendingHelpRequestIds;

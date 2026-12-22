@@ -3,7 +3,7 @@
 	url = https://github.com/veyon/ultravnc.git
 [submodule "3rdparty/kldap"]
 	path = 3rdparty/kldap
-	url = https://invent.kde.org/pim/kldap.git
+	url = https://github.com/KDE/kldap.git
 [submodule "3rdparty/libvncserver"]
 	path = 3rdparty/libvncserver
 	url = https://github.com/veyon/libvncserver.git
@@ -19,4 +19,4 @@
 	url = https://github.com/veyon/qthttpserver.git
 [submodule "3rdparty/kldap-qt5"]
 	path = 3rdparty/kldap-qt5
-	url = https://invent.kde.org/pim/kldap.git
+	url = https://github.com/KDE/kldap.git

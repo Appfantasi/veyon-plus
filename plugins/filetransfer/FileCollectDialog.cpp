@@ -120,6 +120,22 @@ void FileCollectDialog::start()
 		m_controller->setFilePattern(filePattern);
 	}
 
+	// Apply the selected recursion mode. Default keeps the configured policy,
+	// while the other choices explicitly override it for this collection.
+	auto subfolderHandling = FileCollectController::SubfolderHandling::Default;
+	switch (ui->subfolderHandlingComboBox->currentIndex())
+	{
+	case 1:
+		subfolderHandling = FileCollectController::SubfolderHandling::NonRecursive;
+		break;
+	case 2:
+		subfolderHandling = FileCollectController::SubfolderHandling::Recursive;
+		break;
+	default:
+		break;
+	}
+	m_controller->setSubfolderHandling(subfolderHandling);
+
 	if (VeyonCore::filesystem().ensurePathExists(m_controller->outputDirectory()) == false)
 	{
 		QMessageBox::critical(this, tr("Output directory creation failed"),

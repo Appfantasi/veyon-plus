@@ -3,8 +3,8 @@
 #include "ClassroomChatAttachmentReceiver.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
-#include <QRegularExpression>
 #include <QStandardPaths>
 
 ClassroomChatAttachmentReceiver::~ClassroomChatAttachmentReceiver()
@@ -89,13 +89,40 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 	}
 
 	auto transfer = std::make_shared<Transfer>();
-	transfer->targetPath = collisionSafePath(directoryPath, fileName);
 	transfer->expectedSize = fileSize;
 	transfer->expectedSha256 = sha256.toLower();
+
+	// Reserve the final name atomically before opening QSaveFile. This prevents
+	// two concurrent transfers from selecting the same free name and avoids
+	// silently replacing a file created between name selection and commit.
+	for (int index = 0; ; ++index)
+	{
+		const QFileInfo info(fileName);
+		const auto baseName = info.completeBaseName();
+		const auto suffix = info.suffix();
+		const auto extension = suffix.isEmpty() ? QString() : QStringLiteral(".") + suffix;
+		const auto candidateName = index == 0 ? fileName
+			: QStringLiteral("%1 (%2)%3").arg(baseName).arg(index).arg(extension);
+		const auto candidatePath = QDir(directoryPath).filePath(candidateName);
+		QFile reservation(candidatePath);
+		if (reservation.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+		{
+			reservation.close();
+			transfer->targetPath = candidatePath;
+			transfer->reservedTargetPath = true;
+			break;
+		}
+		if (!QFileInfo::exists(candidatePath))
+		{
+			return Result::WriteFailed;
+		}
+	}
+
 	transfer->file = std::make_unique<QSaveFile>(transfer->targetPath);
 	transfer->file->setDirectWriteFallback(false);
 	if (!transfer->file->open(QIODevice::WriteOnly))
 	{
+		QFile::remove(transfer->targetPath);
 		return Result::WriteFailed;
 	}
 
@@ -154,6 +181,7 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::finish(
 		cancel(transferId);
 		return Result::CommitFailed;
 	}
+	transfer->reservedTargetPath = false;
 
 	if (savedPath)
 	{
@@ -174,6 +202,10 @@ bool ClassroomChatAttachmentReceiver::cancel(const QUuid& transferId)
 	{
 		it.value()->file->cancelWriting();
 	}
+	if (it.value()->reservedTargetPath)
+	{
+		QFile::remove(it.value()->targetPath);
+	}
 	m_transfers.erase(it);
 	return true;
 }
@@ -185,6 +217,10 @@ void ClassroomChatAttachmentReceiver::cancelAll()
 		if (it.value()->file)
 		{
 			it.value()->file->cancelWriting();
+		}
+		if (it.value()->reservedTargetPath)
+		{
+			QFile::remove(it.value()->targetPath);
 		}
 	}
 	m_transfers.clear();

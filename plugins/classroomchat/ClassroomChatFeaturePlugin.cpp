@@ -1672,6 +1672,30 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 		.addArgument(Argument::TransferId, transferId)
 		.addArgument(Argument::ChunkIndex, chunkIndex)
 		.addArgument(Argument::Data, data));
+	QTimer::singleShot(30000, this, [this, transferId, chunkIndex, computerName, conversationId]() {
+		if (!m_masterAttachmentAwaitingChunkAcks.contains(transferId) ||
+			m_masterAttachmentAwaitingChunkAcks.value(transferId) != chunkIndex)
+		{
+			return;
+		}
+		for (const auto& ci : std::as_const(m_masterComputerInterfaces))
+		{
+			if (ci && ci->computerName() == computerName)
+			{
+				ci->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentCancel}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::TransferId, transferId));
+				break;
+			}
+		}
+		m_masterAttachmentSenders.remove(transferId);
+		m_masterAttachmentComputers.remove(transferId);
+		m_masterAttachmentConversations.remove(transferId);
+		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
+		m_masterAttachmentLastChunkSent.remove(transferId);
+		m_masterAcceptedTeacherAttachmentTransfers.remove(transferId);
+		appendMasterMessage(computerName, tr("Allegato"), tr("Trasferimento interrotto: nessuna conferma ricevuta entro 30 secondi."));
+	});
 }
 
 void ClassroomChatFeaturePlugin::sendTeacherMessage()
@@ -1982,6 +2006,23 @@ void ClassroomChatFeaturePlugin::sendNextStudentAttachmentChunk(const QUuid& tra
 	m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentChunk}
 		.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId)
 		.addArgument(Argument::ChunkIndex, chunkIndex).addArgument(Argument::Data, data));
+	QTimer::singleShot(30000, this, [this, transferId, chunkIndex]() {
+		if (!m_studentAttachmentAwaitingChunkAcks.contains(transferId) ||
+			m_studentAttachmentAwaitingChunkAcks.value(transferId) != chunkIndex)
+		{
+			return;
+		}
+		if (m_worker)
+		{
+			m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentCancel}
+				.addArgument(Argument::ConversationId, m_studentConversationId)
+				.addArgument(Argument::TransferId, transferId));
+		}
+		m_studentAttachmentSenders.remove(transferId);
+		m_studentAttachmentAwaitingChunkAcks.remove(transferId);
+		m_studentAttachmentLastChunkSent.remove(transferId);
+		appendStudentMessage(tr("Allegato"), tr("Trasferimento interrotto: nessuna conferma ricevuta entro 30 secondi."));
+	});
 }
 
 void ClassroomChatFeaturePlugin::sendStudentHelpRequest()

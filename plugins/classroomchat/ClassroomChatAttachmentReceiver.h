@@ -52,6 +52,7 @@ private:
 	struct Transfer
 	{
 		QString targetPath;
+		bool reservedTargetPath{false};
 		qint64 expectedSize{0};
 		qint64 receivedSize{0};
 		quint32 nextChunkIndex{0};

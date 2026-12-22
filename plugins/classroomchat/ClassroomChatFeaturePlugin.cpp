@@ -1670,7 +1670,7 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 	target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentChunk}
 		.addArgument(Argument::ConversationId, conversationId)
 		.addArgument(Argument::TransferId, transferId)
-		.addArgument(Argument::ChunkIndex, chunkIndex)
+		.addArgument(Argument::ChunkIndex, static_cast<int>(chunkIndex))
 		.addArgument(Argument::Data, data));
 	QTimer::singleShot(30000, this, [this, transferId, chunkIndex, computerName, conversationId]() {
 		if (!m_masterAttachmentAwaitingChunkAcks.contains(transferId) ||
@@ -2005,7 +2005,7 @@ void ClassroomChatFeaturePlugin::sendNextStudentAttachmentChunk(const QUuid& tra
 	if (lastChunk) m_studentAttachmentLastChunkSent.insert(transferId);
 	m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentChunk}
 		.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId)
-		.addArgument(Argument::ChunkIndex, chunkIndex).addArgument(Argument::Data, data));
+		.addArgument(Argument::ChunkIndex, static_cast<int>(chunkIndex)).addArgument(Argument::Data, data));
 	QTimer::singleShot(30000, this, [this, transferId, chunkIndex]() {
 		if (!m_studentAttachmentAwaitingChunkAcks.contains(transferId) ||
 			m_studentAttachmentAwaitingChunkAcks.value(transferId) != chunkIndex)
@@ -2899,7 +2899,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 			if (result == ClassroomChatAttachmentReceiver::Result::Success)
 				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentChunkAck}
 					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-					.addArgument(Argument::ChunkIndex, index).addArgument(Argument::Status, QStringLiteral("CHUNK_ACCEPTED")));
+					.addArgument(Argument::ChunkIndex, static_cast<int>(index)).addArgument(Argument::Status, QStringLiteral("CHUNK_ACCEPTED")));
 			else
 			{
 				m_masterAttachmentReceiver.cancel(transferId); m_masterStudentAttachmentComputers.remove(transferId);
@@ -4126,7 +4126,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentChunkAck}
 				.addArgument(Argument::ConversationId, conversationId)
 				.addArgument(Argument::TransferId, transferId)
-				.addArgument(Argument::ChunkIndex, message.argument(Argument::ChunkIndex).toUInt())
+				.addArgument(Argument::ChunkIndex, static_cast<int>(message.argument(Argument::ChunkIndex).toUInt()))
 				.addArgument(Argument::Status, QStringLiteral("CHUNK_ACCEPTED")));
 		}
 		return true;

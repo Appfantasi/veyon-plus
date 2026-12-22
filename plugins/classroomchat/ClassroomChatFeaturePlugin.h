@@ -12,6 +12,9 @@
 #include <QTextEdit>
 
 #include "ClassroomChatAttachmentReceiver.h"
+#include "ClassroomChatAttachmentSender.h"
+
+#include <memory>
 #include "FeatureProviderInterface.h"
 #include "VeyonWorkerInterface.h"
 
@@ -167,6 +170,8 @@ private:
 	bool removeStudentHelpRequestId(const QUuid& requestId);
 	void appendStudentMessage(const QString& sender, const QString& text);
 	void sendTeacherMessage();
+	void sendTeacherAttachment();
+	void sendNextTeacherAttachmentChunk(const QUuid& transferId);
 	void sendTeacherMessageToComputer(const QString& computerName, const QUuid& conversationId,
 									 const QString& text, const QString& label);
 	void sendStudentMessage();
@@ -200,6 +205,9 @@ private:
 	QMap<QUuid, QString> m_masterHelpRequestStatuses;
 	QMap<QString, QUuid> m_masterConversationIds;
 	QMap<QUuid, QString> m_pendingDeliveryReceipts;
+	QMap<QUuid, std::shared_ptr<ClassroomChatAttachmentSender>> m_masterAttachmentSenders;
+	QMap<QUuid, QString> m_masterAttachmentComputers;
+	QMap<QUuid, QUuid> m_masterAttachmentConversations;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 

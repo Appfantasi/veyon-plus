@@ -544,7 +544,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	input->setMaxLength(MaximumMessageLength);
 	input->setPlaceholderText(tr("Scrivi un messaggio..."));
 	auto sendButton = new QPushButton(tr("Invia"), dialog);
+	auto attachmentButton = new QPushButton(tr("Allega"), dialog);
+	attachmentButton->setToolTip(tr("Invia un file al PC studente o ai PC selezionati"));
 	inputLayout->addWidget(input, 1);
+	inputLayout->addWidget(attachmentButton);
 	inputLayout->addWidget(sendButton);
 	layout->addLayout(inputLayout);
 
@@ -779,6 +782,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	});
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
+	connect(attachmentButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherAttachment);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(pauseButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(true); });
 	connect(resumeButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(false); });
@@ -1495,6 +1499,182 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	return true;
 }
 
+
+void ClassroomChatFeaturePlugin::sendTeacherAttachment()
+{
+	if (m_masterChatGloballyDisabled || m_masterStudentSelector == nullptr || m_masterDialog == nullptr)
+	{
+		return;
+	}
+	const auto path = QFileDialog::getOpenFileName(m_masterDialog, tr("Seleziona allegato da inviare"));
+	if (path.isEmpty())
+	{
+		return;
+	}
+
+	QStringList targets;
+	const auto selection = m_masterStudentSelector->currentData().toString();
+	if (selection == QStringLiteral("__roster_selected__"))
+	{
+		if (m_masterRoster == nullptr) return;
+		for (const auto* item : m_masterRoster->selectedItems())
+		{
+			if (item) targets.append(item->data(Qt::UserRole).toString());
+		}
+	}
+	else if (selection == QStringLiteral("__all_selected__"))
+	{
+		targets = m_masterConversationIds.keys();
+	}
+	else if (!selection.isEmpty())
+	{
+		targets.append(selection);
+	}
+
+	targets.removeDuplicates();
+	QStringList eligible;
+	for (const auto& computerName : std::as_const(targets))
+	{
+		const auto conversationId = m_masterConversationIds.value(computerName);
+		const bool connected = std::any_of(m_masterComputerInterfaces.cbegin(),
+			m_masterComputerInterfaces.cend(), [&computerName](const auto& ci) {
+				return ci && ci->computerName() == computerName;
+			});
+		if (connected && !conversationId.isNull() &&
+			!m_masterStudentChatDisabled.contains(computerName) &&
+			!m_masterTeacherMessagesBlocked.contains(computerName) &&
+			!m_masterSuspendedComputers.contains(computerName) &&
+			!m_masterClosedComputers.contains(computerName))
+		{
+			eligible.append(computerName);
+		}
+	}
+	if (eligible.isEmpty())
+	{
+		QMessageBox::information(m_masterDialog, tr("Invio allegato"),
+			tr("Nessun PC selezionato ha una chat attiva e autorizzata a ricevere file."));
+		return;
+	}
+	if (eligible.size() > 1 &&
+		QMessageBox::question(m_masterDialog, tr("Conferma invio allegato"),
+			tr("Inviare il file selezionato a %1 PC?").arg(eligible.size()),
+			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+	{
+		return;
+	}
+
+	int started = 0;
+	for (const auto& computerName : std::as_const(eligible))
+	{
+		auto sender = std::make_shared<ClassroomChatAttachmentSender>();
+		if (!sender->open(path))
+		{
+			QMessageBox::warning(m_masterDialog, tr("Allegato non valido"), sender->errorString());
+			break;
+		}
+		const auto transferId = QUuid::createUuid();
+		const auto conversationId = m_masterConversationIds.value(computerName);
+		m_masterAttachmentSenders.insert(transferId, sender);
+		m_masterAttachmentComputers.insert(transferId, computerName);
+		m_masterAttachmentConversations.insert(transferId, conversationId);
+
+		FeatureMessage offer{m_chatFeature.uid(), Command::TeacherAttachmentOffer};
+		offer.addArgument(Argument::ConversationId, conversationId)
+			.addArgument(Argument::TransferId, transferId)
+			.addArgument(Argument::FileName, sender->fileName())
+			.addArgument(Argument::FileSize, sender->fileSize())
+			.addArgument(Argument::Sha256, sender->sha256());
+		for (const auto& ci : std::as_const(m_masterComputerInterfaces))
+		{
+			if (ci && ci->computerName() == computerName)
+			{
+				ci->sendFeatureMessage(offer);
+				appendMasterMessage(computerName, tr("Allegato"),
+					tr("Offerta inviata: %1 (%2 byte). In attesa di accettazione.")
+						.arg(sender->fileName()).arg(sender->fileSize()));
+				++started;
+				break;
+			}
+		}
+		QTimer::singleShot(120000, this, [this, transferId, computerName]() {
+			if (m_masterAttachmentSenders.contains(transferId))
+			{
+				for (const auto& ci : std::as_const(m_masterComputerInterfaces))
+				{
+					if (ci && ci->computerName() == computerName)
+					{
+						ci->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentCancel}
+							.addArgument(Argument::ConversationId, m_masterAttachmentConversations.value(transferId))
+							.addArgument(Argument::TransferId, transferId));
+						break;
+					}
+				}
+				m_masterAttachmentSenders.remove(transferId);
+				m_masterAttachmentComputers.remove(transferId);
+				m_masterAttachmentConversations.remove(transferId);
+				appendMasterMessage(computerName, tr("Allegato"), tr("Trasferimento scaduto."));
+			}
+		});
+	}
+	if (started == 0)
+	{
+		QMessageBox::warning(m_masterDialog, tr("Invio allegato"), tr("Non è stato possibile avviare alcun trasferimento."));
+	}
+}
+
+void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& transferId)
+{
+	const auto sender = m_masterAttachmentSenders.value(transferId);
+	const auto computerName = m_masterAttachmentComputers.value(transferId);
+	const auto conversationId = m_masterAttachmentConversations.value(transferId);
+	if (!sender || computerName.isEmpty() || conversationId.isNull())
+	{
+		return;
+	}
+	ComputerControlInterface::Pointer target;
+	for (const auto& ci : std::as_const(m_masterComputerInterfaces))
+	{
+		if (ci && ci->computerName() == computerName) { target = ci; break; }
+	}
+	if (!target)
+	{
+		m_masterAttachmentSenders.remove(transferId);
+		m_masterAttachmentComputers.remove(transferId);
+		m_masterAttachmentConversations.remove(transferId);
+		appendMasterMessage(computerName, tr("Allegato"), tr("PC non più connesso: trasferimento interrotto."));
+		return;
+	}
+	QByteArray data;
+	quint32 chunkIndex = 0;
+	bool lastChunk = false;
+	if (!sender->readNextChunk(&data, &chunkIndex, &lastChunk))
+	{
+		target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentCancel}
+			.addArgument(Argument::ConversationId, conversationId)
+			.addArgument(Argument::TransferId, transferId));
+		appendMasterMessage(computerName, tr("Allegato"),
+			tr("Errore durante la lettura del file: %1").arg(sender->errorString()));
+		m_masterAttachmentSenders.remove(transferId);
+		m_masterAttachmentComputers.remove(transferId);
+		m_masterAttachmentConversations.remove(transferId);
+		return;
+	}
+	target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentChunk}
+		.addArgument(Argument::ConversationId, conversationId)
+		.addArgument(Argument::TransferId, transferId)
+		.addArgument(Argument::ChunkIndex, chunkIndex)
+		.addArgument(Argument::Data, data));
+	if (lastChunk)
+	{
+		target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentFinish}
+			.addArgument(Argument::ConversationId, conversationId)
+			.addArgument(Argument::TransferId, transferId));
+	}
+	else
+	{
+		QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
+	}
+}
 
 void ClassroomChatFeaturePlugin::sendTeacherMessage()
 {
@@ -2493,6 +2673,36 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 
 	const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
 	const auto command = message.command<Command>();
+
+	if (command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentReject ||
+		command == Command::AttachmentReceipt)
+	{
+		const auto transferId = message.argument(Argument::TransferId).toUuid();
+		if (transferId.isNull() || m_masterAttachmentComputers.value(transferId) != computerName ||
+			m_masterAttachmentConversations.value(transferId) != message.argument(Argument::ConversationId).toUuid())
+		{
+			return true;
+		}
+		const auto status = message.argument(Argument::Status).toString();
+		if (command == Command::TeacherAttachmentAccept)
+		{
+			appendMasterMessage(computerName, tr("Allegato"), tr("Ricezione accettata. Invio in corso..."));
+			QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
+		}
+		else
+		{
+			appendMasterMessage(computerName, tr("Allegato"),
+				command == Command::TeacherAttachmentReject
+					? tr("Lo studente ha rifiutato l'allegato.")
+					: (status == QStringLiteral("SAVED")
+						? tr("File consegnato: %1").arg(message.argument(Argument::FileName).toString())
+						: tr("Trasferimento non riuscito: %1").arg(status)));
+			m_masterAttachmentSenders.remove(transferId);
+			m_masterAttachmentComputers.remove(transferId);
+			m_masterAttachmentConversations.remove(transferId);
+		}
+		return true;
+	}
 
 	if (command == Command::AdministrationReceipt)
 	{

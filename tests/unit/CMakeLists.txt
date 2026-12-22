@@ -17,6 +17,22 @@ if(WITH_TESTS)
 
 	add_test(NAME TextMessageSanitizerTest COMMAND TextMessageSanitizerTest)
 
+	#
+	# ClassroomChatAttachmentReceiverTest: verify binary SHA-256 integrity and atomic save
+	#
+	add_executable(ClassroomChatAttachmentReceiverTest
+		ClassroomChatAttachmentReceiverTest.cpp
+		${CMAKE_SOURCE_DIR}/plugins/classroomchat/ClassroomChatAttachmentReceiver.cpp
+	)
+	target_include_directories(ClassroomChatAttachmentReceiverTest PRIVATE
+		${CMAKE_SOURCE_DIR}/plugins/classroomchat
+	)
+	target_link_libraries(ClassroomChatAttachmentReceiverTest PRIVATE
+		Qt${QT_MAJOR_VERSION}::Test
+		Qt${QT_MAJOR_VERSION}::Core
+	)
+	add_test(NAME ClassroomChatAttachmentReceiverTest COMMAND ClassroomChatAttachmentReceiverTest)
+
 endif()
 
 if(WITH_TESTS AND VEYON_BUILD_LINUX)

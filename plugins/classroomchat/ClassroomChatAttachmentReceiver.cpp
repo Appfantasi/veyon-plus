@@ -7,6 +7,12 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+ClassroomChatAttachmentReceiver::ClassroomChatAttachmentReceiver(const QString& documentsDirectory) :
+	m_documentsDirectoryOverride(documentsDirectory)
+{
+}
+
+
 ClassroomChatAttachmentReceiver::~ClassroomChatAttachmentReceiver()
 {
 	cancelAll();
@@ -74,7 +80,9 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 		relativeDirectory = QDir(QStringLiteral("Student submissions")).filePath(studentFolder);
 	}
 
-	const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+	const auto documents = m_documentsDirectoryOverride.isEmpty()
+		? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+		: m_documentsDirectoryOverride;
 	if (documents.isEmpty())
 	{
 		return Result::WriteFailed;
@@ -90,7 +98,7 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 
 	auto transfer = std::make_shared<Transfer>();
 	transfer->expectedSize = fileSize;
-	transfer->expectedSha256 = sha256.toLower();
+	transfer->expectedSha256 = sha256;
 
 	// Reserve the final name atomically before opening QSaveFile. This prevents
 	// two concurrent transfers from selecting the same free name and avoids
@@ -171,7 +179,7 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::finish(
 		cancel(transferId);
 		return Result::SizeMismatch;
 	}
-	if (transfer->hash.result().toHex().toLower() != transfer->expectedSha256)
+	if (transfer->hash.result() != transfer->expectedSha256)
 	{
 		cancel(transferId);
 		return Result::HashMismatch;

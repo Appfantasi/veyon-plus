@@ -36,7 +36,7 @@ public:
 	static constexpr int ChunkSize = 64 * 1024;
 	static constexpr int MaximumActiveTransfers = 2;
 
-	ClassroomChatAttachmentReceiver() = default;
+	explicit ClassroomChatAttachmentReceiver(const QString& documentsDirectory = QString());
 	~ClassroomChatAttachmentReceiver();
 
 	Result begin(const QUuid& transferId, const QString& fileName, qint64 fileSize,
@@ -64,5 +64,6 @@ private:
 	static bool isSafeFileName(const QString& fileName);
 	static QString collisionSafePath(const QString& directory, const QString& fileName);
 
+	QString m_documentsDirectoryOverride;
 	QMap<QUuid, std::shared_ptr<Transfer>> m_transfers;
 };

@@ -29,15 +29,13 @@ for exe in \
   fi
 done
 mkdir -p "${install_name}/plugins"
-# Keep Classroom Chat in the installer, but exclude the separate File Transfer plugin.
-find plugins/ -name '*.dll' ! -name 'filetransfer.dll' -exec cp '{}' "${install_name}/plugins/" \;
+# Include both the native Veyon File Transfer plugin (Distribuisci/Raccogli)
+# and the independent Classroom Chat plugin in the complete installer.
+find plugins/ -name '*.dll' -exec cp '{}' "${install_name}/plugins/" \\;
 
-# Fail packaging if the requested plugin selection is not respected.
+# Fail packaging if either required plugin is missing.
 test -s "${install_name}/plugins/classroomchat.dll"
-if [[ -e "${install_name}/plugins/filetransfer.dll" ]]; then
-  echo 'File Transfer plugin must not be included in this installer.' >&2
-  exit 1
-fi
+test -s "${install_name}/plugins/filetransfer.dll"
 mv "${install_name}"/plugins/lib*.dll "${install_name}"
 mv "${install_name}"/plugins/vnchooks.dll "${install_name}"
 mkdir -p "${install_name}/translations"

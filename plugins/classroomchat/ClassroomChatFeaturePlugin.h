@@ -88,7 +88,8 @@ public:
 		StudentAttachmentChunk = 34,
 		StudentAttachmentFinish = 35,
 		StudentAttachmentCancel = 36,
-		AttachmentReceipt = 37
+		AttachmentReceipt = 37,
+		TeacherAttachmentChunkAck = 38
 	};
 	Q_ENUM(Command)
 
@@ -208,6 +209,8 @@ private:
 	QMap<QUuid, std::shared_ptr<ClassroomChatAttachmentSender>> m_masterAttachmentSenders;
 	QMap<QUuid, QString> m_masterAttachmentComputers;
 	QMap<QUuid, QUuid> m_masterAttachmentConversations;
+	QMap<QUuid, quint32> m_masterAttachmentAwaitingChunkAcks;
+	QSet<QUuid> m_masterAttachmentLastChunkSent;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 

@@ -1577,6 +1577,8 @@ void ClassroomChatFeaturePlugin::sendTeacherAttachment()
 		m_masterAttachmentSenders.insert(transferId, sender);
 		m_masterAttachmentComputers.insert(transferId, computerName);
 		m_masterAttachmentConversations.insert(transferId, conversationId);
+		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
+		m_masterAttachmentLastChunkSent.remove(transferId);
 
 		FeatureMessage offer{m_chatFeature.uid(), Command::TeacherAttachmentOffer};
 		offer.addArgument(Argument::ConversationId, conversationId)
@@ -1641,6 +1643,8 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 		m_masterAttachmentSenders.remove(transferId);
 		m_masterAttachmentComputers.remove(transferId);
 		m_masterAttachmentConversations.remove(transferId);
+		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
+		m_masterAttachmentLastChunkSent.remove(transferId);
 		appendMasterMessage(computerName, tr("Allegato"), tr("PC non più connesso: trasferimento interrotto."));
 		return;
 	}
@@ -1657,23 +1661,17 @@ void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& tra
 		m_masterAttachmentSenders.remove(transferId);
 		m_masterAttachmentComputers.remove(transferId);
 		m_masterAttachmentConversations.remove(transferId);
+		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
+		m_masterAttachmentLastChunkSent.remove(transferId);
 		return;
 	}
+	m_masterAttachmentAwaitingChunkAcks.insert(transferId, chunkIndex);
+	if (lastChunk) m_masterAttachmentLastChunkSent.insert(transferId);
 	target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentChunk}
 		.addArgument(Argument::ConversationId, conversationId)
 		.addArgument(Argument::TransferId, transferId)
 		.addArgument(Argument::ChunkIndex, chunkIndex)
 		.addArgument(Argument::Data, data));
-	if (lastChunk)
-	{
-		target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentFinish}
-			.addArgument(Argument::ConversationId, conversationId)
-			.addArgument(Argument::TransferId, transferId));
-	}
-	else
-	{
-		QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
-	}
 }
 
 void ClassroomChatFeaturePlugin::sendTeacherMessage()
@@ -2675,7 +2673,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 	const auto command = message.command<Command>();
 
 	if (command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentReject ||
-		command == Command::AttachmentReceipt)
+		command == Command::TeacherAttachmentChunkAck || command == Command::AttachmentReceipt)
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		if (transferId.isNull() || m_masterAttachmentComputers.value(transferId) != computerName ||
@@ -2688,6 +2686,27 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		{
 			appendMasterMessage(computerName, tr("Allegato"), tr("Ricezione accettata. Invio in corso..."));
 			QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
+		}
+		else if (command == Command::TeacherAttachmentChunkAck)
+		{
+			const auto acknowledgedIndex = message.argument(Argument::ChunkIndex).toUInt();
+			if (!m_masterAttachmentAwaitingChunkAcks.contains(transferId) ||
+				m_masterAttachmentAwaitingChunkAcks.value(transferId) != acknowledgedIndex) return true;
+			m_masterAttachmentAwaitingChunkAcks.remove(transferId);
+			if (m_masterAttachmentLastChunkSent.remove(transferId) > 0)
+			{
+				for (const auto& ci : std::as_const(m_masterComputerInterfaces))
+				{
+					if (ci && ci->computerName() == computerName)
+					{
+						ci->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentFinish}
+							.addArgument(Argument::ConversationId, m_masterAttachmentConversations.value(transferId))
+							.addArgument(Argument::TransferId, transferId));
+						break;
+					}
+				}
+			}
+			else QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
 		}
 		else
 		{
@@ -3099,8 +3118,13 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		const auto fileSize = message.argument(Argument::FileSize).toLongLong();
 		const auto fileName = message.argument(Argument::FileName).toString();
 		const auto sha256 = message.argument(Argument::Sha256).toByteArray();
+		int activeTransfersForConversation = 0;
+		for (auto it = m_teacherAttachmentTransfers.cbegin(); it != m_teacherAttachmentTransfers.cend(); ++it)
+		{
+			if (it.value() == conversationId) ++activeTransfersForConversation;
+		}
 		if (transferId.isNull() || m_teacherAttachmentTransfers.contains(transferId) ||
-			m_teacherAttachmentTransfers.size() >= MaximumActiveAttachmentTransfers ||
+			activeTransfersForConversation >= MaximumActiveAttachmentTransfers ||
 			fileName.isEmpty() || fileSize <= 0 || fileSize > MaximumAttachmentSize || sha256.size() != 32 ||
 			m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverTeacherMessagesBlocked ||
 			m_suspendedConversations.contains(conversationId) || context == m_conversationContexts.cend() ||
@@ -3108,6 +3132,15 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			context->connection() != messageContext.connection() ||
 			server.isMessageContextAuthorized(context.value()) == false)
 		{
+			if (!transferId.isNull() && context != m_conversationContexts.cend() &&
+				context->ioDevice() == messageContext.ioDevice() && context->connection() == messageContext.connection() &&
+				server.isMessageContextAuthorized(context.value()))
+			{
+				server.sendFeatureMessageReply(messageContext, FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentReject}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::TransferId, transferId)
+					.addArgument(Argument::Status, QStringLiteral("REJECTED")));
+			}
 			return true;
 		}
 		m_teacherAttachmentTransfers.insert(transferId, conversationId);
@@ -3248,7 +3281,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		return true;
 	}
 	if (command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentReject ||
-		command == Command::AttachmentReceipt)
+		command == Command::TeacherAttachmentChunkAck || command == Command::AttachmentReceipt)
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
@@ -3261,6 +3294,11 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		if (command == Command::TeacherAttachmentAccept)
 		{
 			m_acceptedTeacherAttachmentTransfers.insert(transferId);
+		}
+		else if (command == Command::TeacherAttachmentChunkAck)
+		{
+			if (m_acceptedTeacherAttachmentTransfers.contains(transferId) == false ||
+				message.argument(Argument::ChunkIndex).toUInt() > (MaximumAttachmentSize / AttachmentChunkSize)) return true;
 		}
 		else
 		{
@@ -3720,6 +3758,14 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 				.addArgument(Argument::ConversationId, conversationId)
 				.addArgument(Argument::TransferId, transferId)
 				.addArgument(Argument::Status, QStringLiteral("ERROR_CHUNK")));
+		}
+		else
+		{
+			worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentChunkAck}
+				.addArgument(Argument::ConversationId, conversationId)
+				.addArgument(Argument::TransferId, transferId)
+				.addArgument(Argument::ChunkIndex, message.argument(Argument::ChunkIndex).toUInt())
+				.addArgument(Argument::Status, QStringLiteral("CHUNK_ACCEPTED")));
 		}
 		return true;
 	}

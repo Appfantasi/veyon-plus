@@ -3562,13 +3562,24 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		const auto context = m_conversationContexts.constFind(conversationId);
-		if (transferId.isNull() || context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false ||
-			m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverStudentWritingBlocked ||
-			m_serverStudentRepliesBlocked || m_suspendedConversations.contains(conversationId))
+		if (transferId.isNull() || context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false)
 		{
-			if (command == Command::StudentAttachmentOffer && !transferId.isNull() && context != m_conversationContexts.cend())
-				server.sendFeatureMessageReply(context.value(), FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
-					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId).addArgument(Argument::Status, QStringLiteral("BLOCKED")));
+			return true;
+		}
+		const bool studentTransferBlocked = m_serverChatGloballyDisabled || m_serverStudentChatDisabled ||
+			m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked || m_suspendedConversations.contains(conversationId);
+		if (studentTransferBlocked && command != Command::StudentAttachmentCancel)
+		{
+			// Reject the offer back to the authenticated student worker. The saved
+			// conversation context belongs to the Master and must not receive this reply.
+			if (command == Command::StudentAttachmentOffer)
+			{
+				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+					FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::TransferId, transferId)
+						.addArgument(Argument::Status, QStringLiteral("BLOCKED")));
+			}
 			return true;
 		}
 		if (command == Command::StudentAttachmentOffer)
@@ -3580,8 +3591,11 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 				message.argument(Argument::FileName).toString().isEmpty() || fileSize <= 0 || fileSize > MaximumAttachmentSize ||
 				message.argument(Argument::Sha256).toByteArray().size() != 32)
 			{
-				server.sendFeatureMessageReply(context.value(), FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
-					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId).addArgument(Argument::Status, QStringLiteral("REJECTED")));
+				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+					FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::TransferId, transferId)
+						.addArgument(Argument::Status, QStringLiteral("REJECTED")));
 				return true;
 			}
 			m_studentAttachmentTransfers.insert(transferId, conversationId);
@@ -3954,9 +3968,16 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		m_worker = &worker;
 		m_studentConversationId = conversationId;
 		m_studentConversationSuspended = false;
+		const bool canSendStudentAttachment = m_studentChatGloballyDisabled == false &&
+			m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false &&
+			m_studentRepliesBlocked == false && m_studentConversationSuspended == false;
 		if (m_studentSendButton)
 		{
-			m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false);
+			m_studentSendButton->setEnabled(canSendStudentAttachment);
+		}
+		if (m_studentAttachButton)
+		{
+			m_studentAttachButton->setEnabled(canSendStudentAttachment);
 		}
 		showStudentDialog();
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));

@@ -28,6 +28,13 @@ for exe in \
     cp "$exe" "${install_name}/"
   fi
 done
+
+# The complete installer must always contain the Veyon Master application.
+if [[ ! -s "${install_name}/veyon-master.exe" ]]; then
+  echo "Required Veyon Master executable is missing from the installer staging directory." >&2
+  exit 1
+fi
+
 mkdir -p "${install_name}/plugins"
 # Include both the native Veyon File Transfer plugin (Distribuisci/Raccogli)
 # and the independent Classroom Chat plugin in the complete installer.

@@ -209,6 +209,7 @@ ExecWait '"$INSTDIR\veyon-wcli.exe" service start'
 SectionEnd
 
 Section "Veyon Master" SEC_MASTER
+SectionIn RO
 ${INSTALL_TYPE}
 SetOutPath "$INSTDIR"
 File "${__FILEDIR__}\veyon-master.exe"
@@ -236,11 +237,6 @@ FunctionEnd
 ######################################################################
 
 Function .onInit
-${GetParameters} $R0
-${GetOptions} $R0 "/NoMaster" $R1
-${IfNot} ${Errors}
-  !insertmacro UnselectSection ${SEC_MASTER}
-${EndIf}
 ${GetOptions} $R0 "/NoInterception" $R1
 ${IfNot} ${Errors}
   !insertmacro UnselectSection ${SEC_INTERCEPTION}

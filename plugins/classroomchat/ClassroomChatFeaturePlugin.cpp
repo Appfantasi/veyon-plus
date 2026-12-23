@@ -169,19 +169,6 @@ void refreshClassroomChatRoster(QListWidget* roster,
 }
 
 
-void appendPlainText(QTextEdit* view, const QString& entry)
-{
-	if (view == nullptr)
-	{
-		return;
-	}
-
-	auto cursor = view->textCursor();
-	cursor.movePosition(QTextCursor::End);
-	cursor.insertText(entry + QLatin1Char('\n'));
-	view->setTextCursor(cursor);
-	view->ensureCursorVisible();
-}
 
 QString boundedMessage(const QString& text)
 {

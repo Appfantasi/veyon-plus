@@ -3856,6 +3856,32 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	}
 
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
+
+	// StudentText comes from the authenticated session worker, not from a Master
+	// connection. Route it to the Master context registered for this conversation.
+	if (command == Command::StudentText)
+	{
+		const auto text = message.argument(Argument::Text).toString();
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		const auto context = m_conversationContexts.constFind(conversationId);
+		if (conversationId.isNull() || messageId.isNull() ||
+			m_serverChatGloballyDisabled || m_serverStudentChatDisabled ||
+			m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked ||
+			isValidMessage(text) == false ||
+			m_suspendedConversations.contains(conversationId) ||
+			context == m_conversationContexts.cend() ||
+			server.isMessageContextAuthorized(context.value()) == false ||
+			allowConversationMessage(conversationId) == false)
+		{
+			return true;
+		}
+
+		FeatureMessage safeMessage(message);
+		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+			.addArgument(Argument::Sender, QStringLiteral("Studente"));
+		return server.sendFeatureMessageReply(context.value(), safeMessage);
+	}
+
 	if (command == Command::DeliveryReceipt)
 	{
 		const auto messageId = message.argument(Argument::MessageId).toUuid();

@@ -3,11 +3,15 @@ on:
   push:
     tags-ignore:
       - "v*.*.*"
+      - "veyon-plus-*"
     branches:
       - '**'
 
 jobs:
   build-linux:
+    # Linux CI is retained for feature/development branches only.
+    # This project publishes Windows x64 builds from main and Veyon Plus tags.
+    if: github.ref_type == 'branch' && github.ref_name != 'main'
     strategy:
       matrix:
         dist:

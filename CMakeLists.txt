@@ -47,11 +47,20 @@ set(VERSION_STRING "$ENV{CI_COMMIT_TAG}")
 if (VERSION_STRING STREQUAL "")
 	set(VERSION_STRING "$ENV{GITHUB_REF_NAME}")
 endif()
-if (NOT VERSION_STRING MATCHES "^v.*")
+set(VEYON_CUSTOM_VERSION_BUILD FALSE)
+if (NOT VERSION_STRING MATCHES "^v[0-9]+\\.[0-9]+\\.[0-9]+([.-].*)?$" AND
+    NOT VERSION_STRING MATCHES "^veyon-plus-[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+-classroomchat$")
 	set(VERSION_STRING "")
 endif()
 
-if(VERSION_STRING STREQUAL "")
+if(VERSION_STRING MATCHES "^veyon-plus-([0-9]+)\\.([0-9]+)\\.([0-9]+)\\.([0-9]+)-classroomchat$")
+	set(VERSION_MAJOR "${CMAKE_MATCH_1}")
+	set(VERSION_MINOR "${CMAKE_MATCH_2}")
+	set(VERSION_PATCH "${CMAKE_MATCH_3}")
+	set(VERSION_BUILD "${CMAKE_MATCH_4}")
+	set(VERSION_STRING "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}")
+	set(VEYON_CUSTOM_VERSION_BUILD TRUE)
+elseif(VERSION_STRING STREQUAL "")
 	set(VERSION_MAJOR 4)
 	set(VERSION_MINOR 11)
 	set(VERSION_PATCH 7)
@@ -69,14 +78,17 @@ endif()
 find_package(Git)
 
 if(GIT_FOUND)
-	# determine build number to use in NSIS installer and resource files
-	execute_process(COMMAND "${GIT_EXECUTABLE}" describe --tags
-		COMMAND cut -d "-" -f2
-		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-		OUTPUT_STRIP_TRAILING_WHITESPACE
-		OUTPUT_VARIABLE VERSION_BUILD)
-	if(NOT VERSION_BUILD GREATER 0)
-		set(VERSION_BUILD 0)
+	# Preserve the explicit four-part version from Veyon Plus Classroom Chat tags.
+	if(NOT VEYON_CUSTOM_VERSION_BUILD)
+		# determine build number to use in NSIS installer and resource files
+		execute_process(COMMAND "${GIT_EXECUTABLE}" describe --tags
+			COMMAND cut -d "-" -f2
+			WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+			OUTPUT_STRIP_TRAILING_WHITESPACE
+			OUTPUT_VARIABLE VERSION_BUILD)
+		if(NOT VERSION_BUILD GREATER 0)
+			set(VERSION_BUILD 0)
+		endif()
 	endif()
 
 	# Get list of all committers from git history, ordered by number of commits.

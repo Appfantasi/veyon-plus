@@ -40,6 +40,7 @@
 #include <QTextCursor>
 #include <QVBoxLayout>
 #include <QUrl>
+#include <QStandardPaths>
 
 #include "ClassroomChatFeaturePlugin.h"
 #include "FeatureWorkerManager.h"
@@ -586,7 +587,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	attachmentButton->setToolTip(tr("Invia un file al PC studente o ai PC selezionati"));
 	auto openAttachmentFolderButton = new QPushButton(tr("Apri cartella file"), dialog);
 	openAttachmentFolderButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirOpenIcon));
-	openAttachmentFolderButton->setEnabled(QFileInfo(m_masterLastReceivedAttachmentDirectory).isDir());
+	openAttachmentFolderButton->setEnabled(true);
 	inputLayout->addWidget(input, 1);
 	inputLayout->addWidget(attachmentButton);
 	inputLayout->addWidget(openAttachmentFolderButton);
@@ -837,9 +838,15 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(attachmentButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherAttachment);
 	connect(openAttachmentFolderButton, &QPushButton::clicked, this, [this]() {
-		if (QFileInfo(m_masterLastReceivedAttachmentDirectory).isDir())
+		auto directory = m_masterLastReceivedAttachmentDirectory;
+		if (!QFileInfo(directory).isDir())
 		{
-			QDesktopServices::openUrl(QUrl::fromLocalFile(m_masterLastReceivedAttachmentDirectory));
+			const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+			directory = QDir(documents).filePath(QStringLiteral("Veyon Plus/Classroom Chat/Student submissions"));
+		}
+		if (!directory.isEmpty() && QDir().mkpath(directory))
+		{
+			QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
 		}
 	});
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
@@ -3128,7 +3135,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	auto attachButton = new QPushButton(tr("Allega"), dialog);
 	auto openFolderButton = new QPushButton(tr("Apri cartella file"), dialog);
 	openFolderButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirOpenIcon));
-	openFolderButton->setEnabled(QFileInfo(m_studentLastReceivedAttachmentDirectory).isDir());
+	openFolderButton->setEnabled(true);
 	auto helpButton = new QPushButton(tr("Chiedi aiuto"), dialog);
 	helpButton->hide();
 	m_studentHelpButton = helpButton;
@@ -3182,9 +3189,15 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(attachButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentAttachment);
 	connect(openFolderButton, &QPushButton::clicked, this, [this]() {
-		if (QFileInfo(m_studentLastReceivedAttachmentDirectory).isDir())
+		auto directory = m_studentLastReceivedAttachmentDirectory;
+		if (!QFileInfo(directory).isDir())
 		{
-			QDesktopServices::openUrl(QUrl::fromLocalFile(m_studentLastReceivedAttachmentDirectory));
+			const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+			directory = QDir(documents).filePath(QStringLiteral("Veyon Plus/Classroom Chat/Incoming teacher files"));
+		}
+		if (!directory.isEmpty() && QDir().mkpath(directory))
+		{
+			QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
 		}
 	});
 	// Keep one chat window for the entire worker session. Closing the window

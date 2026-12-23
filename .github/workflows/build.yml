@@ -111,3 +111,17 @@ jobs:
           name: veyon-plus-windows-x64
           path: veyon-*win*
           if-no-files-found: error
+
+      - name: Upload standalone Webcam plugin DLL
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Plus-Webcam-Plugin-Windows-x64
+          path: veyon-plus-plugin-dlls/webcam.dll
+          if-no-files-found: error
+
+      - name: Upload standalone Classroom Chat plugin DLL
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Plus-ClassroomChat-Plugin-Windows-x64
+          path: veyon-plus-plugin-dlls/classroomchat.dll
+          if-no-files-found: error

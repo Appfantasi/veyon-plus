@@ -50,4 +50,16 @@ else
   ninja "${@:2}"
 fi
 
+PLUGIN_ARTIFACT_DIR="$BASEDIR/veyon-plus-plugin-dlls"
+rm -rf "$PLUGIN_ARTIFACT_DIR"
+mkdir -p "$PLUGIN_ARTIFACT_DIR"
+for plugin in webcam classroomchat; do
+  plugin_dll="$BUILDDIR/plugins/$plugin/$plugin.dll"
+  if [[ ! -s "$plugin_dll" ]]; then
+    echo "Expected standalone plugin DLL was not produced: $plugin_dll" >&2
+    exit 1
+  fi
+  cp "$plugin_dll" "$PLUGIN_ARTIFACT_DIR/$plugin.dll"
+done
+
 mv veyon-*win* "$BASEDIR"/

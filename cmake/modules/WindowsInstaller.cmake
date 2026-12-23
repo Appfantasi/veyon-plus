@@ -35,6 +35,8 @@ add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/plugins
 	COMMAND find plugins/ -name '*.dll' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/plugins/ '\;'
 	COMMAND test -f ${WINDOWS_INSTALL_FILES}/plugins/webcam.dll
+	COMMAND test -f ${WINDOWS_INSTALL_FILES}/plugins/classroomchat.dll
+	COMMAND test -f ${WINDOWS_INSTALL_FILES}/plugins/filetransfer.dll
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/lib*.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/vnchooks.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/translations

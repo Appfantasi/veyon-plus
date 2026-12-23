@@ -251,6 +251,8 @@ private:
 
 	QPointer<QDialog> m_studentDialog;
 	QPointer<QTextEdit> m_studentTranscript;
+	// Number of persisted student-history entries hidden by the view-only clear action.
+	int m_studentTranscriptHiddenHistoryEntries{0};
 	QPointer<QLineEdit> m_studentInput;
 	QPointer<QPushButton> m_studentSendButton;
 	QPointer<QPushButton> m_studentHelpButton;

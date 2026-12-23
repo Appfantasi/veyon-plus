@@ -3043,7 +3043,14 @@ void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, con
 		deliveryStatus == QStringLiteral("R") || deliveryStatus == QStringLiteral("F")))
 		entry += QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:%2").arg(deliveryMessageId.toString(QUuid::WithoutBraces), deliveryStatus);
 	history.append(entry);
-	while (history.size() > 500) history.removeFirst();
+	while (history.size() > 500)
+	{
+		history.removeFirst();
+		if (m_studentTranscriptHiddenHistoryEntries > 0)
+		{
+			--m_studentTranscriptHiddenHistoryEntries;
+		}
+	}
 	settings.setValue(studentHistorySettingsKey(), history);
 	settings.sync();
 	if (settings.status() != QSettings::NoError) qWarning() << "Classroom Chat: unable to persist student transcript settings.";
@@ -3058,7 +3065,10 @@ void ClassroomChatFeaturePlugin::refreshStudentTranscript()
 	const auto history = settings.value(studentHistorySettingsKey()).toStringList();
 	const QString markerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
 	QStringList htmlLines;
-	for (const auto& line : history)
+	const int firstVisibleEntry = qBound(0, m_studentTranscriptHiddenHistoryEntries, history.size());
+	for (int historyIndex = firstVisibleEntry; historyIndex < history.size(); ++historyIndex)
+	{
+		const auto& line = history.at(historyIndex);
 	{
 		if (line.contains(QStringLiteral("Richiesta di aiuto inviata"), Qt::CaseInsensitive) ||
 			line.contains(QStringLiteral("] [Consegna] Inviato")) ||
@@ -3123,6 +3133,12 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 
 	auto layout = new QVBoxLayout(dialog);
 	layout->addWidget(new QLabel(tr("Chat sempre attiva con il docente."), dialog));
+	auto transcriptControls = new QHBoxLayout;
+	auto clearTranscriptButton = new QPushButton(tr("Pulisci finestra"), dialog);
+	clearTranscriptButton->setToolTip(tr("Nasconde i messaggi visualizzati senza eliminare la cronologia salvata."));
+	transcriptControls->addWidget(clearTranscriptButton);
+	transcriptControls->addStretch(1);
+	layout->addLayout(transcriptControls);
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
 	layout->addWidget(transcript, 1);
@@ -3149,6 +3165,14 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 
 	m_studentDialog = dialog;
 	m_studentTranscript = transcript;
+	connect(clearTranscriptButton, &QPushButton::clicked, this, [this]() {
+		if (m_studentTranscript == nullptr) return;
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		const auto history = settings.value(studentHistorySettingsKey()).toStringList();
+		// View-only clear: preserve the complete saved history and hide its current entries.
+		m_studentTranscriptHiddenHistoryEntries = history.size();
+		m_studentTranscript->clear();
+	});
 	m_studentInput = input;
 	m_studentSendButton = sendButton;
 	m_studentHelpButton = helpButton;

@@ -7,6 +7,7 @@ on:
       - rebase/veyon-4.11.7-classroomchat
       - feature/classroomchat-persistent-history
       - feature/classroom-file-transfer
+      - feature/classroomchat-global-toggle
     paths:
       - 'plugins/classroomchat/**'
       - 'plugins/filetransfer/**'

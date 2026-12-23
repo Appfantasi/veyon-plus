@@ -39,7 +39,7 @@ private Q_SLOTS:
 		QVERIFY(receiver.finish(transferId, &savedPath) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
 		QVERIFY(QFileInfo::exists(savedPath));
-		QVERIFY(savedPath.contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
+		QVERIFY(QDir::fromNativeSeparators(savedPath).contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
 
 		QFile savedFile(savedPath);
 		QVERIFY(savedFile.open(QIODevice::ReadOnly));
@@ -75,10 +75,42 @@ private Q_SLOTS:
 		QString savedPath;
 		QVERIFY(receiver.finish(transferId, &savedPath) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
-		QVERIFY(savedPath.contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
+		QVERIFY(QDir::fromNativeSeparators(savedPath).contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
 		QVERIFY(QFileInfo::exists(QDir(QFileInfo(savedPath).absolutePath()).filePath(
 			QStringLiteral("previous.txt"))));
 	}
+	void migratesLegacyFilesWhenBothRootsAlreadyExist()
+	{
+		QTemporaryDir documents;
+		QVERIFY(documents.isValid());
+
+		const auto localizedRoot = QDir(documents.path()).filePath(QStringLiteral("Veyon Plus/Chat Classroom"));
+		const auto legacyDirectory = QDir(documents.path()).filePath(
+			QStringLiteral("Veyon Plus/Classroom Chat/Incoming teacher files"));
+		QVERIFY(QDir().mkpath(localizedRoot));
+		QVERIFY(QDir().mkpath(legacyDirectory));
+
+		QFile oldFile(QDir(legacyDirectory).filePath(QStringLiteral("from-english.txt")));
+		QVERIFY(oldFile.open(QIODevice::WriteOnly));
+		QCOMPARE(oldFile.write("legacy attachment"), qint64(17));
+		oldFile.close();
+
+		const QByteArray payload("new attachment");
+		QCryptographicHash hash(QCryptographicHash::Sha256);
+		hash.addData(payload);
+		ClassroomChatAttachmentReceiver receiver(documents.path());
+		const auto transferId = QUuid::createUuid();
+		QCOMPARE(receiver.begin(transferId, QStringLiteral("new.txt"), payload.size(), hash.result(),
+			ClassroomChatAttachmentReceiver::Destination::IncomingTeacherFiles),
+			ClassroomChatAttachmentReceiver::Result::Success);
+		QCOMPARE(receiver.append(transferId, 0, payload), ClassroomChatAttachmentReceiver::Result::Success);
+		QString savedPath;
+		QCOMPARE(receiver.finish(transferId, &savedPath), ClassroomChatAttachmentReceiver::Result::Success);
+
+		QVERIFY(QFileInfo::exists(QDir(QFileInfo(savedPath).absolutePath()).filePath(QStringLiteral("from-english.txt"))));
+		QVERIFY(QFileInfo::exists(savedPath));
+	}
+
 };
 
 

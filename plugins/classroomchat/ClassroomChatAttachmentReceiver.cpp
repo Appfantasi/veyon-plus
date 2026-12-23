@@ -94,9 +94,9 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 		return Result::WriteFailed;
 	}
 
-	// Move the previous English root to its Italian name when the new location
-	// does not exist yet. This preserves existing received files without copying
-	// or overwriting them. If both roots exist, the legacy root is left untouched.
+	// Prefer the Italian root, but keep accepting files from installations
+	// that still have the previous English root. If both roots exist, migrate
+	// files from the matching legacy subfolders without overwriting collisions.
 	const auto legacyRoot = QDir(documents).filePath(QStringLiteral("Veyon Plus/Classroom Chat"));
 	const auto localizedRoot = QDir(documents).filePath(QStringLiteral("Veyon Plus/Chat Classroom"));
 	if (!QFileInfo::exists(localizedRoot) && QFileInfo::exists(legacyRoot))
@@ -104,25 +104,49 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 		if (!QDir().mkpath(QFileInfo(localizedRoot).absolutePath()) ||
 			!QDir().rename(legacyRoot, localizedRoot))
 		{
+			qWarning() << "Classroom Chat: cannot migrate legacy root" << legacyRoot
+				<< "to" << localizedRoot;
 			return Result::WriteFailed;
 		}
 	}
 
 	const auto directoryPath = QDir(localizedRoot).filePath(relativeDirectory);
-	const auto legacyDirectoryPath = QDir(localizedRoot).filePath(legacyRelativeDirectory);
-	if (!QFileInfo::exists(directoryPath) && QFileInfo::exists(legacyDirectoryPath))
+	if (!QDir().mkpath(directoryPath))
 	{
-		if (!QDir().rename(legacyDirectoryPath, directoryPath))
-		{
-			return Result::WriteFailed;
-		}
+		qWarning() << "Classroom Chat: cannot create attachment directory" << directoryPath;
+		return Result::WriteFailed;
 	}
 
-	QDir directory;
-	if (!directory.mkpath(directoryPath))
+	const auto migrateLegacyFiles = [&directoryPath](const QString& sourcePath) {
+		if (!QFileInfo::exists(sourcePath) ||
+			QDir::cleanPath(sourcePath) == QDir::cleanPath(directoryPath))
+		{
+			return true;
+		}
+		const QDir sourceDirectory(sourcePath);
+		const auto files = sourceDirectory.entryInfoList(QDir::Files | QDir::NoDotAndDotDot);
+		for (const auto& sourceFile : files)
+		{
+			const auto targetPath = collisionSafePath(directoryPath, sourceFile.fileName());
+			if (!QFile::rename(sourceFile.absoluteFilePath(), targetPath))
+			{
+				qWarning() << "Classroom Chat: cannot migrate legacy attachment"
+					<< sourceFile.absoluteFilePath() << "to" << targetPath;
+				return false;
+			}
+		}
+		return true;
+	};
+
+	const auto localizedLegacyDirectory = QDir(localizedRoot).filePath(legacyRelativeDirectory);
+	const auto englishRootLegacyDirectory = QDir(legacyRoot).filePath(legacyRelativeDirectory);
+	if (!migrateLegacyFiles(localizedLegacyDirectory) ||
+		!migrateLegacyFiles(englishRootLegacyDirectory))
 	{
 		return Result::WriteFailed;
 	}
+
+	QDir directory;
 
 	auto transfer = std::make_shared<Transfer>();
 	transfer->expectedSize = fileSize;

@@ -3398,12 +3398,37 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		}
 		else
 		{
-			appendMasterMessage(computerName, tr("Allegato"),
-				command == Command::TeacherAttachmentReject
-					? tr("Lo studente ha rifiutato l'allegato.")
-					: (status == QStringLiteral("SAVED")
-						? tr("File consegnato: %1").arg(message.argument(Argument::FileName).toString())
-						: tr("Trasferimento non riuscito: %1").arg(status)));
+			QString attachmentStatus;
+			if (command == Command::TeacherAttachmentReject)
+			{
+				const auto reason = status.startsWith(QStringLiteral("REJECTED:"))
+					? status.mid(QStringLiteral("REJECTED:").size()) : QStringLiteral("UNKNOWN");
+				QString explanation;
+				if (reason == QStringLiteral("CONVERSATION_MISMATCH"))
+					explanation = tr("conversazione non sincronizzata: riapri la chat dello studente.");
+				else if (reason == QStringLiteral("CHAT_SUSPENDED"))
+					explanation = tr("chat sospesa.");
+				else if (reason == QStringLiteral("CHAT_DISABLED"))
+					explanation = tr("chat disabilitata.");
+				else if (reason == QStringLiteral("TEACHER_MESSAGES_BLOCKED"))
+					explanation = tr("ricezione dei messaggi del docente bloccata.");
+				else if (reason == QStringLiteral("STORAGE_ERROR"))
+					explanation = tr("errore nella creazione o scrittura della cartella di destinazione.");
+				else if (reason == QStringLiteral("TOO_MANY_TRANSFERS"))
+					explanation = tr("troppi trasferimenti simultanei.");
+				else if (reason == QStringLiteral("INVALID_METADATA") || reason == QStringLiteral("INVALID_TRANSFER_ID"))
+					explanation = tr("dati dell'allegato non validi.");
+				else
+					explanation = tr("motivo non specificato (%1).").arg(reason);
+				attachmentStatus = tr("Allegato rifiutato automaticamente: %1").arg(explanation);
+			}
+			else
+			{
+				attachmentStatus = status == QStringLiteral("SAVED")
+					? tr("File consegnato: %1").arg(message.argument(Argument::FileName).toString())
+					: tr("Trasferimento non riuscito: %1").arg(status);
+			}
+			appendMasterMessage(computerName, tr("Allegato"), attachmentStatus);
 			m_masterAcceptedAttachmentTransfers.remove(transferId);
 			m_masterAttachmentSenders.remove(transferId);
 			m_masterAttachmentComputers.remove(transferId);
@@ -4859,22 +4884,54 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		ClassroomChatAttachmentReceiver::Result result = ClassroomChatAttachmentReceiver::Result::InvalidMetadata;
-		if (conversationId == m_studentConversationId && !m_studentConversationSuspended &&
-			!m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled &&
-			!m_studentTeacherMessagesBlocked && !transferId.isNull())
+		QString rejectionReason;
+		if (transferId.isNull())
+		{
+			rejectionReason = QStringLiteral("INVALID_TRANSFER_ID");
+		}
+		else if (conversationId != m_studentConversationId)
+		{
+			rejectionReason = QStringLiteral("CONVERSATION_MISMATCH");
+		}
+		else if (m_studentConversationSuspended)
+		{
+			rejectionReason = QStringLiteral("CHAT_SUSPENDED");
+		}
+		else if (m_studentChatGloballyDisabled || m_studentChatIndividuallyDisabled)
+		{
+			rejectionReason = QStringLiteral("CHAT_DISABLED");
+		}
+		else if (m_studentTeacherMessagesBlocked)
+		{
+			rejectionReason = QStringLiteral("TEACHER_MESSAGES_BLOCKED");
+		}
+		else
 		{
 			result = m_attachmentReceiver.begin(transferId,
 				message.argument(Argument::FileName).toString(),
 				message.argument(Argument::FileSize).toLongLong(),
 				message.argument(Argument::Sha256).toByteArray(),
 				ClassroomChatAttachmentReceiver::Destination::IncomingTeacherFiles);
+			if (result == ClassroomChatAttachmentReceiver::Result::InvalidMetadata)
+				rejectionReason = QStringLiteral("INVALID_METADATA");
+			else if (result == ClassroomChatAttachmentReceiver::Result::TooManyTransfers)
+				rejectionReason = QStringLiteral("TOO_MANY_TRANSFERS");
+			else if (result != ClassroomChatAttachmentReceiver::Result::Success)
+				rejectionReason = QStringLiteral("STORAGE_ERROR");
 		}
-		const auto accepted = result == ClassroomChatAttachmentReceiver::Result::Success;
+		const auto accepted = rejectionReason.isEmpty() &&
+			result == ClassroomChatAttachmentReceiver::Result::Success;
+		const auto status = accepted ? QStringLiteral("ACCEPTED")
+			: QStringLiteral("REJECTED:") + rejectionReason;
+		qWarning() << "Classroom Chat: teacher attachment offer"
+			<< (accepted ? "accepted" : "rejected") << "reason" << rejectionReason
+			<< "file" << message.argument(Argument::FileName).toString()
+			<< "size" << message.argument(Argument::FileSize).toLongLong();
 		worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(),
 			accepted ? Command::TeacherAttachmentAccept : Command::TeacherAttachmentReject}
 			.addArgument(Argument::ConversationId, conversationId)
 			.addArgument(Argument::TransferId, transferId)
-			.addArgument(Argument::Status, accepted ? QStringLiteral("ACCEPTED") : QStringLiteral("REJECTED")));
+			.addArgument(Argument::Status, status));
 		return true;
 	}
 

@@ -411,7 +411,15 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterTeacherMessagesBlocked = QSet<QString>(blockedTeacherMessageStudents.cbegin(), blockedTeacherMessageStudents.cend());
 	const auto suspendedStudents = masterSettings.value(QStringLiteral("classroomChat/masterSuspendedComputers")).toStringList();
 	const auto closedStudents = masterSettings.value(QStringLiteral("classroomChat/masterClosedComputers")).toStringList();
-	m_masterSuspendedComputers = QSet<QString>(suspendedStudents.cbegin(), suspendedStudents.cend());
+	// A pause is a temporary classroom-session state. Do not resurrect stale pauses
+	// from a previous Master run; explicit pauses are persisted only while this
+	// Master session is active.
+	m_masterSuspendedComputers.clear();
+	if (!suspendedStudents.isEmpty())
+	{
+		masterSettings.remove(QStringLiteral("classroomChat/masterSuspendedComputers"));
+		masterSettings.sync();
+	}
 	m_masterClosedComputers = QSet<QString>(closedStudents.cbegin(), closedStudents.cend());
 	auto dialog = new TeacherChatDialog(master.mainWindow());
 	dialog->setWindowTitle(tr("Veyon Plus - Classroom Chat"));
@@ -1393,18 +1401,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		item->setToolTip(request.second);
 	}
 	connect(dialog, &QDialog::finished, this, [this](int) {
-		for (auto it = m_masterConversationIds.cbegin(); it != m_masterConversationIds.cend(); ++it)
-		{
-			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
-			{
-				if (controlInterface && controlInterface->computerName() == it.key())
-				{
-					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
-																	.addArgument(Argument::ConversationId, it.value()));
-					break;
-				}
-			}
-		}
+		// Closing the teacher window must not terminate student conversations.
+		// Only the explicit "Chiudi selezionati" action sends CloseConversation.
 		m_masterDialog = nullptr;
 		m_masterTranscript = nullptr;
 		m_masterInput = nullptr;
@@ -1902,27 +1900,9 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 
 	if (m_studentConversationId.isNull())
 	{
-		const auto requestId = QUuid::createUuid();
-		FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
-		helpRequest.addArgument(Argument::Text, text)
-			.addArgument(Argument::Sender, QStringLiteral("Studente"))
-			.addArgument(Argument::RequestId, requestId);
-		m_studentHelpRequestIds.insert(requestId);
-		if (persistStudentHelpRequestIds() == false)
-		{
-			m_studentHelpRequestIds.remove(requestId);
-			return;
-		}
-		if (m_worker->sendFeatureMessageReply(helpRequest))
-		{
-			appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
-			m_studentInput->clear();
-		}
-		else
-		{
-			removeStudentHelpRequestId(requestId);
-			appendStudentMessage(tr("Sistema"), tr("Impossibile inviare la richiesta di aiuto. Riprova."));
-		}
+		// A normal chat message must never be silently converted into a help request.
+		// Help requests are sent only by the dedicated help button.
+		appendStudentMessage(tr("Sistema"), tr("La conversazione con il docente non è attiva. Usa il pulsante Richiedi aiuto se necessario."));
 		return;
 	}
 
@@ -4457,7 +4437,8 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 				m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
 			if (m_studentSendButton)
 			{
-				m_studentSendButton->setEnabled(canWrite && m_studentRepliesBlocked == false);
+				// With no active conversation, the normal send action must stay disabled.
+				m_studentSendButton->setEnabled(false);
 			}
 			if (m_studentInput)
 			{

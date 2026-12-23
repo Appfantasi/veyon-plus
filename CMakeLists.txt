@@ -374,6 +374,14 @@ set(x11vnc_DIR ${3rdparty_DIR}/x11vnc)
 set(libfakekey_DIR ${3rdparty_DIR}/libfakekey)
 set(qthttpserver_DIR ${3rdparty_DIR}/qthttpserver)
 
+# Keep the upstream UltraVNC warning non-fatal for this one legacy source file.
+# Do not weaken -Werror for Veyon's own code or other third-party targets.
+if(WIN32)
+	set_source_files_properties(
+		"${ultravnc_DIR}/winvnc/winvnc/vnckeymap.cpp"
+		PROPERTIES COMPILE_OPTIONS "-Wno-error=unused-but-set-variable")
+endif()
+
 set(CMAKE_SKIP_BUILD_RPATH  FALSE)
 set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
 set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${VEYON_LIB_DIR}")

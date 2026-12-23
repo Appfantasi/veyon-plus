@@ -7,6 +7,9 @@ on:
         required: true
         default: "veyon-plus-4.11.7.7-classroomchat"
         type: string
+  push:
+    branches:
+      - feature/webcam-plugin-4.11.7.7
 
 concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}
@@ -31,7 +34,8 @@ jobs:
       - name: Fetch required GitHub-hosted submodules
         shell: pwsh
         run: |
-          git submodule update --init --depth=1 3rdparty/ultravnc 3rdparty/libvncserver 3rdparty/x11vnc 3rdparty/libfakekey 3rdparty/qthttpserver
+          git config submodule.3rdparty/kldap.url https://github.com/KDE/kldap.git
+          git submodule update --init --depth=1 3rdparty/ultravnc 3rdparty/libvncserver 3rdparty/x11vnc 3rdparty/libfakekey 3rdparty/qthttpserver 3rdparty/kldap
 
       - name: Set up MSYS2 UCRT64 x64
         uses: msys2/setup-msys2@v2
@@ -95,7 +99,7 @@ jobs:
 
       - name: Build Windows x64
         env:
-          CI_COMMIT_TAG: ${{ inputs.version_tag }}
+          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.7-classroomchat' }}
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF

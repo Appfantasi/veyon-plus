@@ -2424,16 +2424,40 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	QStringList lines;
 	if (selectedComputer == QStringLiteral("__all_selected__") || selectedComputer.isEmpty())
 	{
-		const auto systemHistory = m_masterStudentTranscripts.value(QStringLiteral("__system__"));
-		lines.append(systemHistory);
+		// The class view is a single chronological stream. Keep each student's
+		// messages tagged with the originating computer so no conversation is
+		// hidden inside a separate block at the bottom of the transcript.
+		lines.append(m_masterStudentTranscripts.value(QStringLiteral("__system__")));
+		QList<QPair<QString, QString>> aggregateEntries;
 		for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
 		{
 			if (it.key() == QStringLiteral("__system__") || it.value().isEmpty())
 			{
 				continue;
 			}
-			lines.append(QStringLiteral("===== %1 =====").arg(it.key()));
-			lines.append(it.value());
+			for (const auto& entry : it.value())
+			{
+				if (entry.startsWith(QLatin1Char('[')) && entry.size() >= 21)
+				{
+					const auto timestamp = entry.mid(1, 19);
+					aggregateEntries.append(qMakePair(timestamp,
+						QStringLiteral("%1 [%2]%3").arg(entry.left(21), it.key(), entry.mid(21))));
+				}
+				else
+				{
+					aggregateEntries.append(qMakePair(QString(), QStringLiteral("[%1] %2").arg(it.key(), entry)));
+				}
+			}
+		}
+		std::stable_sort(aggregateEntries.begin(), aggregateEntries.end(),
+			[](const QPair<QString, QString>& left, const QPair<QString, QString>& right) {
+				if (left.first.isEmpty()) return false;
+				if (right.first.isEmpty()) return true;
+				return left.first < right.first;
+			});
+		for (const auto& entry : std::as_const(aggregateEntries))
+		{
+			lines.append(entry.second);
 		}
 	}
 	else

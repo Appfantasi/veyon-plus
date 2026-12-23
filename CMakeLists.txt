@@ -167,6 +167,9 @@ if(WITH_QT6)
 		find_package(Qt6 COMPONENTS LinguistTools REQUIRED)
 	endif()
 else()
+	if(WITH_VEYON_PLUS_WEBCAM)
+		message(FATAL_ERROR "Veyon Plus webcam requires Qt 6; configure with -DWITH_QT6=ON")
+	endif()
 	set(QT_MAJOR_VERSION 5)
 	find_package(Qt5 5.15 COMPONENTS
 		Core

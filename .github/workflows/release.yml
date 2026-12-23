@@ -2,7 +2,10 @@ name: "Build and release binaries"
 on:
   push:
     tags:
-      - "v*.*.*"
+      # Only upstream Veyon version tags (for example v4.11.7).
+      # Do not match custom Veyon Plus tags such as
+      # veyon-plus-4.11.7.6-classroomchat.
+      - "v[0-9]*.[0-9]*.[0-9]*"
 
 permissions:
   contents: write

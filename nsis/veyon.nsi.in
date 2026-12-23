@@ -147,6 +147,9 @@ RequestExecutionLevel admin
 Section "Veyon Service" SEC_SERVICE
 SectionIn RO
 ${INSTALL_TYPE}
+# Remove stale Master shortcuts; they are recreated only when Master is selected.
+Delete "$SMPROGRAMS\Veyon\Veyon Master.lnk"
+Delete "$DESKTOP\Veyon Master.lnk"
 ClearErrors
 ExecWait '"$INSTDIR\veyon-wcli.exe" service unregister'
 ${If} $0 != 0
@@ -209,7 +212,6 @@ ExecWait '"$INSTDIR\veyon-wcli.exe" service start'
 SectionEnd
 
 Section "Veyon Master" SEC_MASTER
-SectionIn RO
 ${INSTALL_TYPE}
 SetOutPath "$INSTDIR"
 File "${__FILEDIR__}\veyon-master.exe"
@@ -241,6 +243,7 @@ ${GetOptions} $R0 "/NoInterception" $R1
 ${IfNot} ${Errors}
   !insertmacro UnselectSection ${SEC_INTERCEPTION}
 ${EndIf}
+SectionSetFlags ${SEC_MASTER} ${SF_SELECTED}
 UserInfo::GetAccountType
 pop $0
 ${If} $0 != "admin"
@@ -266,10 +269,15 @@ WriteIniStr "$INSTDIR\Veyon website.url" "InternetShortcut" "URL" "${WEB_SITE}"
 CreateShortCut "$SMPROGRAMS\Veyon\Veyon Website.lnk" "$INSTDIR\Veyon website.url"
 ${EndIf}
 
-WriteRegStr ${REG_ROOT} "${REG_APP_PATH}" "" "$INSTDIR\${MAIN_APP_EXE}"
+${If} ${FileExists} "$INSTDIR\${MAIN_APP_EXE}"
+  WriteRegStr ${REG_ROOT} "${REG_APP_PATH}" "" "$INSTDIR\${MAIN_APP_EXE}"
+  WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}" "DisplayIcon" "$INSTDIR\${MAIN_APP_EXE}"
+${Else}
+  DeleteRegKey ${REG_ROOT} "${REG_APP_PATH}"
+  WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}" "DisplayIcon" "$INSTDIR\veyon-configurator.exe"
+${EndIf}
 WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}"  "DisplayName" "Veyon"
 WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}"  "UninstallString" "$INSTDIR\uninstall.exe"
-WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}"  "DisplayIcon" "$INSTDIR\${MAIN_APP_EXE}"
 WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}"  "DisplayVersion" "${VERSION}"
 WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}"  "Publisher" "${COMP_NAME}"
 WriteRegStr ${REG_ROOT} "${UNINSTALL_PATH}"  "URLInfoAbout" "${WEB_SITE}"

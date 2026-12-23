@@ -34,6 +34,7 @@ add_custom_target(windows-binaries
 	COMMAND find . -mindepth 2 -name 'veyon-*.exe' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/ '\;'
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/plugins
 	COMMAND find plugins/ -name '*.dll' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/plugins/ '\;'
+	COMMAND test -f ${WINDOWS_INSTALL_FILES}/plugins/webcam.dll
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/lib*.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND mv ${WINDOWS_INSTALL_FILES}/plugins/vnchooks.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/translations

@@ -25,6 +25,11 @@ set(SOURCES
     WebcamStreamSender.cpp
 )
 
+# Resolve the shared plugin version template from the source tree explicitly.
+set(VEYON_PLUGIN_BUILD_VERSION_TEMPLATE
+    "${CMAKE_SOURCE_DIR}/cmake/modules/VeyonPluginBuildVersion.cpp.in"
+)
+
 build_veyon_plugin(webcam NAME Webcam SOURCES ${SOURCES})
 
 target_link_libraries(webcam PRIVATE

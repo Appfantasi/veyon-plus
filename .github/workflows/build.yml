@@ -11,7 +11,7 @@ jobs:
   build-linux:
     # Linux CI is retained for feature/development branches only.
     # This project publishes Windows x64 builds from main and Veyon Plus tags.
-    if: github.ref_type == 'branch' && github.ref_name != 'main'
+    if: github.ref_type == 'branch' && github.ref_name != 'main' && github.ref_name != 'feature/webcam-plugin-integration'
     strategy:
       matrix:
         dist:

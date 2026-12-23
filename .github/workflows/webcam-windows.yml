@@ -1,0 +1,109 @@
+name: "Veyon Plus Webcam Windows x64"
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/webcam-plugin-integration
+
+permissions:
+  contents: read
+
+jobs:
+  build-webcam-windows-x64:
+    name: Build installer and webcam.dll (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Configure Git line endings
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Set up MSYS2 UCRT64 x64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            make
+            pkgconf
+            dos2unix
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-multimedia
+            mingw-w64-ucrt-x86_64-qt6-multimedia-ffmpeg
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-translations
+            mingw-w64-ucrt-x86_64-qt6-websockets
+            mingw-w64-ucrt-x86_64-qt6-httpserver
+            mingw-w64-ucrt-x86_64-qca-qt6
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libvncserver
+            mingw-w64-ucrt-x86_64-openldap
+
+      - name: Verify Windows x64 toolchain and webcam dependencies
+        run: |
+          uname -a
+          gcc --version
+          test "$(command -v cmake)" = "/ucrt64/bin/cmake"
+          test "$(command -v ninja)" = "/ucrt64/bin/ninja"
+          cmake --version
+          ninja --version
+          test -f /ucrt64/lib/cmake/Qt6/Qt6Config.cmake
+          test -f /ucrt64/lib/cmake/Qca-qt6/Qca-qt6Config.cmake
+          test -f /ucrt64/bin/libjpeg-8.dll
+          test -f /ucrt64/bin/libpng16-16.dll
+          test -f /ucrt64/bin/libvncclient.dll
+          test -f /ucrt64/bin/libvncserver.dll
+          pkg-config --exists opus
+          pkg-config --exists libavcodec
+          pkg-config --exists libavutil
+          pkg-config --exists libswscale
+          test -f /ucrt64/bin/libopus-0.dll
+          test -f /ucrt64/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll
+
+      - name: Build Interception API import library
+        run: |
+          git clone https://github.com/oblitum/Interception.git "$RUNNER_TEMP/Interception"
+          git -C "$RUNNER_TEMP/Interception" checkout 39eecbbc46a52e0402f783b872ef62b0254a896a
+          cd "$RUNNER_TEMP/Interception/library"
+          gcc -shared -DINTERCEPTION_EXPORT interception.c \
+            -o /ucrt64/bin/interception.dll \
+            -Wl,--out-implib,/ucrt64/lib/libinterception.dll.a
+          test -f /ucrt64/bin/interception.dll
+          test -f /ucrt64/lib/libinterception.dll.a
+          install -Dm644 "$RUNNER_TEMP/Interception/library/interception.h" /ucrt64/include/interception.h
+          test -f /ucrt64/include/interception.h
+
+      - name: Build Veyon Plus with webcam plugin
+        env:
+          MINGW_PREFIX: /ucrt64
+          MINGW_TARGET: x86_64-w64-mingw32
+          CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
+        run: .ci/windows/build.sh x86_64
+
+      - name: Verify packaged DLLs
+        run: |
+          test -f veyon-webcam.dll
+          ls -lh veyon-*win*-setup.exe veyon-webcam.dll
+
+      - name: Upload Windows x64 installer and standalone plugin DLL
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Plus-Webcam-Plugin-Windows-x64
+          path: |
+            veyon-*win*-setup.exe
+            veyon-webcam.dll
+          if-no-files-found: error

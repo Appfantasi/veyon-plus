@@ -1,0 +1,1270 @@
+#include "WebcamPlugin.h"
+#include "WebcamH264Encoder.h"
+#include "WebcamOpusEncoder.h"
+#include "WebcamStreamProtocol.h"
+#include "VeyonWorkerInterface.h"
+#include "VeyonServerInterface.h"
+#include "FeatureWorkerManager.h"
+
+#include <QCamera>
+#include <QAudioDevice>
+#include <QAudioFormat>
+#include <QAudioSink>
+#include <QAudioSource>
+#include <QCheckBox>
+#include <QIODevice>
+#include <QCloseEvent>
+#include <QGuiApplication>
+#include <QCameraDevice>
+#include <QCameraFormat>
+#include <QComboBox>
+#include <QDialog>
+#include <QHBoxLayout>
+#include <QHostAddress>
+#include <QLabel>
+#include <QMediaCaptureSession>
+#include <QMediaDevices>
+#include <QMessageBox>
+#include <QNetworkInterface>
+#include <QPushButton>
+#include <QRandomGenerator>
+#include <QScreen>
+#include <QVideoFrame>
+#include <QVideoSink>
+#include <QPixmap>
+#include <QWidget>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cstring>
+#include <functional>
+#include <utility>
+
+namespace
+{
+
+constexpr auto WebcamMulticastGroup = "239.192.0.1";
+constexpr quint16 WebcamMulticastPort = 50000;
+constexpr auto WebcamAudioMulticastGroup = "239.192.0.2";
+constexpr quint16 WebcamAudioMulticastPort = 50002;
+constexpr int AudioSampleRate = 48000;
+constexpr int AudioSamplesPerPacket = 960;
+
+
+QNetworkInterface selectMulticastLanInterface()
+{
+    const auto interfaces = QNetworkInterface::allInterfaces();
+    QNetworkInterface bestInterface;
+    int bestScore = -1;
+
+    for (const QNetworkInterface& candidate : interfaces)
+    {
+        const auto flags = candidate.flags();
+        if (!flags.testFlag(QNetworkInterface::IsUp) ||
+            !flags.testFlag(QNetworkInterface::IsRunning) ||
+            !flags.testFlag(QNetworkInterface::CanMulticast) ||
+            flags.testFlag(QNetworkInterface::IsLoopBack))
+        {
+            continue;
+        }
+
+        bool hasUsableIpv4 = false;
+        for (const QNetworkAddressEntry& address : candidate.addressEntries())
+        {
+            if (address.ip().protocol() == QAbstractSocket::IPv4Protocol &&
+                !address.ip().isLoopback() && !address.ip().isNull())
+            {
+                hasUsableIpv4 = true;
+                break;
+            }
+        }
+        if (!hasUsableIpv4)
+        {
+            continue;
+        }
+
+        int score = 0;
+        if (candidate.type() == QNetworkInterface::Ethernet)
+        {
+            score += 100;
+        }
+        else if (candidate.type() == QNetworkInterface::Wifi)
+        {
+            score += 80;
+        }
+        else
+        {
+            score += 10;
+        }
+
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestInterface = candidate;
+        }
+    }
+
+    if (bestInterface.isValid())
+    {
+        qInfo().noquote() << "Veyon Plus webcam multicast interface selected:"
+                          << bestInterface.name()
+                          << bestInterface.humanReadableName()
+                          << "index" << bestInterface.index();
+    }
+    else
+    {
+        qWarning() << "Veyon Plus webcam: no active multicast-capable IPv4 interface found";
+    }
+    return bestInterface;
+}
+
+QByteArray createAuthenticationKey()
+{
+    QByteArray key;
+    key.reserve(WebcamStreamProtocol::AuthenticationKeySize);
+    for (int i = 0; i < WebcamStreamProtocol::AuthenticationKeySize / 4; ++i)
+    {
+        const quint32 value = QRandomGenerator::system()->generate();
+        for (int byte = 0; byte < 4; ++byte)
+        {
+            key.append(static_cast<char>((value >> (byte * 8)) & 0xff));
+        }
+    }
+    return key;
+}
+
+class WebcamStudentDisplay final : public QWidget
+{
+public:
+    explicit WebcamStudentDisplay(int displayMode) :
+        QWidget(nullptr),
+        m_label(new QLabel(this))
+    {
+        const Qt::WindowFlags flags = displayMode == 1
+            ? Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint
+            : Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint;
+        setWindowFlags(flags);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setStyleSheet(QStringLiteral("QWidget { background: black; border: 1px solid #444; }"));
+        m_label->setAlignment(Qt::AlignCenter);
+        m_label->setStyleSheet(QStringLiteral("QLabel { background: black; }"));
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(m_label);
+        if (displayMode == 1)
+        {
+            showFullScreen();
+        }
+        else
+        {
+            const QSize size(480, 270);
+            setFixedSize(size);
+            if (QScreen* screen = QGuiApplication::primaryScreen())
+            {
+                const QRect area = screen->availableGeometry();
+                move(area.right() - size.width() - 20, area.top() + 20);
+            }
+            show();
+        }
+        raise();
+    }
+
+    void setFrame(const QImage& image)
+    {
+        if (!image.isNull())
+        {
+            m_label->setPixmap(QPixmap::fromImage(image).scaled(
+                m_label->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+    }
+
+    void setStatus(const QString& message)
+    {
+        m_label->setPixmap(QPixmap());
+        m_label->setText(message);
+        m_label->setStyleSheet(QStringLiteral("QLabel { background: black; color: white; padding: 18px; }"));
+    }
+
+private:
+    QLabel* m_label;
+};
+
+class WebcamPreviewDialog final : public QDialog
+{
+public:
+    using StartSession = std::function<bool(int, bool)>;
+    using StopSession = std::function<void()>;
+
+    explicit WebcamPreviewDialog(WebcamStreamSender* sender,
+                                 WebcamStreamSender* audioSender,
+                                 StartSession startSession,
+                                 StopSession stopSession,
+                                 QWidget* parent = nullptr) :
+        QDialog(parent),
+        m_sender(sender),
+        m_audioSender(audioSender),
+        m_startSession(std::move(startSession)),
+        m_stopSession(std::move(stopSession)),
+        m_encoder(),
+        m_cameraSelector(new QComboBox(this)),
+        m_resolutionSelector(new QComboBox(this)),
+        m_displayModeSelector(new QComboBox(this)),
+        m_audioEnabledCheckBox(new QCheckBox(tr("Trasmetti audio docente"), this)),
+        m_preview(new QLabel(tr("Seleziona una webcam e premi Avvia webcam."), this)),
+        m_startButton(new QPushButton(tr("Avvia webcam e trasmissione"), this)),
+        m_stopButton(new QPushButton(tr("Ferma"), this)),
+        m_status(new QLabel(this)),
+        m_videoSink(new QVideoSink(this)),
+        m_captureSession()
+    {
+        setWindowTitle(tr("Veyon Plus - Webcam docente"));
+        resize(960, 620);
+        auto* layout = new QVBoxLayout(this);
+        auto* controls = new QHBoxLayout();
+        controls->addWidget(new QLabel(tr("Dispositivo:"), this));
+        controls->addWidget(m_cameraSelector, 1);
+        controls->addWidget(new QLabel(tr("Risoluzione:"), this));
+        controls->addWidget(m_resolutionSelector);
+        controls->addWidget(new QLabel(tr("Visualizzazione studenti:"), this));
+        m_displayModeSelector->addItem(tr("Riquadro"), 0);
+        m_displayModeSelector->addItem(tr("Schermo intero"), 1);
+        controls->addWidget(m_displayModeSelector);
+        controls->addWidget(m_audioEnabledCheckBox);
+        controls->addWidget(m_startButton);
+        controls->addWidget(m_stopButton);
+        layout->addLayout(controls);
+
+        m_preview->setAlignment(Qt::AlignCenter);
+        m_preview->setMinimumSize(640, 360);
+        m_preview->setStyleSheet(QStringLiteral("QLabel { background: #171717; color: white; }"));
+        m_preview->setScaledContents(false);
+        layout->addWidget(m_preview, 1);
+        layout->addWidget(m_status);
+
+        refreshCameraList();
+        connect(&m_mediaDevices, &QMediaDevices::videoInputsChanged,
+                this, [this]() { refreshCameraList(); });
+        m_stopButton->setEnabled(false);
+
+        connect(&m_encoder, &WebcamH264Encoder::encodedAccessUnit, this,
+            [this](const QByteArray& accessUnit, bool keyFrame) {
+                ++m_encodedAccessUnitCount;
+                if (!m_sender || !m_sender->isRunning() ||
+                    !m_sender->sendAccessUnit(accessUnit, keyFrame))
+                {
+                    ++m_sendFailureCount;
+                }
+            });
+        if (m_sender)
+        {
+            connect(m_sender, &WebcamStreamSender::accessUnitSent, this,
+                [this](qsizetype, qsizetype) {
+                    ++m_sentAccessUnitCount;
+                });
+            connect(m_sender, &WebcamStreamSender::datagramSent, this,
+                [this](qsizetype bytes) {
+                    ++m_sentDatagramCount;
+                    m_sentBytes += static_cast<quint64>(bytes);
+                });
+            connect(m_sender, &WebcamStreamSender::senderError, this,
+                [this](const QString& message) {
+                    m_lastTransportError = message;
+                    m_status->setText(message);
+                });
+        }
+        m_statsTimer.setInterval(1000);
+        connect(&m_statsTimer, &QTimer::timeout, this,
+                [this]() { updateTransferStatus(); });
+        connect(&m_encoder, &WebcamH264Encoder::encoderError, this,
+            [this](const QString& message) { m_status->setText(message); });
+        connect(&m_audioEncoder, &WebcamOpusEncoder::packetEncoded, this,
+            [this](const QByteArray& packet) {
+                if (m_audioSender && m_audioSender->isRunning())
+                {
+                    m_audioSender->sendAccessUnit(packet, false);
+                }
+            });
+        connect(&m_audioEncoder, &WebcamOpusEncoder::encoderError, this,
+            [this](const QString& message) { m_status->setText(message); });
+        connect(m_startButton, &QPushButton::clicked, this, [this]() { startCamera(); });
+        connect(m_stopButton, &QPushButton::clicked, this, [this]() { stopCamera(); });
+        connect(m_cameraSelector, &QComboBox::currentIndexChanged, this, [this]() {
+            if (m_camera)
+            {
+                stopCamera();
+            }
+            refreshResolutionList();
+        });
+        connect(m_videoSink, &QVideoSink::videoFrameChanged, this,
+            [this](const QVideoFrame& frame) {
+                if (!frame.isValid())
+                {
+                    return;
+                }
+                const QImage image = frame.toImage();
+                if (image.isNull())
+                {
+                    return;
+                }
+                ++m_cameraFrameCount;
+                m_lastFrame = image;
+                updatePreview();
+                if (m_encoder.isRunning())
+                {
+                    m_encoder.encodeFrame(image);
+                }
+            });
+    }
+
+    ~WebcamPreviewDialog() override
+    {
+        stopCamera();
+    }
+
+public:
+    void setReceiverStatus(const QString& computerName, const QString& status)
+    {
+        m_status->setText(tr("%1 — %2").arg(computerName, status));
+    }
+
+protected:
+    void closeEvent(QCloseEvent* event) override
+    {
+        stopCamera();
+        QDialog::closeEvent(event);
+    }
+
+private:
+    void refreshCameraList()
+    {
+        const QByteArray previousId = m_cameraSelector->currentData().toByteArray();
+        const auto cameras = QMediaDevices::videoInputs();
+        m_cameraSelector->clear();
+        for (const auto& camera : cameras)
+        {
+            const QString label = camera.description() +
+                (camera.isDefault() ? tr(" (predefinita)") : QString());
+            m_cameraSelector->addItem(label, QVariant::fromValue(camera.id()));
+        }
+        if (!previousId.isEmpty())
+        {
+            const int previousIndex = m_cameraSelector->findData(previousId);
+            if (previousIndex >= 0)
+                m_cameraSelector->setCurrentIndex(previousIndex);
+        }
+        m_startButton->setEnabled(!cameras.isEmpty() && !m_camera);
+        refreshResolutionList();
+        m_status->setText(cameras.isEmpty()
+            ? tr("Nessuna webcam rilevata. Controlla collegamento, driver e autorizzazioni Windows, poi ricollega o riattiva Rilevamento.")
+            : tr("%1 webcam rilevate. Seleziona il dispositivo e avvia la trasmissione.")
+                  .arg(cameras.size()));
+    }
+
+    void refreshResolutionList()
+    {
+        const QByteArray cameraId = m_cameraSelector->currentData().toByteArray();
+        m_resolutionSelector->clear();
+        const auto cameras = QMediaDevices::videoInputs();
+        const auto cameraIt = std::find_if(cameras.cbegin(), cameras.cend(),
+            [&cameraId](const QCameraDevice& device) { return device.id() == cameraId; });
+        if (cameraIt == cameras.cend())
+        {
+            m_resolutionSelector->setEnabled(false);
+            return;
+        }
+
+        QList<QSize> resolutions;
+        for (const QCameraFormat& format : cameraIt->videoFormats())
+        {
+            const QSize size = format.resolution();
+            if (size.isValid() && !resolutions.contains(size))
+            {
+                resolutions.append(size);
+            }
+        }
+        std::sort(resolutions.begin(), resolutions.end(), [](const QSize& a, const QSize& b) {
+            const qint64 areaA = qint64(a.width()) * a.height();
+            const qint64 areaB = qint64(b.width()) * b.height();
+            if (areaA != areaB) return areaA > areaB;
+            return a.width() > b.width();
+        });
+        for (const QSize& size : resolutions)
+        {
+            m_resolutionSelector->addItem(
+                QStringLiteral("%1 × %2").arg(size.width()).arg(size.height()),
+                QVariant::fromValue(size));
+        }
+        const int preferred = m_resolutionSelector->findData(QSize(1920, 1080));
+        if (preferred >= 0)
+        {
+            m_resolutionSelector->setCurrentIndex(preferred);
+        }
+        m_resolutionSelector->setEnabled(!resolutions.isEmpty() && !m_camera);
+    }
+
+    void startCamera()
+    {
+        if (m_camera || m_cameraSelector->currentIndex() < 0)
+        {
+            return;
+        }
+        const auto cameraId = m_cameraSelector->currentData().toByteArray();
+        const auto cameras = QMediaDevices::videoInputs();
+        const auto cameraIt = std::find_if(cameras.cbegin(), cameras.cend(),
+            [&cameraId](const QCameraDevice& device) { return device.id() == cameraId; });
+        if (cameraIt == cameras.cend())
+        {
+            m_status->setText(tr("Il dispositivo selezionato non è più disponibile."));
+            return;
+        }
+
+        const QSize requestedResolution = m_resolutionSelector->currentData().toSize();
+        QCameraFormat selectedFormat;
+        for (const QCameraFormat& format : cameraIt->videoFormats())
+        {
+            if (format.resolution() == requestedResolution &&
+                (selectedFormat.isNull() || format.maxFrameRate() > selectedFormat.maxFrameRate()))
+            {
+                selectedFormat = format;
+            }
+        }
+        if (selectedFormat.isNull())
+        {
+            QMessageBox::warning(this, tr("Formato non disponibile"),
+                tr("La risoluzione selezionata non è più disponibile. Aggiorna la scelta e riprova."));
+            refreshResolutionList();
+            return;
+        }
+
+        const bool audioEnabled = m_audioEnabledCheckBox->isChecked();
+        if (audioEnabled && !startAudioCapture())
+        {
+            QMessageBox::warning(this, tr("Audio non disponibile"),
+                tr("Non è stato possibile aprire il microfono a 48 kHz. La trasmissione non è stata avviata."));
+            return;
+        }
+
+        const int displayMode = m_displayModeSelector->currentData().toInt();
+        if (!m_startSession || !m_startSession(displayMode, audioEnabled))
+        {
+            stopAudioCapture();
+            m_status->setText(tr("Impossibile avviare la sessione webcam sui PC studenti."));
+            return;
+        }
+        m_sessionStarted = true;
+
+        const int frameRate = qMin(30, qMax(1, qRound(selectedFormat.maxFrameRate())));
+        m_cameraFrameCount = 0;
+        m_encodedAccessUnitCount = 0;
+        m_sentAccessUnitCount = 0;
+        m_sentDatagramCount = 0;
+        m_sentBytes = 0;
+        m_sendFailureCount = 0;
+        m_lastTransportError.clear();
+        QString encoderError;
+        if (!m_encoder.start(requestedResolution.width(), requestedResolution.height(),
+                             frameRate, &encoderError))
+        {
+            m_status->setText(encoderError);
+            stopAudioCapture();
+            stopSession();
+            return;
+        }
+
+        m_camera = new QCamera(*cameraIt, this);
+        m_camera->setCameraFormat(selectedFormat);
+        m_captureSession.setCamera(m_camera);
+        m_captureSession.setVideoSink(m_videoSink);
+        connect(m_camera, &QCamera::errorOccurred, this,
+            [this](QCamera::Error, const QString& errorString) {
+                m_status->setText(tr("Errore webcam: %1").arg(errorString));
+                stopCamera();
+            });
+        m_camera->start();
+        m_statsTimer.start();
+        m_startButton->setEnabled(false);
+        m_stopButton->setEnabled(true);
+        m_resolutionSelector->setEnabled(false);
+        m_displayModeSelector->setEnabled(false);
+        m_audioEnabledCheckBox->setEnabled(false);
+        const QString resolutionText = QStringLiteral("%1×%2")
+            .arg(requestedResolution.width()).arg(requestedResolution.height());
+        m_status->setText(audioEnabled
+            ? tr("Webcam %1 a %2 fps, H.264 fino a 10 Mbit/s e audio Opus mono 48 kHz/128 kbit/s su multicast UDP.")
+                  .arg(resolutionText).arg(frameRate)
+            : tr("Webcam attiva: %1 a %2 fps, H.264 CRF 18 fino a 10 Mbit/s, multicast UDP.")
+                  .arg(resolutionText).arg(frameRate));
+    }
+
+    void stopSession()
+    {
+        if (m_sessionStarted)
+        {
+            m_sessionStarted = false;
+            if (m_stopSession)
+            {
+                m_stopSession();
+            }
+        }
+    }
+
+    bool startAudioCapture()
+    {
+        const QAudioDevice device = QMediaDevices::defaultAudioInput();
+        if (device.isNull())
+        {
+            return false;
+        }
+
+        QAudioFormat format;
+        format.setSampleRate(AudioSampleRate);
+        format.setSampleFormat(QAudioFormat::Int16);
+        format.setChannelCount(1);
+        if (!device.isFormatSupported(format))
+        {
+            format.setChannelCount(2);
+            if (!device.isFormatSupported(format))
+            {
+                return false;
+            }
+        }
+        m_audioInputChannels = format.channelCount();
+
+        QString error;
+        if (!m_audioEncoder.start(&error))
+        {
+            m_status->setText(error);
+            return false;
+        }
+
+        m_audioSource = new QAudioSource(device, format, this);
+        m_audioSource->setBufferSize(AudioSampleRate * m_audioInputChannels * 2 / 10);
+        m_audioInputDevice = m_audioSource->start();
+        if (!m_audioInputDevice)
+        {
+            m_audioSource->stop();
+            delete m_audioSource;
+            m_audioSource = nullptr;
+            m_audioEncoder.stop();
+            return false;
+        }
+        connect(m_audioInputDevice, &QIODevice::readyRead, this,
+                [this]() { readAudioInput(); });
+        return true;
+    }
+
+    void readAudioInput()
+    {
+        if (!m_audioInputDevice)
+        {
+            return;
+        }
+        m_audioRawBuffer.append(m_audioInputDevice->readAll());
+        const int inputFrameBytes = m_audioInputChannels * int(sizeof(qint16));
+        const int inputPacketBytes = AudioSamplesPerPacket * inputFrameBytes;
+        while (m_audioRawBuffer.size() >= inputPacketBytes)
+        {
+            QByteArray mono(AudioSamplesPerPacket * int(sizeof(qint16)), char(0));
+            if (m_audioInputChannels == 1)
+            {
+                std::memcpy(mono.data(), m_audioRawBuffer.constData(), size_t(mono.size()));
+            }
+            else
+            {
+                for (int i = 0; i < AudioSamplesPerPacket; ++i)
+                {
+                    qint16 left = 0;
+                    qint16 right = 0;
+                    const char* sample = m_audioRawBuffer.constData() + i * inputFrameBytes;
+                    std::memcpy(&left, sample, sizeof(qint16));
+                    std::memcpy(&right, sample + sizeof(qint16), sizeof(qint16));
+                    const qint16 mixed = static_cast<qint16>((static_cast<qint32>(left) + right) / 2);
+                    std::memcpy(mono.data() + i * int(sizeof(qint16)), &mixed, sizeof(qint16));
+                }
+            }
+            m_audioEncoder.encodePcm(mono);
+            m_audioRawBuffer.remove(0, inputPacketBytes);
+        }
+    }
+
+    void stopAudioCapture()
+    {
+        if (m_audioSource)
+        {
+            m_audioSource->stop();
+            delete m_audioSource;
+            m_audioSource = nullptr;
+        }
+        m_audioInputDevice = nullptr;
+        m_audioRawBuffer.clear();
+        m_audioEncoder.stop();
+    }
+
+    void stopCamera()
+    {
+        m_statsTimer.stop();
+        stopAudioCapture();
+        m_encoder.stop();
+        if (m_camera)
+        {
+            m_camera->stop();
+            m_captureSession.setCamera(nullptr);
+            m_camera->deleteLater();
+            m_camera = nullptr;
+        }
+        stopSession();
+        m_lastFrame = {};
+        m_preview->setPixmap(QPixmap());
+        m_preview->setText(tr("Anteprima arrestata."));
+        m_startButton->setEnabled(m_cameraSelector->count() > 0);
+        m_stopButton->setEnabled(false);
+        m_resolutionSelector->setEnabled(m_resolutionSelector->count() > 0);
+        m_displayModeSelector->setEnabled(true);
+        m_audioEnabledCheckBox->setEnabled(true);
+    }
+
+    void updatePreview()
+    {
+        if (!m_lastFrame.isNull())
+        {
+            m_preview->setPixmap(QPixmap::fromImage(m_lastFrame).scaled(
+                m_preview->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+    }
+
+    void updateTransferStatus()
+    {
+        const double mebibytesSent = static_cast<double>(m_sentBytes) / (1024.0 * 1024.0);
+        QString status = tr("Cattura webcam: %1 frame | H.264 codificati: %2 | access unit inviate: %3 | UDP inviati: %4 datagrammi (%5 MiB) | errori invio: %6")
+            .arg(m_cameraFrameCount)
+            .arg(m_encodedAccessUnitCount)
+            .arg(m_sentAccessUnitCount)
+            .arg(m_sentDatagramCount)
+            .arg(mebibytesSent, 0, 'f', 1)
+            .arg(m_sendFailureCount);
+        if (!m_lastTransportError.isEmpty())
+        {
+            status += tr(" | Ultimo errore: %1").arg(m_lastTransportError);
+        }
+        m_status->setText(status);
+    }
+
+    WebcamStreamSender* m_sender;
+    WebcamStreamSender* m_audioSender;
+    StartSession m_startSession;
+    StopSession m_stopSession;
+    bool m_sessionStarted = false;
+    WebcamH264Encoder m_encoder;
+    WebcamOpusEncoder m_audioEncoder;
+    QAudioSource* m_audioSource = nullptr;
+    QIODevice* m_audioInputDevice = nullptr;
+    QByteArray m_audioRawBuffer;
+    int m_audioInputChannels = 1;
+    QComboBox* m_cameraSelector;
+    QComboBox* m_resolutionSelector;
+    QComboBox* m_displayModeSelector;
+    QCheckBox* m_audioEnabledCheckBox;
+    QLabel* m_preview;
+    QPushButton* m_startButton;
+    QPushButton* m_stopButton;
+    QLabel* m_status;
+    QVideoSink* m_videoSink;
+    QMediaDevices m_mediaDevices;
+    QMediaCaptureSession m_captureSession;
+    QCamera* m_camera = nullptr;
+    QImage m_lastFrame;
+    QTimer m_statsTimer;
+    quint64 m_cameraFrameCount = 0;
+    quint64 m_encodedAccessUnitCount = 0;
+    quint64 m_sentAccessUnitCount = 0;
+    quint64 m_sentDatagramCount = 0;
+    quint64 m_sentBytes = 0;
+    quint64 m_sendFailureCount = 0;
+    QString m_lastTransportError;
+};
+
+} // namespace
+
+WebcamPlugin::WebcamPlugin(QObject* parent) :
+    QObject(parent),
+    m_webcamFeature(QStringLiteral("TeacherWebcam"),
+        Feature::Flag::Action | Feature::Flag::AllComponents,
+        uid(), Feature::Uid(),
+        tr("Webcam"), tr("Webcam"),
+        tr("Webcam docente: acquisisce la videocamera, codifica H.264 e invia il flusso multicast UDP autenticato ai computer selezionati."),
+        QStringLiteral(":/master/camera-photo.png")),
+    m_features({m_webcamFeature}),
+    m_receiver(),
+    m_decoder(),
+    m_sender(),
+    m_audioReceiver(),
+    m_audioDecoder()
+{
+    connect(&m_receiver, &WebcamStreamReceiver::receiverError, this,
+        [this](const QString& message) {
+            qWarning().noquote() << "Veyon Plus webcam receiver:" << message;
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Webcam docente: errore di ricezione multicast.\\n%1").arg(message));
+            }
+        });
+    connect(&m_receiver, &WebcamStreamReceiver::accessUnitReceived, &m_decoder,
+        [this](const QByteArray& accessUnit, quint64 timestampUsec, bool keyFrame) {
+            Q_UNUSED(timestampUsec);
+            m_decoder.decodeAccessUnit(accessUnit, keyFrame);
+        });
+    connect(&m_decoder, &WebcamH264Decoder::frameDecoded, this,
+        [this](const QImage& image) {
+            m_lastVideoFrameClock.restart();
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setFrame(image);
+            }
+        });
+    m_videoWatchdog.setInterval(5000);
+    connect(&m_videoWatchdog, &QTimer::timeout, this, [this]() {
+        if (!m_receiver.isRunning() || !m_lastVideoFrameClock.isValid() ||
+            m_lastVideoFrameClock.elapsed() < 10000)
+        {
+            return;
+        }
+
+        if (m_studentDisplay)
+        {
+            const quint64 rawDatagrams = m_receiver.rawDatagramCount();
+            const quint64 validDatagrams = m_receiver.validDatagramCount();
+            const quint64 completedFrames = m_receiver.completedFrameCount();
+            QString diagnosis;
+            if (rawDatagrams == 0)
+            {
+                diagnosis = tr("NESSUN pacchetto UDP multicast arriva al PC. Verificare scheda LAN selezionata, multicast/IGMP sullo switch e firewall.");
+            }
+            else if (validDatagrams == 0)
+            {
+                diagnosis = tr("I pacchetti UDP arrivano ma non superano autenticazione/protocollo. Verificare chiave e sessione inviate dal controllo Veyon.");
+            }
+            else if (completedFrames == 0)
+            {
+                diagnosis = tr("Pacchetti autenticati presenti ma nessun frame completo: probabile perdita di frammenti UDP o percorso multicast instabile.");
+            }
+            else if (m_receiver.completedKeyFrameCount() == 0)
+            {
+                diagnosis = tr("Frame completi ricevuti ma nessun keyframe H.264: il decoder attende un punto di ripristino.");
+            }
+            else
+            {
+                diagnosis = tr("Frame completi e keyframe ricevuti, ma nessuna immagine decodificata: controllare i messaggi di errore H.264.");
+            }
+
+            static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Flusso webcam non decodificato da 10 secondi. %1\nUDP ricevuti: %2 | autenticati: %3 | rifiutati: %4 | sessione errata: %5\nFrame completi: %6 | keyframe: %7 | frame incompleti/scaduti: %8\nRiavvio ricevitore…")
+                    .arg(diagnosis)
+                    .arg(rawDatagrams)
+                    .arg(validDatagrams)
+                    .arg(m_receiver.rejectedDatagramCount())
+                    .arg(m_receiver.sessionMismatchCount())
+                    .arg(completedFrames)
+                    .arg(m_receiver.completedKeyFrameCount())
+                    .arg(m_receiver.expiredFrameCount()));
+        }
+
+        QString decoderError;
+        if (!m_decoder.start(&decoderError))
+        {
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Impossibile riavviare il decoder H.264: %1").arg(decoderError));
+            }
+            m_lastVideoFrameClock.restart();
+            return;
+        }
+
+        if (!m_receiver.start(m_videoGroupAddress, m_videoPort, m_videoSessionId,
+                              m_videoAuthenticationKey, m_videoNetworkInterface))
+        {
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Riavvio del ricevitore multicast non riuscito."));
+            }
+        }
+        m_lastVideoFrameClock.restart();
+    });
+    connect(&m_decoder, &WebcamH264Decoder::decoderError, this,
+        [this](const QString& message) {
+            qWarning().noquote() << "Veyon Plus webcam decoder:" << message;
+            if (m_studentDisplay)
+            {
+                static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                    tr("Webcam docente: errore di decodifica H.264.\\n%1").arg(message));
+            }
+        });
+    connect(&m_sender, &WebcamStreamSender::senderError, this,
+        [](const QString& message) {
+            qWarning().noquote() << "Veyon Plus webcam sender:" << message;
+        });
+    connect(&m_audioReceiver, &WebcamStreamReceiver::accessUnitReceived, &m_audioDecoder,
+        [this](const QByteArray& packet, quint64 timestampUsec, bool keyFrame) {
+            Q_UNUSED(timestampUsec);
+            Q_UNUSED(keyFrame);
+            m_audioDecoder.decodePacket(packet);
+        });
+    connect(&m_audioDecoder, &WebcamOpusDecoder::pcmDecoded, this,
+        [this](const QByteArray& pcm) { playAudioPcm(pcm); });
+}
+
+WebcamPlugin::~WebcamPlugin()
+{
+    m_receiver.stop();
+    m_sender.stop();
+    m_audioReceiver.stop();
+    m_audioDecoder.stop();
+    stopAudioPlayback();
+    if (m_dialog)
+    {
+        delete m_dialog;
+    }
+    if (m_studentDisplay)
+    {
+        delete m_studentDisplay.data();
+    }
+}
+
+
+void WebcamPlugin::stopAudioPlayback()
+{
+    if (m_audioSink)
+    {
+        m_audioSink->stop();
+        delete m_audioSink;
+        m_audioSink = nullptr;
+    }
+    m_audioOutputDevice = nullptr;
+}
+
+void WebcamPlugin::playAudioPcm(const QByteArray& pcm)
+{
+    if (!m_audioOutputDevice || pcm.isEmpty() ||
+        pcm.size() % int(sizeof(qint16)) != 0 || !m_audioSink)
+    {
+        return;
+    }
+
+    QByteArray output;
+    if (m_audioOutputChannels == 1)
+    {
+        output = pcm;
+    }
+    else
+    {
+        const qsizetype samples = pcm.size() / int(sizeof(qint16));
+        output.resize(samples * 2 * int(sizeof(qint16)));
+        for (qsizetype i = 0; i < samples; ++i)
+        {
+            const char* source = pcm.constData() + i * int(sizeof(qint16));
+            char* destination = output.data() + i * 2 * int(sizeof(qint16));
+            std::memcpy(destination, source, sizeof(qint16));
+            std::memcpy(destination + sizeof(qint16), source, sizeof(qint16));
+        }
+    }
+
+    const qsizetype bytesPerSecond = AudioSampleRate * m_audioOutputChannels * int(sizeof(qint16));
+    const qsizetype queued = m_audioSink->bufferSize() - m_audioSink->bytesFree();
+
+    // start of playback or underrun: queue 80 ms of silence first so that
+    // jitter in the network or on the busy main thread does not cause dropouts
+    if (queued <= 0)
+    {
+        m_audioOutputDevice->write(QByteArray(bytesPerSecond * 80 / 1000, char(0)));
+    }
+
+    // Keep playback latency bounded; do not build an ever-growing queue.
+    if (queued < bytesPerSecond * 300 / 1000 && m_audioSink->bytesFree() >= output.size())
+    {
+        m_audioOutputDevice->write(output);
+    }
+}
+
+bool WebcamPlugin::sendReceiverStart(const ComputerControlInterfaceList& interfaces, int displayMode, bool audioEnabled)
+{
+    if (interfaces.isEmpty())
+    {
+        return false;
+    }
+
+    m_activeSessionId = QUuid::createUuid();
+    m_activeAuthenticationKey = createAuthenticationKey();
+
+    m_audioSender.stop();
+
+    const QNetworkInterface lanInterface = selectMulticastLanInterface();
+    if (!lanInterface.isValid())
+    {
+        qWarning() << "Veyon Plus webcam: no active multicast-capable LAN interface found";
+        m_activeSessionId = QUuid();
+        m_activeAuthenticationKey.clear();
+        return false;
+    }
+
+    if (!m_sender.start(QHostAddress(QString::fromLatin1(WebcamMulticastGroup)),
+                        WebcamMulticastPort, m_activeSessionId,
+                        m_activeAuthenticationKey, lanInterface))
+    {
+        m_activeSessionId = QUuid();
+        m_activeAuthenticationKey.clear();
+        return false;
+    }
+
+    if (audioEnabled && !m_audioSender.start(
+            QHostAddress(QString::fromLatin1(WebcamAudioMulticastGroup)),
+            WebcamAudioMulticastPort, m_activeSessionId, m_activeAuthenticationKey, lanInterface))
+    {
+        m_sender.stop();
+        m_activeSessionId = QUuid();
+        m_activeAuthenticationKey.clear();
+        return false;
+    }
+
+    FeatureMessage message(m_webcamFeature.uid(), WebcamCommand::StartReceiver);
+    message.addArgument(WebcamArgument::GroupAddress, QString::fromLatin1(WebcamMulticastGroup));
+    message.addArgument(WebcamArgument::Port, WebcamMulticastPort);
+    message.addArgument(WebcamArgument::SessionId, m_activeSessionId.toString(QUuid::WithoutBraces));
+    message.addArgument(WebcamArgument::AuthenticationKey, m_activeAuthenticationKey);
+    message.addArgument(WebcamArgument::DisplayMode, displayMode);
+    message.addArgument(WebcamArgument::AudioEnabled, audioEnabled);
+    sendFeatureMessage(message, interfaces);
+    m_activeReceiverInterfaces = interfaces;
+    return true;
+}
+
+void WebcamPlugin::sendReceiverStop(const ComputerControlInterfaceList& interfaces)
+{
+    m_sender.stop();
+    m_audioSender.stop();
+    if (interfaces.isEmpty())
+    {
+        return;
+    }
+
+    FeatureMessage message(m_webcamFeature.uid(), WebcamCommand::StopReceiver);
+    message.addArgument(WebcamArgument::SessionId,
+                        m_activeSessionId.toString(QUuid::WithoutBraces));
+    sendFeatureMessage(message, interfaces);
+}
+
+bool WebcamPlugin::controlFeature(Feature::Uid featureUid,
+                                  Operation operation,
+                                  const QVariantMap& arguments,
+                                  const ComputerControlInterfaceList& computerControlInterfaces)
+{
+    Q_UNUSED(arguments);
+
+    if (featureUid != m_webcamFeature.uid())
+    {
+        return false;
+    }
+
+    if (operation == Operation::Start)
+    {
+        // Refresh the recipient list every time the feature is opened. The dialog
+        // can remain alive while the teacher changes the selected student PCs.
+        m_targetInterfaces = computerControlInterfaces;
+        if (!m_dialog)
+        {
+            m_dialog = new WebcamPreviewDialog(
+                &m_sender,
+                &m_audioSender,
+                [this](int displayMode, bool audioEnabled) {
+                    return sendReceiverStart(m_targetInterfaces, displayMode, audioEnabled);
+                },
+                [this]() {
+                    if (!m_activeSessionId.isNull())
+                    {
+                        sendReceiverStop(m_activeReceiverInterfaces);
+                    }
+                    m_activeReceiverInterfaces.clear();
+                    m_activeSessionId = QUuid();
+                    m_activeAuthenticationKey.clear();
+                });
+            m_dialog->setAttribute(Qt::WA_DeleteOnClose);
+            connect(m_dialog, &QObject::destroyed, this, [this]() { m_dialog = nullptr; });
+        }
+        m_dialog->show();
+        m_dialog->raise();
+        m_dialog->activateWindow();
+        return true;
+    }
+
+    if (operation == Operation::Stop)
+    {
+        if (m_dialog)
+        {
+            m_dialog->close();
+        }
+        else if (!m_activeSessionId.isNull())
+        {
+            sendReceiverStop(m_activeReceiverInterfaces.isEmpty()
+                ? computerControlInterfaces : m_activeReceiverInterfaces);
+            m_activeReceiverInterfaces.clear();
+            m_activeSessionId = QUuid();
+            m_activeAuthenticationKey.clear();
+        }
+        return true;
+    }
+
+    return false;
+}
+
+bool WebcamPlugin::handleFeatureMessage(VeyonServerInterface& server,
+                                        const MessageContext& messageContext,
+                                        const FeatureMessage& message)
+{
+    if (message.featureUid() != m_webcamFeature.uid())
+    {
+        return false;
+    }
+
+    const auto command = message.command<WebcamCommand>();
+    if (command != WebcamCommand::StartReceiver &&
+        command != WebcamCommand::StopReceiver)
+    {
+        return false;
+    }
+
+    // Keep the RFB socket carrying this Master session; asynchronous replies
+    // are sent with the same socket in MessageContext::ioDevice().
+    m_masterSocket = messageContext.ioDevice();
+    // The session key is sent only through Veyon's authenticated control plane.
+    server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
+    return true;
+}
+
+bool WebcamPlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+                                        const FeatureMessage& message)
+{
+    if (message.featureUid() != m_webcamFeature.uid() ||
+        message.command<WebcamCommand>() != WebcamCommand::ReceiverStatus ||
+        computerControlInterface.isNull())
+    {
+        return false;
+    }
+
+    const QString computerName = computerControlInterface->computerName();
+    const QString status = message.argument(WebcamArgument::StatusText).toString();
+    if (m_dialog)
+    {
+        static_cast<WebcamPreviewDialog*>(m_dialog.data())->setReceiverStatus(computerName, status);
+    }
+    return true;
+}
+
+bool WebcamPlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
+                                                   const FeatureMessage& message)
+{
+    Q_UNUSED(server);
+    if (message.featureUid() != m_webcamFeature.uid() ||
+        message.command<WebcamCommand>() != WebcamCommand::ReceiverStatus)
+    {
+        return false;
+    }
+    m_pendingStatusMessages.enqueue(message);
+    return true;
+}
+
+void WebcamPlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
+                                            const MessageContext& messageContext)
+{
+    if (m_masterSocket.isNull() ||
+        messageContext.ioDevice() != m_masterSocket.data())
+    {
+        return;
+    }
+    while (!m_pendingStatusMessages.isEmpty())
+    {
+        const FeatureMessage message(m_pendingStatusMessages.head());
+        if (!server.sendFeatureMessageReply(messageContext, message))
+        {
+            break;
+        }
+        m_pendingStatusMessages.removeFirst();
+    }
+}
+
+bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
+                                        const FeatureMessage& message)
+{
+    Q_UNUSED(worker);
+    if (message.featureUid() != m_webcamFeature.uid())
+    {
+        return false;
+    }
+
+    const auto command = message.command<WebcamCommand>();
+    if (command == WebcamCommand::StartReceiver)
+    {
+        const auto reportStatus = [&worker, &message](const QString& status) {
+            FeatureMessage reply(message.featureUid(), WebcamCommand::ReceiverStatus);
+            reply.addArgument(WebcamArgument::StatusText, status);
+            worker.sendFeatureMessageReply(reply);
+        };
+        const QHostAddress groupAddress(message.argument(WebcamArgument::GroupAddress).toString());
+        bool portOk = false;
+        const uint portValue = message.argument(WebcamArgument::Port).toUInt(&portOk);
+        const QUuid sessionId(message.argument(WebcamArgument::SessionId).toString());
+        const QByteArray authenticationKey =
+            message.argument(WebcamArgument::AuthenticationKey).toByteArray();
+        bool displayModeOk = false;
+        const int displayMode = message.argument(WebcamArgument::DisplayMode).toInt(&displayModeOk);
+
+        if (!portOk || portValue == 0 || portValue > 65535 ||
+            groupAddress.protocol() != QAbstractSocket::IPv4Protocol ||
+            !groupAddress.isMulticast() || sessionId.isNull() ||
+            authenticationKey.size() != WebcamStreamProtocol::AuthenticationKeySize ||
+            !displayModeOk || (displayMode != 0 && displayMode != 1))
+        {
+            qWarning() << "Veyon Plus webcam receiver rejected invalid start parameters";
+            reportStatus(tr("ERRORE: parametri di avvio non validi."));
+            return true;
+        }
+
+        m_videoWatchdog.stop();
+        m_receiver.stop();
+        m_decoder.stop();
+        m_audioReceiver.stop();
+        m_audioDecoder.stop();
+        stopAudioPlayback();
+
+        // Replace the previous student display only after stopping the old
+        // receiver/decoder; keep the new display alive throughout startup.
+        if (m_studentDisplay)
+        {
+            m_studentDisplay->close();
+            delete m_studentDisplay.data();
+            m_studentDisplay = nullptr;
+        }
+        m_studentDisplay = new WebcamStudentDisplay(displayMode);
+        auto* studentDisplay = static_cast<WebcamStudentDisplay*>(m_studentDisplay.data());
+        studentDisplay->setStatus(tr("Avvio del ricevitore webcam multicast…"));
+        studentDisplay->raise();
+
+        QString decoderError;
+        if (!m_decoder.start(&decoderError))
+        {
+            qWarning().noquote() << "Veyon Plus webcam decoder could not be started:" << decoderError;
+            reportStatus(tr("ERRORE decoder H.264: %1").arg(decoderError));
+            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Errore decoder H.264: %1").arg(decoderError));
+            return true;
+        }
+
+        const QNetworkInterface lanInterface = selectMulticastLanInterface();
+        if (!lanInterface.isValid())
+        {
+            qWarning() << "Veyon Plus webcam: student has no active multicast-capable LAN interface";
+            reportStatus(tr("ERRORE: nessuna scheda LAN attiva compatibile con multicast."));
+            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Nessuna scheda LAN attiva compatibile con multicast."));
+            return true;
+        }
+
+        m_videoGroupAddress = groupAddress;
+        m_videoPort = static_cast<quint16>(portValue);
+        m_videoSessionId = sessionId;
+        m_videoAuthenticationKey = authenticationKey;
+        m_videoNetworkInterface = lanInterface;
+        if (!m_receiver.start(groupAddress, static_cast<quint16>(portValue),
+                              sessionId, authenticationKey, lanInterface))
+        {
+            m_decoder.stop();
+            qWarning() << "Veyon Plus webcam receiver could not be started";
+            reportStatus(tr("ERRORE ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
+            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Errore ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
+            return true;
+        }
+
+        static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+            tr("Ricevitore webcam attivo. In attesa del primo fotogramma multicast…"));
+        m_lastVideoFrameClock.start();
+        m_videoWatchdog.start();
+        const bool audioEnabled = message.argument(WebcamArgument::AudioEnabled).toBool();
+        reportStatus(tr("OK: ricevitore multicast attivo; in attesa del flusso H.264."));
+        if (audioEnabled)
+        {
+            QString audioError;
+            const QHostAddress audioGroup(QString::fromLatin1(WebcamAudioMulticastGroup));
+            if (m_audioDecoder.start(&audioError) &&
+                m_audioReceiver.start(audioGroup, WebcamAudioMulticastPort,
+                                      sessionId, authenticationKey, lanInterface))
+            {
+                const QAudioDevice outputDevice = QMediaDevices::defaultAudioOutput();
+                QAudioFormat outputFormat;
+                outputFormat.setSampleRate(AudioSampleRate);
+                outputFormat.setSampleFormat(QAudioFormat::Int16);
+                outputFormat.setChannelCount(2);
+                if (!outputDevice.isNull() && !outputDevice.isFormatSupported(outputFormat))
+                {
+                    outputFormat.setChannelCount(1);
+                }
+                if (!outputDevice.isNull() && outputDevice.isFormatSupported(outputFormat))
+                {
+                    m_audioOutputChannels = outputFormat.channelCount();
+                    m_audioSink = new QAudioSink(outputDevice, outputFormat, this);
+                    m_audioSink->setBufferSize(AudioSampleRate * m_audioOutputChannels * 2 / 2); // 500 ms
+                    m_audioOutputDevice = m_audioSink->start();
+                    if (!m_audioOutputDevice)
+                    {
+                        stopAudioPlayback();
+                        qWarning() << "Veyon Plus webcam audio output could not be started";
+                    }
+                }
+                else
+                {
+                    m_audioReceiver.stop();
+                    m_audioDecoder.stop();
+                    qWarning() << "Veyon Plus webcam: no compatible 48 kHz audio output";
+                }
+            }
+            else
+            {
+                m_audioReceiver.stop();
+                m_audioDecoder.stop();
+                qWarning().noquote() << "Veyon Plus webcam audio receiver unavailable:" << audioError;
+            }
+        }
+        return true;
+    }
+
+    if (command == WebcamCommand::StopReceiver)
+    {
+        const QUuid requestedSessionId(
+            message.argument(WebcamArgument::SessionId).toString());
+        if (!requestedSessionId.isNull() &&
+            requestedSessionId == m_receiver.sessionId())
+        {
+            m_videoWatchdog.stop();
+            m_receiver.stop();
+            m_decoder.stop();
+            m_videoGroupAddress.clear();
+            m_videoPort = 0;
+            m_videoSessionId = QUuid();
+            m_videoAuthenticationKey.clear();
+            m_videoNetworkInterface = {};
+            m_lastVideoFrameClock.invalidate();
+            m_audioReceiver.stop();
+            m_audioDecoder.stop();
+            stopAudioPlayback();
+            if (m_studentDisplay)
+            {
+                m_studentDisplay->close();
+                delete m_studentDisplay.data();
+                m_studentDisplay = nullptr;
+            }
+        }
+        return true;
+    }
+
+    return false;
+}

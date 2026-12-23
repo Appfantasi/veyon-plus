@@ -156,6 +156,7 @@ Delete "$INSTDIR\*.dll"
 Delete "$INSTDIR\*.exe"
 Delete "$INSTDIR\plugins\*.dll"
 RmDir /r "$INSTDIR\plugins"
+RmDir /r "$INSTDIR\multimedia"
 RmDir /r "$INSTDIR\translations"
 SetOverwrite on
 SetOutPath "$INSTDIR"
@@ -189,9 +190,15 @@ File "styles/*.dll"
 # Qt TLS backend
 SetOutPath "$INSTDIR\tls"
 File "tls/qopensslbackend.dll"
+# Qt Multimedia FFmpeg backend required by the webcam plugin
+SetOutPath "$INSTDIR\multimedia"
+File "multimedia/ffmpegmediaplugin.dll"
 # configuration
 ExecWait '"$INSTDIR\veyon-wcli.exe" service register'
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Network/FirewallExceptionEnabled 1'
+; Permit webcam multicast streams on the classroom LAN.
+nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Veyon Plus Webcam UDP"'
+nsExec::ExecToLog 'netsh advfirewall firewall add rule name="Veyon Plus Webcam UDP" dir=in action=allow protocol=UDP localport=50000,50002 remoteip=localsubnet profile=any'
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Windows/SoftwareSASEnabled 1'
 # disable forced guest logon as otherwise logon authentication fails
 WriteRegDWORD ${REG_ROOT} "SYSTEM\CurrentControlSet\Control\Lsa"  "ForceGuest" "0"
@@ -286,6 +293,7 @@ ${INSTALL_TYPE}
 
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Service/SoftwareSASEnabled 0'
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Network/FirewallExceptionEnabled 0'
+nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Veyon Plus Webcam UDP"'
 ExecWait '"$INSTDIR\veyon-wcli.exe" service unregister'
 ExecWait '"$INSTDIR\interception\install-interception.exe" /uninstall'
 # make sure the service is stopped and all file handles are released
@@ -304,6 +312,7 @@ Delete "$INSTDIR\*.url"
 RmDir /r "$INSTDIR\crypto"
 RmDir /r "$INSTDIR\imageformats"
 RmDir /r "$INSTDIR\plugins"
+RmDir /r "$INSTDIR\multimedia"
 RmDir /r "$INSTDIR\platforms"
 RmDir /r "$INSTDIR\styles"
 RmDir /r "$INSTDIR\tls"

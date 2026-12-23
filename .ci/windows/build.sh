@@ -50,4 +50,5 @@ else
   ninja "${@:2}"
 fi
 
+find "$BUILDDIR" -type f -name webcam.dll -exec cp {} "$BASEDIR/veyon-webcam.dll" \;
 mv veyon-*win* "$BASEDIR"/

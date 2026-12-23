@@ -917,7 +917,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		const auto computerName = m_masterStudentSelector->currentData().toString();
 		if (computerName == QStringLiteral("__all_selected__"))
 		{
-			// Clear the aggregate class view for every student without deleting saved history.
+			// Clear the aggregate class view, including startup/system notices, without deleting saved history.
+			m_masterLiveTranscriptsAfterClear.insert(QStringLiteral("__system__"), QStringList{});
 			for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
 			{
 				if (it.key() != QStringLiteral("__system__"))
@@ -2453,7 +2454,9 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 		// The class view is a single chronological stream. Keep each student's
 		// messages tagged with the originating computer so no conversation is
 		// hidden inside a separate block at the bottom of the transcript.
-		lines.append(m_masterStudentTranscripts.value(QStringLiteral("__system__")));
+		lines.append(m_masterLiveTranscriptsAfterClear.contains(QStringLiteral("__system__"))
+			? m_masterLiveTranscriptsAfterClear.value(QStringLiteral("__system__"))
+			: m_masterStudentTranscripts.value(QStringLiteral("__system__")));
 		QList<QPair<QString, QString>> aggregateEntries;
 		for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
 		{

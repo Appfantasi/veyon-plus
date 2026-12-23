@@ -22,6 +22,7 @@ class QComboBox;
 class QLineEdit;
 class QListWidget;
 class QSystemTrayIcon;
+class QTimer;
 class QPushButton;
 class VeyonMasterInterface;
 
@@ -181,6 +182,7 @@ private:
 	void sendStudentAttachment();
 	void sendNextStudentAttachmentChunk(const QUuid& transferId);
 	void startNextQueuedStudentAttachment();
+	void refreshAttachmentMonitor();
 	void sendStudentHelpRequest();
 	void showStudentDialog();
 	void observeMasterConnection(QObject* connection);
@@ -206,6 +208,8 @@ private:
 	QPointer<QPushButton> m_masterExportButton;
 	QPointer<QPushButton> m_masterDisableClassChatButton;
 	QPointer<QPushButton> m_masterEnableClassChatButton;
+	QPointer<QListWidget> m_masterAttachmentMonitor;
+	QPointer<QTimer> m_masterAttachmentMonitorTimer;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
 	QMap<QUuid, QString> m_masterHelpRequestStatuses;
@@ -219,6 +223,13 @@ private:
 	QList<QUuid> m_masterStudentAttachmentQueue;
 	QMap<QUuid, FeatureMessage> m_masterQueuedStudentAttachmentOffers;
 	QMap<QUuid, QString> m_masterQueuedStudentAttachmentComputers;
+	struct AttachmentProgressSample
+	{
+		qint64 bytes{0};
+		qint64 timestampMs{0};
+		double bytesPerSecond{0.0};
+	};
+	QMap<QUuid, AttachmentProgressSample> m_masterAttachmentProgressSamples;
 	ClassroomChatAttachmentReceiver m_masterAttachmentReceiver;
 	QSet<QUuid> m_masterAttachmentLastChunkSent;
 	QSet<QUuid> m_masterAcceptedAttachmentTransfers;

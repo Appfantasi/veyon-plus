@@ -238,3 +238,15 @@ int ClassroomChatAttachmentReceiver::activeTransferCount() const
 {
 	return m_transfers.size();
 }
+
+qint64 ClassroomChatAttachmentReceiver::receivedSize(const QUuid& transferId) const
+{
+	const auto it = m_transfers.constFind(transferId);
+	return it == m_transfers.cend() ? -1 : it.value()->receivedSize;
+}
+
+qint64 ClassroomChatAttachmentReceiver::expectedSize(const QUuid& transferId) const
+{
+	const auto it = m_transfers.constFind(transferId);
+	return it == m_transfers.cend() ? -1 : it.value()->expectedSize;
+}

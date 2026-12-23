@@ -47,6 +47,8 @@ public:
 	bool cancel(const QUuid& transferId);
 	void cancelAll();
 	int activeTransferCount() const;
+	qint64 receivedSize(const QUuid& transferId) const;
+	qint64 expectedSize(const QUuid& transferId) const;
 
 private:
 	struct Transfer

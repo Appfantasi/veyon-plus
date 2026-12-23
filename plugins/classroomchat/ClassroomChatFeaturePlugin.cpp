@@ -528,6 +528,11 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto helpQueue = new QListWidget(dialog);
 	helpQueue->setMinimumWidth(190);
 	helpLayout->addWidget(helpQueue, 1);
+	helpLayout->addWidget(new QLabel(tr("Trasferimenti file"), dialog));
+	auto attachmentMonitor = new QListWidget(dialog);
+	attachmentMonitor->setMinimumWidth(210);
+	attachmentMonitor->setMinimumHeight(100);
+	helpLayout->addWidget(attachmentMonitor, 1);
 	auto takeHelpButton = new QPushButton(tr("Prendi in carico"), dialog);
 	auto resolveHelpButton = new QPushButton(tr("Segna risolta"), dialog);
 	auto reopenHelpButton = new QPushButton(tr("Rimetti in attesa"), dialog);
@@ -572,6 +577,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterHistorySearch = historySearch;
 	m_masterHistoryDate = historyDate;
 	m_masterHelpQueue = helpQueue;
+	m_masterAttachmentMonitor = attachmentMonitor;
 	m_masterInput = input;
 	m_masterSendButton = sendButton;
 	m_masterPauseButton = pauseButton;
@@ -583,6 +589,11 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterEnableClassChatButton = enableClassChatButton;
 	m_masterEnableClassChatButton->setEnabled(m_masterChatGloballyDisabled);
 	m_masterDisableClassChatButton->setEnabled(m_masterChatGloballyDisabled == false);
+	auto attachmentMonitorTimer = new QTimer(this);
+	connect(attachmentMonitorTimer, &QTimer::timeout, this, &ClassroomChatFeaturePlugin::refreshAttachmentMonitor);
+	attachmentMonitorTimer->start(1000);
+	m_masterAttachmentMonitorTimer = attachmentMonitorTimer;
+	refreshAttachmentMonitor();
 
 	connect(disableClassChatButton, &QPushButton::clicked, this, [this]() {
 		if (QMessageBox::question(m_masterDialog, tr("Disattiva chat per la classe"),
@@ -2143,6 +2154,123 @@ void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 	{
 		removeStudentHelpRequestId(requestId);
 		appendStudentMessage(tr("Sistema"), tr("Impossibile inviare la richiesta di aiuto. Riprova."));
+	}
+}
+
+
+void ClassroomChatFeaturePlugin::refreshAttachmentMonitor()
+{
+	if (m_masterAttachmentMonitor == nullptr)
+	{
+		return;
+	}
+
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	QSet<QUuid> visibleTransfers;
+	m_masterAttachmentMonitor->clear();
+
+	const auto formatBytes = [](qint64 bytes) {
+		const double value = static_cast<double>(qMax<qint64>(0, bytes));
+		if (value >= 1024.0 * 1024.0 * 1024.0)
+			return QStringLiteral("%1 GB").arg(value / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
+		if (value >= 1024.0 * 1024.0)
+			return QStringLiteral("%1 MB").arg(value / (1024.0 * 1024.0), 0, 'f', 1);
+		if (value >= 1024.0)
+			return QStringLiteral("%1 KB").arg(value / 1024.0, 0, 'f', 0);
+		return QStringLiteral("%1 B").arg(static_cast<qint64>(value));
+	};
+	const auto formatDuration = [](qint64 seconds) {
+		seconds = qMax<qint64>(0, seconds);
+		const auto hours = seconds / 3600;
+		const auto minutes = (seconds % 3600) / 60;
+		const auto remainder = seconds % 60;
+		return hours > 0
+			? QStringLiteral("%1:%2:%3").arg(hours, 2, 10, QLatin1Char('0')).arg(minutes, 2, 10, QLatin1Char('0')).arg(remainder, 2, 10, QLatin1Char('0'))
+			: QStringLiteral("%1:%2").arg(minutes, 2, 10, QLatin1Char('0')).arg(remainder, 2, 10, QLatin1Char('0'));
+	};
+	const auto addActiveRow = [this, now, &visibleTransfers, &formatBytes, &formatDuration]
+		(const QUuid& transferId, const QString& computerName, const QString& fileName, qint64 bytes, qint64 total) {
+		if (transferId.isNull() || total <= 0 || bytes < 0)
+		{
+			return;
+		}
+		visibleTransfers.insert(transferId);
+		auto sample = m_masterAttachmentProgressSamples.value(transferId);
+		if (sample.timestampMs > 0 && now > sample.timestampMs && bytes >= sample.bytes)
+		{
+			const auto elapsedMs = now - sample.timestampMs;
+			sample.bytesPerSecond = static_cast<double>(bytes - sample.bytes) * 1000.0 / static_cast<double>(elapsedMs);
+		}
+		else if (sample.timestampMs == 0)
+		{
+			sample.bytesPerSecond = 0.0;
+		}
+		sample.bytes = bytes;
+		sample.timestampMs = now;
+		m_masterAttachmentProgressSamples.insert(transferId, sample);
+
+		const auto percent = qBound(0, static_cast<int>((static_cast<double>(bytes) * 100.0) / static_cast<double>(total)), 100);
+		const auto speed = sample.bytesPerSecond;
+		const auto speedText = speed >= 1024.0 * 1024.0
+			? QStringLiteral("%1 MB/s").arg(speed / (1024.0 * 1024.0), 0, 'f', 2)
+			: QStringLiteral("%1 KB/s").arg(speed / 1024.0, 0, 'f', 0);
+		const auto etaText = speed > 1.0
+			? formatDuration(static_cast<qint64>((total - bytes) / speed))
+			: QStringLiteral("—");
+		const auto displayName = fileName.isEmpty() ? tr("allegato") : fileName;
+		m_masterAttachmentMonitor->addItem(
+			QStringLiteral("%1 · %2\n%3% · %4 / %5\n%6 · ETA %7")
+				.arg(computerName, displayName)
+				.arg(percent)
+				.arg(formatBytes(bytes), formatBytes(total))
+				.arg(speedText, etaText));
+	};
+
+	for (auto it = m_masterAttachmentSenders.cbegin(); it != m_masterAttachmentSenders.cend(); ++it)
+	{
+		const auto sender = it.value();
+		if (sender)
+		{
+			addActiveRow(it.key(), tr("Invio → %1").arg(m_masterAttachmentComputers.value(it.key())),
+				sender->fileName(), sender->bytesRead(), sender->fileSize());
+		}
+	}
+	for (auto it = m_masterStudentAttachmentComputers.cbegin(); it != m_masterStudentAttachmentComputers.cend(); ++it)
+	{
+		const auto transferId = it.key();
+		addActiveRow(transferId, tr("Ricezione ← %1").arg(it.value()), QString(),
+			m_masterAttachmentReceiver.receivedSize(transferId),
+			m_masterAttachmentReceiver.expectedSize(transferId));
+	}
+
+	for (int index = 0; index < m_masterStudentAttachmentQueue.size(); ++index)
+	{
+		const auto transferId = m_masterStudentAttachmentQueue.at(index);
+		const auto offerIt = m_masterQueuedStudentAttachmentOffers.constFind(transferId);
+		if (offerIt == m_masterQueuedStudentAttachmentOffers.cend())
+		{
+			continue;
+		}
+		visibleTransfers.insert(transferId);
+		const auto computerName = m_masterQueuedStudentAttachmentComputers.value(transferId);
+		const auto fileName = offerIt.value().argument(Argument::FileName).toString();
+		const auto total = offerIt.value().argument(Argument::FileSize).toLongLong();
+		m_masterAttachmentMonitor->addItem(
+			tr("IN CODA #%1 · %2\n%3 · %4")
+				.arg(index + 1).arg(computerName, fileName, formatBytes(total)));
+	}
+
+	for (auto it = m_masterAttachmentProgressSamples.begin(); it != m_masterAttachmentProgressSamples.end();)
+	{
+		if (!visibleTransfers.contains(it.key()))
+			it = m_masterAttachmentProgressSamples.erase(it);
+		else
+			++it;
+	}
+
+	if (m_masterAttachmentMonitor->count() == 0)
+	{
+		m_masterAttachmentMonitor->addItem(tr("Nessun trasferimento attivo o in coda."));
 	}
 }
 

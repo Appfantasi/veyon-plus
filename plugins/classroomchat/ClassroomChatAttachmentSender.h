@@ -20,6 +20,7 @@ public:
 	bool isOpen() const { return m_file.isOpen(); }
 	QString fileName() const { return m_file.fileName().isEmpty() ? QString() : QFileInfo(m_file.fileName()).fileName(); }
 	qint64 fileSize() const { return m_fileSize; }
+	qint64 bytesRead() const { return m_bytesRead; }
 	QByteArray sha256() const { return m_sha256; }
 	QString errorString() const { return m_error; }
 

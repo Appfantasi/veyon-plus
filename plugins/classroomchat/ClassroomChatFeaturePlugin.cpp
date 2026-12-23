@@ -1995,7 +1995,7 @@ void ClassroomChatFeaturePlugin::startNextQueuedStudentAttachment()
 		m_masterStudentAttachmentQueue.isEmpty() == false)
 	{
 		const auto transferId = m_masterStudentAttachmentQueue.takeFirst();
-		const auto offerIt = m_masterQueuedStudentAttachmentOffers.constFind(transferId);
+		const auto offerIt = m_masterQueuedStudentAttachmentOffers.find(transferId);
 		if (offerIt == m_masterQueuedStudentAttachmentOffers.cend())
 		{
 			continue;

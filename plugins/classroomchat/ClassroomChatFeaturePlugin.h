@@ -11,6 +11,10 @@
 #include <QStringList>
 #include <QTextEdit>
 
+#include "ClassroomChatAttachmentReceiver.h"
+#include "ClassroomChatAttachmentSender.h"
+
+#include <memory>
 #include "FeatureProviderInterface.h"
 #include "VeyonWorkerInterface.h"
 
@@ -18,6 +22,7 @@ class QComboBox;
 class QLineEdit;
 class QListWidget;
 class QSystemTrayIcon;
+class QTimer;
 class QPushButton;
 class VeyonMasterInterface;
 
@@ -34,7 +39,13 @@ public:
 		Sender,
 		RequestId,
 		Status,
-		MessageId
+		MessageId,
+		TransferId,
+		FileName,
+		FileSize,
+		ChunkIndex,
+		Data,
+		Sha256
 	};
 	Q_ENUM(Argument)
 
@@ -62,7 +73,25 @@ public:
 		BlockTeacherMessages = 21,
 		UnblockTeacherMessages = 22,
 		AdministrationReceipt = 23,
-		AdministrationApplied = 24
+		AdministrationApplied = 24,
+
+		// Chat attachment protocol. Keep these values append-only: existing command
+		// numbers are persisted in deployed Veyon Plus builds.
+		TeacherAttachmentOffer = 25,
+		TeacherAttachmentAccept = 26,
+		TeacherAttachmentReject = 27,
+		TeacherAttachmentChunk = 28,
+		TeacherAttachmentFinish = 29,
+		TeacherAttachmentCancel = 30,
+		StudentAttachmentOffer = 31,
+		StudentAttachmentAccept = 32,
+		StudentAttachmentReject = 33,
+		StudentAttachmentChunk = 34,
+		StudentAttachmentFinish = 35,
+		StudentAttachmentCancel = 36,
+		AttachmentReceipt = 37,
+		TeacherAttachmentChunkAck = 38,
+		StudentAttachmentChunkAck = 39
 	};
 	Q_ENUM(Command)
 
@@ -117,6 +146,12 @@ public:
 	bool isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const override;
 
 private:
+	// Attachment transport limits. Chunks are intentionally much smaller than the
+	// Veyon feature-message transport limit; transfer state is bounded per session.
+	static constexpr qint64 MaximumAttachmentSize = 2LL * 1024 * 1024 * 1024;
+	static constexpr int AttachmentChunkSize = 64 * 1024;
+	static constexpr int MaximumActiveAttachmentTransfers = 2;
+	static constexpr int MaximumQueuedStudentAttachmentTransfers = 30;
 	static constexpr int MaximumMessageLength = 2000;
 	static constexpr int MaximumActiveConversations = 128;
 	static constexpr int MaximumMasterContexts = 32;
@@ -126,7 +161,10 @@ private:
 	static constexpr int MaximumHelpRequestsPerWindow = 5;
 	static constexpr qint64 HelpRateWindowMs = 60000;
 
-	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
+	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text,
+							 const QUuid& deliveryMessageId = QUuid{}, const QString& deliveryStatus = QString());
+	void updateMasterMessageDeliveryStatus(const QString& computerName, const QUuid& messageId,
+										   const QString& deliveryStatus);
 	void refreshMasterTranscript();
 	void exportMasterTranscript();
 	bool persistMasterConversationAdministration();
@@ -137,11 +175,20 @@ private:
 	bool persistMasterHelpRequests();
 	bool persistStudentHelpRequestIds();
 	bool removeStudentHelpRequestId(const QUuid& requestId);
-	void appendStudentMessage(const QString& sender, const QString& text);
+	void appendStudentMessage(const QString& sender, const QString& text,
+							 const QUuid& deliveryMessageId = QUuid{}, const QString& deliveryStatus = QString());
+	void refreshStudentTranscript();
+	void updateStudentMessageDeliveryStatus(const QUuid& messageId, const QString& deliveryStatus);
 	void sendTeacherMessage();
+	void sendTeacherAttachment();
+	void sendNextTeacherAttachmentChunk(const QUuid& transferId);
 	void sendTeacherMessageToComputer(const QString& computerName, const QUuid& conversationId,
 									 const QString& text, const QString& label);
 	void sendStudentMessage();
+	void sendStudentAttachment();
+	void sendNextStudentAttachmentChunk(const QUuid& transferId);
+	void startNextQueuedStudentAttachment();
+	void refreshAttachmentMonitor();
 	void sendStudentHelpRequest();
 	void showStudentDialog();
 	void observeMasterConnection(QObject* connection);
@@ -155,6 +202,8 @@ private:
 	QPointer<QTextEdit> m_masterTranscript;
 	QPointer<QLineEdit> m_masterHistorySearch;
 	QPointer<QLineEdit> m_masterHistoryDate;
+	QPointer<QPushButton> m_masterClearTranscriptButton;
+	QPointer<QPushButton> m_masterShowHistoryButton;
 	QPointer<QComboBox> m_masterStudentSelector;
 	QPointer<QListWidget> m_masterRoster;
 	QPointer<QListWidget> m_masterHelpQueue;
@@ -165,13 +214,38 @@ private:
 	QPointer<QPushButton> m_masterCloseButton;
 	QPointer<QPushButton> m_masterReopenButton;
 	QPointer<QPushButton> m_masterExportButton;
+	QPointer<QPushButton> m_masterOpenAttachmentFolderButton;
+	QString m_masterLastReceivedAttachmentDirectory;
 	QPointer<QPushButton> m_masterDisableClassChatButton;
 	QPointer<QPushButton> m_masterEnableClassChatButton;
+	QPointer<QListWidget> m_masterAttachmentMonitor;
+	QPointer<QTimer> m_masterAttachmentMonitorTimer;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
+	// Entries shown after a teacher clears one student's transcript window.
+	// This map is transient and never persisted; saved history stays intact.
+	QMap<QString, QStringList> m_masterLiveTranscriptsAfterClear;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
 	QMap<QUuid, QString> m_masterHelpRequestStatuses;
 	QMap<QString, QUuid> m_masterConversationIds;
 	QMap<QUuid, QString> m_pendingDeliveryReceipts;
+	QMap<QUuid, std::shared_ptr<ClassroomChatAttachmentSender>> m_masterAttachmentSenders;
+	QMap<QUuid, QString> m_masterAttachmentComputers;
+	QMap<QUuid, QUuid> m_masterAttachmentConversations;
+	QMap<QUuid, quint32> m_masterAttachmentAwaitingChunkAcks;
+	QMap<QUuid, QString> m_masterStudentAttachmentComputers;
+	QList<QUuid> m_masterStudentAttachmentQueue;
+	QMap<QUuid, FeatureMessage> m_masterQueuedStudentAttachmentOffers;
+	QMap<QUuid, QString> m_masterQueuedStudentAttachmentComputers;
+	struct AttachmentProgressSample
+	{
+		qint64 bytes{0};
+		qint64 timestampMs{0};
+		double bytesPerSecond{0.0};
+	};
+	QMap<QUuid, AttachmentProgressSample> m_masterAttachmentProgressSamples;
+	ClassroomChatAttachmentReceiver m_masterAttachmentReceiver;
+	QSet<QUuid> m_masterAttachmentLastChunkSent;
+	QSet<QUuid> m_masterAcceptedAttachmentTransfers;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 
@@ -180,6 +254,9 @@ private:
 	QPointer<QLineEdit> m_studentInput;
 	QPointer<QPushButton> m_studentSendButton;
 	QPointer<QPushButton> m_studentHelpButton;
+	QPointer<QPushButton> m_studentAttachButton;
+	QPointer<QPushButton> m_studentOpenAttachmentFolderButton;
+	QString m_studentLastReceivedAttachmentDirectory;
 	QUuid m_studentConversationId;
 	VeyonWorkerInterface* m_worker{nullptr};
 	QSystemTrayIcon* m_studentTrayIcon{nullptr};
@@ -188,6 +265,15 @@ private:
 	QMap<QUuid, MessageContext> m_conversationContexts;
 	QList<MessageContext> m_masterContexts;
 	QMap<QUuid, MessageContext> m_pendingAdministrationContexts;
+	QMap<QUuid, QUuid> m_teacherAttachmentTransfers;
+	QSet<QUuid> m_acceptedTeacherAttachmentTransfers;
+	QMap<QUuid, QUuid> m_studentAttachmentTransfers;
+	QSet<QUuid> m_acceptedStudentAttachmentTransfers;
+	QMap<QUuid, std::shared_ptr<ClassroomChatAttachmentSender>> m_studentAttachmentSenders;
+	QMap<QUuid, quint32> m_studentAttachmentAwaitingChunkAcks;
+	QSet<QUuid> m_studentAttachmentLastChunkSent;
+	QSet<QUuid> m_studentAcceptedAttachmentTransfers;
+	ClassroomChatAttachmentReceiver m_attachmentReceiver;
 	QList<FeatureMessage> m_pendingHelpRequests;
 	QSet<QUuid> m_pendingHelpRequestIds;
 	QMap<QUuid, QString> m_serverHelpRequestStatuses;

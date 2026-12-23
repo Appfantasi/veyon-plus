@@ -3135,7 +3135,10 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	auto transcriptControls = new QHBoxLayout;
 	auto clearTranscriptButton = new QPushButton(tr("Pulisci finestra"), dialog);
 	clearTranscriptButton->setToolTip(tr("Nasconde i messaggi visualizzati senza eliminare la cronologia salvata."));
+	auto showHistoryButton = new QPushButton(tr("Visualizza cronologia"), dialog);
+	showHistoryButton->setToolTip(tr("Mostra nuovamente tutti i messaggi salvati della conversazione."));
 	transcriptControls->addWidget(clearTranscriptButton);
+	transcriptControls->addWidget(showHistoryButton);
 	transcriptControls->addStretch(1);
 	layout->addLayout(transcriptControls);
 	auto transcript = new QTextEdit(dialog);
@@ -3171,6 +3174,12 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 		// View-only clear: preserve the complete saved history and hide its current entries.
 		m_studentTranscriptHiddenHistoryEntries = history.size();
 		m_studentTranscript->clear();
+	});
+	connect(showHistoryButton, &QPushButton::clicked, this, [this]() {
+		if (m_studentTranscript == nullptr) return;
+		// Restore the complete saved transcript without changing persistent history.
+		m_studentTranscriptHiddenHistoryEntries = 0;
+		refreshStudentTranscript();
 	});
 	m_studentInput = input;
 	m_studentSendButton = sendButton;

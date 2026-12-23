@@ -1976,7 +1976,14 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 		.addArgument(Argument::Text, text)
 		.addArgument(Argument::Sender, QStringLiteral("Studente"));
 
-	if (m_worker->sendFeatureMessageReply(reply))
+	const bool queuedForDelivery = m_worker->sendFeatureMessageReply(reply);
+	qWarning() << "ClassroomChat STUDENT_TEXT_SEND" << m_studentConversationId << messageId << queuedForDelivery;
+	if (!queuedForDelivery)
+	{
+		appendStudentMessage(tr("Consegna"), tr("Non consegnato: il servizio chat non ha accettato il messaggio."));
+		return;
+	}
+
 	{
 		m_pendingStudentDeliveryReceipts.insert(messageId);
 		appendStudentMessage(tr("Tu"), text);
@@ -3303,17 +3310,60 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		m_pendingDeliveryReceipts.remove(messageId);
 		appendMasterMessage(computerName, tr("Consegna"), tr("Ricevuto"));
 	}
-	else if (command == Command::StudentText &&
-		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
+	else if (command == Command::StudentText)
 	{
+		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
-		appendMasterMessage(computerName, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
-		if (!messageId.isNull() && computerControlInterface)
+		const auto conversationComputer = m_masterConversationIds.key(conversationId);
+		if (conversationId.isNull() || messageId.isNull() || conversationComputer.isEmpty())
 		{
-			FeatureMessage receipt{m_chatFeature.uid(), Command::DeliveryReceipt};
-			receipt.addArgument(Argument::ConversationId, message.argument(Argument::ConversationId).toUuid())
-				.addArgument(Argument::MessageId, messageId);
-			computerControlInterface->sendFeatureMessage(receipt);
+			qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_REJECTED"
+				<< computerName << conversationId << messageId;
+			if (computerControlInterface && !messageId.isNull())
+			{
+				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::DeliveryReceipt}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::MessageId, messageId)
+					.addArgument(Argument::Status, QStringLiteral("REJECTED:MASTER_CONVERSATION_NOT_FOUND")));
+			}
+			return true;
+		}
+
+		if (!computerName.isEmpty() && computerName != conversationComputer)
+		{
+			qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_COMPUTER_MISMATCH"
+				<< computerName << conversationComputer << conversationId;
+		}
+
+		qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_RX" << conversationComputer << conversationId << messageId;
+		appendMasterMessage(conversationComputer, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
+
+		if (!messageId.isNull())
+		{
+			auto receiptInterface = computerControlInterface;
+			if (!receiptInterface || receiptInterface->computerName() != conversationComputer)
+			{
+				for (const auto& candidate : std::as_const(m_masterComputerInterfaces))
+				{
+					if (candidate && candidate->computerName() == conversationComputer)
+					{
+						receiptInterface = candidate;
+						break;
+					}
+				}
+			}
+			if (receiptInterface)
+			{
+				FeatureMessage receipt{m_chatFeature.uid(), Command::DeliveryReceipt};
+				receipt.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::MessageId, messageId);
+				receiptInterface->sendFeatureMessage(receipt);
+			}
+			else
+			{
+				qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_NO_RECEIPT_CHANNEL"
+					<< conversationComputer << conversationId << messageId;
+			}
 		}
 	}
 	else if (command == Command::StudentHelpRequest)
@@ -3611,6 +3661,8 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		}
 
 		m_conversationContexts.insert(conversationId, messageContext);
+		qWarning() << "ClassroomChat SERVER_OPEN_CONVERSATION"
+			<< conversationId << server.isMessageContextAuthorized(messageContext);
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
@@ -3933,22 +3985,52 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto text = message.argument(Argument::Text).toString();
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
 		const auto context = m_conversationContexts.constFind(conversationId);
-		if (conversationId.isNull() || messageId.isNull() ||
-			m_serverChatGloballyDisabled || m_serverStudentChatDisabled ||
-			m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked ||
-			isValidMessage(text) == false ||
-			m_suspendedConversations.contains(conversationId) ||
-			context == m_conversationContexts.cend() ||
-			server.isMessageContextAuthorized(context.value()) == false ||
-			allowConversationMessage(conversationId) == false)
+		QString rejectionReason;
+		if (conversationId.isNull() || messageId.isNull() || isValidMessage(text) == false)
+			rejectionReason = QStringLiteral("INVALID_MESSAGE");
+		else if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled)
+			rejectionReason = QStringLiteral("CHAT_DISABLED");
+		else if (m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked)
+			rejectionReason = QStringLiteral("WRITING_BLOCKED");
+		else if (m_suspendedConversations.contains(conversationId))
+			rejectionReason = QStringLiteral("SUSPENDED");
+		else if (context == m_conversationContexts.cend())
+			rejectionReason = QStringLiteral("NO_CONTEXT");
+		else if (server.isMessageContextAuthorized(context.value()) == false)
+			rejectionReason = QStringLiteral("CONTEXT_UNAUTHORIZED");
+		else if (allowConversationMessage(conversationId) == false)
+			rejectionReason = QStringLiteral("RATE_LIMIT");
+
+		if (!rejectionReason.isEmpty())
 		{
+			qWarning() << "ClassroomChat SERVER_STUDENT_TEXT_REJECTED"
+				<< conversationId << messageId << rejectionReason;
+			if (!messageId.isNull())
+			{
+				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+					FeatureMessage{m_chatFeature.uid(), Command::DeliveryReceipt}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::MessageId, messageId)
+						.addArgument(Argument::Status, QStringLiteral("REJECTED:%1").arg(rejectionReason)));
+			}
 			return true;
 		}
 
 		FeatureMessage safeMessage(message);
 		safeMessage.addArgument(Argument::Text, boundedMessage(text))
 			.addArgument(Argument::Sender, QStringLiteral("Studente"));
-		return server.sendFeatureMessageReply(context.value(), safeMessage);
+		const bool routed = server.sendFeatureMessageReply(context.value(), safeMessage);
+		qWarning() << "ClassroomChat SERVER_STUDENT_TEXT_ROUTE"
+			<< conversationId << messageId << routed;
+		if (!routed)
+		{
+			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+				FeatureMessage{m_chatFeature.uid(), Command::DeliveryReceipt}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::MessageId, messageId)
+					.addArgument(Argument::Status, QStringLiteral("REJECTED:MASTER_ROUTE_FAILED")));
+		}
+		return true;
 	}
 
 	if (command == Command::DeliveryReceipt)
@@ -4323,9 +4405,37 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	if (command == Command::DeliveryReceipt)
 	{
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
-		if (!messageId.isNull() && m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
+		const auto receiptConversationId = message.argument(Argument::ConversationId).toUuid();
+		if (!messageId.isNull() && receiptConversationId == m_studentConversationId &&
+			m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
 		{
-			appendStudentMessage(tr("Consegna"), tr("Ricevuto dal docente"));
+			const auto status = message.argument(Argument::Status).toString();
+			if (status.startsWith(QStringLiteral("REJECTED:")))
+			{
+				const auto reason = status.mid(QStringLiteral("REJECTED:").size());
+				QString explanation;
+				if (reason == QStringLiteral("INVALID_MESSAGE"))
+					explanation = tr("il messaggio non è valido.");
+				else if (reason == QStringLiteral("CHAT_DISABLED"))
+					explanation = tr("la chat è disattivata dal docente.");
+				else if (reason == QStringLiteral("WRITING_BLOCKED"))
+					explanation = tr("la scrittura è bloccata dal docente.");
+				else if (reason == QStringLiteral("SUSPENDED"))
+					explanation = tr("la conversazione è sospesa.");
+				else if (reason == QStringLiteral("NO_CONTEXT") || reason == QStringLiteral("CONTEXT_UNAUTHORIZED"))
+					explanation = tr("la connessione con il docente non è attiva. Riapri la chat.");
+				else if (reason == QStringLiteral("RATE_LIMIT"))
+					explanation = tr("hai raggiunto il limite temporaneo di invio. Riprova tra poco.");
+				else if (reason == QStringLiteral("MASTER_CONVERSATION_NOT_FOUND"))
+					explanation = tr("il docente non riconosce questa conversazione. Riapri la chat.");
+				else
+					explanation = tr("il messaggio non è stato inoltrato al docente.");
+				appendStudentMessage(tr("Consegna"), tr("Non consegnato: %1").arg(explanation));
+			}
+			else
+			{
+				appendStudentMessage(tr("Consegna"), tr("Ricevuto dal docente"));
+			}
 		}
 		return true;
 	}

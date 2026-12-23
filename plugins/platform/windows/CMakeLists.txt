@@ -71,4 +71,11 @@ target_link_libraries(windows-platform PRIVATE -lws2_32 -lwtsapi32 -lnetapi32 -l
 target_link_libraries(windows-platform PRIVATE Qt6::GuiPrivate)
 target_compile_definitions(windows-platform PRIVATE ULTRAVNC_VEYON_SUPPORT)
 target_compile_options(windows-platform PRIVATE "-Wno-unknown-pragmas;-flarge-source-files;-Wno-misleading-indentation")
+set_source_files_properties(
+	${ultravnc_DIR}/winvnc/winvnc/vnckeymap.cpp
+	PROPERTIES
+		SKIP_UNITY_BUILD_INCLUSION TRUE
+		SKIP_PRECOMPILE_HEADERS TRUE
+		COMPILE_OPTIONS "-Wno-error=unused-but-set-variable"
+	)
 set_source_files_properties(WindowsNetworkFunctions.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)

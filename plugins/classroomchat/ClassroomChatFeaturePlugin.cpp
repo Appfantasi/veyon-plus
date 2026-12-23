@@ -528,6 +528,16 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	historyFilterLayout->addWidget(clearHistoryFiltersButton);
 	layout->addLayout(historyFilterLayout);
 
+	auto transcriptControls = new QHBoxLayout;
+	auto clearTranscriptButton = new QPushButton(tr("Pulisci finestra"), dialog);
+	clearTranscriptButton->setToolTip(tr("Nasconde i messaggi visualizzati senza eliminare la cronologia salvata."));
+	auto showHistoryButton = new QPushButton(tr("Cronologia per questa chat"), dialog);
+	showHistoryButton->setToolTip(tr("Mostra di nuovo tutta la cronologia salvata dello studente selezionato."));
+	transcriptControls->addWidget(clearTranscriptButton);
+	transcriptControls->addWidget(showHistoryButton);
+	transcriptControls->addStretch(1);
+	layout->addLayout(transcriptControls);
+
 	auto conversationLayout = new QHBoxLayout;
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
@@ -590,6 +600,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterTranscript = transcript;
 	m_masterHistorySearch = historySearch;
 	m_masterHistoryDate = historyDate;
+	m_masterClearTranscriptButton = clearTranscriptButton;
+	m_masterShowHistoryButton = showHistoryButton;
 	m_masterHelpQueue = helpQueue;
 	m_masterAttachmentMonitor = attachmentMonitor;
 	m_masterInput = input;
@@ -874,6 +886,39 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		}
 		QMessageBox::information(m_masterDialog, tr("Esportazione completata"),
 			tr("Esportate %1 conversazioni e %2 messaggi.").arg(conversations.size()).arg(totalMessages));
+	});
+	connect(clearTranscriptButton, &QPushButton::clicked, this, [this, historySearch, historyDate]() {
+		if (m_masterStudentSelector == nullptr || m_masterTranscript == nullptr)
+		{
+			return;
+		}
+		const auto computerName = m_masterStudentSelector->currentData().toString();
+		if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
+		{
+			return;
+		}
+
+		// This is a view-only operation: do not touch QSettings or the saved transcript.
+		m_masterLiveTranscriptsAfterClear.insert(computerName, QStringList{});
+		historySearch->clear();
+		historyDate->clear();
+		refreshMasterTranscript();
+	});
+	connect(showHistoryButton, &QPushButton::clicked, this, [this, historySearch, historyDate]() {
+		if (m_masterStudentSelector == nullptr)
+		{
+			return;
+		}
+		const auto computerName = m_masterStudentSelector->currentData().toString();
+		if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
+		{
+			return;
+		}
+
+		m_masterLiveTranscriptsAfterClear.remove(computerName);
+		historySearch->clear();
+		historyDate->clear();
+		refreshMasterTranscript();
 	});
 	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
 			this, [this](int) { refreshMasterTranscript(); });
@@ -2278,6 +2323,18 @@ void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName
 		history.removeFirst();
 	}
 
+	// Once the teacher clears a chat window, keep only subsequent live entries
+	// visible there. The complete transcript above remains persisted unchanged.
+	if (m_masterLiveTranscriptsAfterClear.contains(computerName))
+	{
+		auto& visibleMessages = m_masterLiveTranscriptsAfterClear[computerName];
+		visibleMessages.append(history.last());
+		while (visibleMessages.size() > 500)
+		{
+			visibleMessages.removeFirst();
+		}
+	}
+
 	// Persist each computer's transcript independently; never store connection
 	// tokens, conversation identifiers, or other authentication context.
 	QVariantMap savedHistories;
@@ -2322,7 +2379,9 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	}
 	else
 	{
-		lines = m_masterStudentTranscripts.value(selectedComputer);
+		lines = m_masterLiveTranscriptsAfterClear.contains(selectedComputer)
+			? m_masterLiveTranscriptsAfterClear.value(selectedComputer)
+			: m_masterStudentTranscripts.value(selectedComputer);
 	}
 	const auto searchText = m_masterHistorySearch ? m_masterHistorySearch->text().trimmed() : QString();
 	const auto dateText = m_masterHistoryDate ? m_masterHistoryDate->text().trimmed() : QString();
@@ -2474,6 +2533,16 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	if (m_masterExportButton)
 	{
 		m_masterExportButton->setEnabled(singleStudentSelected && m_masterStudentTranscripts.value(selectedComputer).isEmpty() == false);
+	}
+	if (m_masterClearTranscriptButton)
+	{
+		m_masterClearTranscriptButton->setEnabled(singleStudentSelected);
+	}
+	if (m_masterShowHistoryButton)
+	{
+		m_masterShowHistoryButton->setEnabled(singleStudentSelected &&
+			(m_masterLiveTranscriptsAfterClear.contains(selectedComputer) ||
+			 m_masterStudentTranscripts.value(selectedComputer).isEmpty() == false));
 	}
 }
 

@@ -196,6 +196,8 @@ private:
 	QPointer<QTextEdit> m_masterTranscript;
 	QPointer<QLineEdit> m_masterHistorySearch;
 	QPointer<QLineEdit> m_masterHistoryDate;
+	QPointer<QPushButton> m_masterClearTranscriptButton;
+	QPointer<QPushButton> m_masterShowHistoryButton;
 	QPointer<QComboBox> m_masterStudentSelector;
 	QPointer<QListWidget> m_masterRoster;
 	QPointer<QListWidget> m_masterHelpQueue;
@@ -213,6 +215,9 @@ private:
 	QPointer<QListWidget> m_masterAttachmentMonitor;
 	QPointer<QTimer> m_masterAttachmentMonitorTimer;
 	QMap<QString, QStringList> m_masterStudentTranscripts;
+	// Entries shown after a teacher clears one student's transcript window.
+	// This map is transient and never persisted; saved history stays intact.
+	QMap<QString, QStringList> m_masterLiveTranscriptsAfterClear;
 	QMap<QUuid, QPair<QString, QString>> m_masterHelpRequestDetails;
 	QMap<QUuid, QString> m_masterHelpRequestStatuses;
 	QMap<QString, QUuid> m_masterConversationIds;

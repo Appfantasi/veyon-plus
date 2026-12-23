@@ -1,23 +1,97 @@
 name: "CI Builds"
 on:
-  push:
-    tags-ignore:
-      - "v*.*.*"
-    branches:
-      - '**'
+  workflow_dispatch:
+
+concurrency:
+  group: veyon-plus-windows-x64-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-linux:
-    strategy:
-      matrix:
-        dist:
-          - rhel.8
-          - fedora.44
-    runs-on: ubuntu-latest
-    container: veyon/ci.linux.${{matrix.dist}}
+  build-windows-x86_64:
+    name: Build veyon_plus for Windows x64
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
     steps:
+      - name: Configure Git line endings
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - run: git config --global --add safe.directory $GITHUB_WORKSPACE
-      - run: .ci/linux.${{matrix.dist}}/script.sh $GITHUB_WORKSPACE /tmp
+
+      - name: Set up MSYS2 UCRT64 x64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            make
+            pkgconf
+            dos2unix
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-multimedia
+            mingw-w64-ucrt-x86_64-qt6-multimedia-ffmpeg
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-translations
+            mingw-w64-ucrt-x86_64-qt6-websockets
+            mingw-w64-ucrt-x86_64-qt6-httpserver
+            mingw-w64-ucrt-x86_64-qca-qt6
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libvncserver
+            mingw-w64-ucrt-x86_64-openldap
+
+      - name: Verify Windows x64 toolchain and dependencies
+        run: |
+          uname -a
+          gcc --version
+          test "$(command -v cmake)" = "/ucrt64/bin/cmake"
+          test "$(command -v ninja)" = "/ucrt64/bin/ninja"
+          cmake --version
+          ninja --version
+          test -f /ucrt64/lib/cmake/Qt6/Qt6Config.cmake
+          test -f /ucrt64/lib/cmake/Qca-qt6/Qca-qt6Config.cmake
+          test -f /ucrt64/bin/libjpeg-8.dll
+          test -f /ucrt64/bin/libpng16-16.dll
+          test -f /ucrt64/bin/libvncclient.dll
+          test -f /ucrt64/bin/libvncserver.dll
+          pkg-config --exists opus
+          test -f /ucrt64/bin/libopus-0.dll
+          test -f /ucrt64/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll
+
+      - name: Build Interception API import library
+        run: |
+          git clone https://github.com/oblitum/Interception.git "$RUNNER_TEMP/Interception"
+          git -C "$RUNNER_TEMP/Interception" checkout 39eecbbc46a52e0402f783b872ef62b0254a896a
+          cd "$RUNNER_TEMP/Interception/library"
+          gcc -shared -DINTERCEPTION_EXPORT interception.c \
+            -o /ucrt64/bin/interception.dll \
+            -Wl,--out-implib,/ucrt64/lib/libinterception.dll.a
+          test -f /ucrt64/bin/interception.dll
+          test -f /ucrt64/lib/libinterception.dll.a
+          install -Dm644 "$RUNNER_TEMP/Interception/library/interception.h" /ucrt64/include/interception.h
+          test -f /ucrt64/include/interception.h
+
+      - name: Build Windows x64
+        env:
+          MINGW_PREFIX: /ucrt64
+          MINGW_TARGET: x86_64-w64-mingw32
+          CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
+        run: .ci/windows/build.sh x86_64
+
+      - name: Upload Windows x64 build
+        uses: actions/upload-artifact@v6
+        with:
+          name: veyon-plus-windows-x64
+          path: veyon-*win*
+          if-no-files-found: error

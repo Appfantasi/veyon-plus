@@ -1027,9 +1027,14 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			}
 			if (controlInterface && !conversationId.isNull())
 			{
-				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::Sender, QStringLiteral("Docente")));
+				auto actionMessage = FeatureMessage{m_chatFeature.uid(), command};
+				actionMessage.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Sender, QStringLiteral("Docente"));
+				if (command == Command::PauseConversation)
+				{
+					actionMessage.addArgument(Argument::Status, QStringLiteral("MANUAL"));
+				}
+				controlInterface->sendFeatureMessage(actionMessage);
 			}
 
 			if (command == Command::CloseConversation)
@@ -1527,15 +1532,28 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			m_masterTeacherMessagesBlocked.contains(computerName) ? Command::BlockTeacherMessages : Command::UnblockTeacherMessages}
 			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 
+			// A reconnect always starts an active chat. Manual pauses are temporary
+			// and must never be restored automatically from an earlier connection.
+			if (m_masterSuspendedComputers.remove(computerName) > 0)
+			{
+				if (!persistMasterConversationAdministration())
+				{
+					qWarning() << "Classroom Chat: unable to clear stale suspension for" << computerName;
+				}
+				refreshClassroomChatRoster(m_masterRoster, m_masterStudentChatDisabled,
+					m_masterStudentWritingBlocked, m_masterStudentRepliesBlocked,
+					m_masterTeacherMessagesBlocked, m_masterSuspendedComputers, m_masterClosedComputers);
+			}
 			if (m_masterClosedComputers.contains(computerName))
 			{
 				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
 					.addArgument(Argument::ConversationId, conversationId));
 			}
-			else if (m_masterSuspendedComputers.contains(computerName))
+			else
 			{
-				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::PauseConversation}
-					.addArgument(Argument::ConversationId, conversationId));
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::ResumeConversation}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Status, QStringLiteral("SYNC")));
 			}
 		};
 
@@ -1928,13 +1946,12 @@ void ClassroomChatFeaturePlugin::sendTeacherMessageToComputer(const QString& com
 
 		controlInterface->sendFeatureMessage(message);
 		m_pendingDeliveryReceipts.insert(messageId, computerName);
-		appendMasterMessage(computerName, tr("Docente"), text);
-		appendMasterMessage(computerName, tr("Consegna"), tr("Inviato"));
+		appendMasterMessage(computerName, tr("Docente"), text, messageId, QStringLiteral("S"));
 		QTimer::singleShot(15000, this, [this, messageId, computerName]() {
 			if (m_pendingDeliveryReceipts.value(messageId) == computerName)
 			{
 				m_pendingDeliveryReceipts.remove(messageId);
-				appendMasterMessage(computerName, tr("Consegna"), tr("Non consegnato (nessuna conferma)"));
+				updateMasterMessageDeliveryStatus(computerName, messageId, QStringLiteral("F"));
 			}
 		});
 		break;
@@ -2320,11 +2337,21 @@ void ClassroomChatFeaturePlugin::refreshAttachmentMonitor()
 }
 
 
-void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender, const QString& text)
+void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender,
+													 const QString& text, const QUuid& deliveryMessageId,
+													 const QString& deliveryStatus)
 {
 	auto& history = m_masterStudentTranscripts[computerName];
 	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-	history.append(QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text));
+	auto line = QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text);
+	if (!deliveryMessageId.isNull() &&
+		(deliveryStatus == QStringLiteral("S") || deliveryStatus == QStringLiteral("R") ||
+		 deliveryStatus == QStringLiteral("F")))
+	{
+		line += QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:%2")
+			.arg(deliveryMessageId.toString(QUuid::WithoutBraces), deliveryStatus);
+	}
+	history.append(line);
 	while (history.size() > 500)
 	{
 		history.removeFirst();
@@ -2355,6 +2382,57 @@ void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName
 	if (settings.status() != QSettings::NoError)
 	{
 		qWarning() << "Classroom Chat: unable to persist teacher transcript settings.";
+	}
+	refreshMasterTranscript();
+}
+
+
+void ClassroomChatFeaturePlugin::updateMasterMessageDeliveryStatus(const QString& computerName,
+																	const QUuid& messageId,
+																	const QString& deliveryStatus)
+{
+	if (computerName.isEmpty() || messageId.isNull() ||
+		(deliveryStatus != QStringLiteral("R") && deliveryStatus != QStringLiteral("F")))
+	{
+		return;
+	}
+
+	const auto marker = QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:")
+		.arg(messageId.toString(QUuid::WithoutBraces));
+	bool changed = false;
+	auto updateLines = [&marker, &deliveryStatus, &changed](QStringList& lines) {
+		for (auto& line : lines)
+		{
+			const auto markerPosition = line.indexOf(marker);
+			if (markerPosition >= 0)
+			{
+				line = line.left(markerPosition) + marker + deliveryStatus;
+				changed = true;
+			}
+		}
+	};
+
+	updateLines(m_masterStudentTranscripts[computerName]);
+	if (m_masterLiveTranscriptsAfterClear.contains(computerName))
+	{
+		updateLines(m_masterLiveTranscriptsAfterClear[computerName]);
+	}
+	if (!changed)
+	{
+		return;
+	}
+
+	QVariantMap savedHistories;
+	for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
+	{
+		savedHistories.insert(it.key(), it.value());
+	}
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	settings.setValue(QStringLiteral("classroomChat/masterHistory"), savedHistories);
+	settings.sync();
+	if (settings.status() != QSettings::NoError)
+	{
+		qWarning() << "Classroom Chat: unable to persist delivery indicator state.";
 	}
 	refreshMasterTranscript();
 }
@@ -2466,7 +2544,48 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 		}
 		lines = filteredLines;
 	}
-	m_masterTranscript->setPlainText(lines.join(QLatin1Char('\n')));
+	QStringList htmlLines;
+	const auto deliveryMarkerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
+	for (const auto& line : std::as_const(lines))
+	{
+		// Hide the old standalone delivery rows from transcripts saved by earlier builds.
+		if (line.contains(QStringLiteral("] [Consegna] Inviato")) ||
+			line.contains(QStringLiteral("] [Consegna] Ricevuto")))
+		{
+			continue;
+		}
+
+		const auto markerPosition = line.indexOf(deliveryMarkerPrefix);
+		const auto visibleText = markerPosition >= 0 ? line.left(markerPosition) : line;
+		auto htmlLine = visibleText.toHtmlEscaped();
+		if (markerPosition >= 0)
+		{
+			const auto markerData = line.mid(markerPosition + deliveryMarkerPrefix.size());
+			const auto status = markerData.section(QLatin1Char(':'), 1, 1);
+			if (status == QStringLiteral("S"))
+			{
+				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>")
+					.arg(tr("Inviato"));
+			}
+			else if (status == QStringLiteral("R"))
+			{
+				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>")
+					.arg(tr("Inviato"));
+				htmlLine += QStringLiteral("<span title='%1' style='color:#2EAD62;font-size:10pt;'>●</span>")
+					.arg(tr("Ricevuto"));
+			}
+			else if (status == QStringLiteral("F"))
+			{
+				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>")
+					.arg(tr("Inviato"));
+				htmlLine += QStringLiteral("<span title='%1' style='color:#D64545;font-size:10pt;'>●</span>")
+					.arg(tr("Non consegnato"));
+			}
+		}
+		htmlLines.append(htmlLine);
+	}
+	m_masterTranscript->setHtml(htmlLines.join(QStringLiteral("<br/>")));
+	m_masterTranscript->setToolTip(tr("Pallino blu: messaggio inviato. Pallino verde: messaggio ricevuto dallo studente."));
 	m_masterTranscript->moveCursor(QTextCursor::End);
 
 	const bool broadcastSelected = selectedComputer == QStringLiteral("__all_selected__");
@@ -2601,7 +2720,17 @@ void ClassroomChatFeaturePlugin::exportMasterTranscript()
 		tr("Esportata il: %1").arg(exportedAt),
 		QString()
 	};
-	document.append(history);
+	auto exportedHistory = history;
+	const auto deliveryMarkerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
+	for (auto& line : exportedHistory)
+	{
+		const auto markerPosition = line.indexOf(deliveryMarkerPrefix);
+		if (markerPosition >= 0)
+		{
+			line.truncate(markerPosition);
+		}
+	}
+	document.append(exportedHistory);
 	if (file.write(document.join(QLatin1Char('\n')).toUtf8()) < 0)
 	{
 		QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
@@ -2670,7 +2799,8 @@ void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
 		{
 			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
 				suspended ? Command::PauseConversation : Command::ResumeConversation}
-				.addArgument(Argument::ConversationId, conversationId));
+				.addArgument(Argument::ConversationId, conversationId)
+				.addArgument(Argument::Status, QStringLiteral("MANUAL")));
 			break;
 		}
 	}
@@ -3308,7 +3438,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 			return true;
 		}
 		m_pendingDeliveryReceipts.remove(messageId);
-		appendMasterMessage(computerName, tr("Consegna"), tr("Ricevuto"));
+		updateMasterMessageDeliveryStatus(computerName, messageId, QStringLiteral("R"));
 	}
 	else if (command == Command::StudentText)
 	{
@@ -3661,6 +3791,8 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		}
 
 		m_conversationContexts.insert(conversationId, messageContext);
+		// Opening or reconnecting a chat starts in the active state.
+		m_suspendedConversations.remove(conversationId);
 		qWarning() << "ClassroomChat SERVER_OPEN_CONVERSATION"
 			<< conversationId << server.isMessageContextAuthorized(messageContext);
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
@@ -3817,6 +3949,18 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 
 		if (command == Command::PauseConversation)
 		{
+			if (message.argument(Argument::Status).toString() != QStringLiteral("MANUAL"))
+			{
+				// Ignore automatic/legacy pauses. Only a deliberate teacher action may
+				// suspend a chat; actively clear any stale worker-side paused state.
+				qWarning() << "Classroom Chat: ignored non-manual pause for" << conversationId;
+				m_suspendedConversations.remove(conversationId);
+				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+					FeatureMessage{m_chatFeature.uid(), Command::ResumeConversation}
+						.addArgument(Argument::ConversationId, conversationId)
+						.addArgument(Argument::Status, QStringLiteral("SYNC")));
+				return true;
+			}
 			m_suspendedConversations.insert(conversationId);
 		}
 		else
@@ -4688,7 +4832,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			{
 				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false);
 			}
-			appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
+			if (message.argument(Argument::Status).toString() != QStringLiteral("SYNC"))
+			{
+				appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
+			}
 		}
 		return true;
 

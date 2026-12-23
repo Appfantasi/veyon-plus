@@ -161,7 +161,10 @@ private:
 	static constexpr int MaximumHelpRequestsPerWindow = 5;
 	static constexpr qint64 HelpRateWindowMs = 60000;
 
-	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text);
+	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text,
+							 const QUuid& deliveryMessageId = QUuid{}, const QString& deliveryStatus = QString());
+	void updateMasterMessageDeliveryStatus(const QString& computerName, const QUuid& messageId,
+										   const QString& deliveryStatus);
 	void refreshMasterTranscript();
 	void exportMasterTranscript();
 	bool persistMasterConversationAdministration();

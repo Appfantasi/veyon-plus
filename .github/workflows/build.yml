@@ -71,7 +71,7 @@ jobs:
           test -f /ucrt64/bin/libpng16-16.dll
           test -f /ucrt64/bin/libvncclient.dll
           test -f /ucrt64/bin/libvncserver.dll
-          pkg-config --exists opus
+          pkg-config --exists opus libavcodec libavutil libswscale
           test -f /ucrt64/bin/libopus-0.dll
           test -f /ucrt64/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll
 

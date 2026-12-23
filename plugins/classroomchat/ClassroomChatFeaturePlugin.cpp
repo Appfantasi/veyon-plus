@@ -3481,7 +3481,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
 		const auto conversationComputer = m_masterConversationIds.key(conversationId);
-		if (conversationId.isNull() || messageId.isNull() || conversationComputer.isEmpty())
+		if (conversationId.isNull() || conversationComputer.isEmpty())
 		{
 			qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_REJECTED"
 				<< computerName << conversationId << messageId;
@@ -4163,10 +4163,12 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	if (command == Command::StudentText)
 	{
 		const auto text = message.argument(Argument::Text).toString();
-		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		const auto incomingMessageId = message.argument(Argument::MessageId).toUuid();
+		// Preserve delivery if a mixed-version worker omits the optional message ID.
+		const auto messageId = incomingMessageId.isNull() ? QUuid::createUuid() : incomingMessageId;
 		const auto context = m_conversationContexts.constFind(conversationId);
 		QString rejectionReason;
-		if (conversationId.isNull() || messageId.isNull() || isValidMessage(text) == false)
+		if (conversationId.isNull() || isValidMessage(text) == false)
 			rejectionReason = QStringLiteral("INVALID_MESSAGE");
 		else if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled)
 			rejectionReason = QStringLiteral("CHAT_DISABLED");
@@ -4185,19 +4187,20 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		{
 			qWarning() << "ClassroomChat SERVER_STUDENT_TEXT_REJECTED"
 				<< conversationId << messageId << rejectionReason;
-			if (!messageId.isNull())
+			if (!incomingMessageId.isNull())
 			{
 				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 					FeatureMessage{m_chatFeature.uid(), Command::DeliveryReceipt}
 						.addArgument(Argument::ConversationId, conversationId)
-						.addArgument(Argument::MessageId, messageId)
+						.addArgument(Argument::MessageId, incomingMessageId)
 						.addArgument(Argument::Status, QStringLiteral("REJECTED:%1").arg(rejectionReason)));
 			}
 			return true;
 		}
 
 		FeatureMessage safeMessage(message);
-		safeMessage.addArgument(Argument::Text, boundedMessage(text))
+		safeMessage.addArgument(Argument::MessageId, messageId)
+			.addArgument(Argument::Text, boundedMessage(text))
 			.addArgument(Argument::Sender, QStringLiteral("Studente"));
 		const bool routed = server.sendFeatureMessageReply(context.value(), safeMessage);
 		qWarning() << "ClassroomChat SERVER_STUDENT_TEXT_ROUTE"
@@ -4850,12 +4853,21 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	case static_cast<int>(Command::PauseConversation):
 		if (conversationId == m_studentConversationId)
 		{
+			// Only an explicit pause from the teacher's administration panel is valid.
+			if (message.argument(Argument::Status).toString() != QStringLiteral("MANUAL"))
+			{
+				qWarning() << "Classroom Chat: ignored non-manual student pause for" << conversationId;
+				m_studentConversationSuspended = false;
+				const bool canReply = m_studentChatGloballyDisabled == false &&
+					m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false &&
+					m_studentRepliesBlocked == false && m_studentConversationId.isNull() == false;
+				if (m_studentAttachButton) m_studentAttachButton->setEnabled(canReply);
+				if (m_studentSendButton) m_studentSendButton->setEnabled(canReply);
+				return true;
+			}
 			m_studentConversationSuspended = true;
 			if (m_studentAttachButton) m_studentAttachButton->setEnabled(false);
-			if (m_studentSendButton)
-			{
-				m_studentSendButton->setEnabled(false);
-			}
+			if (m_studentSendButton) m_studentSendButton->setEnabled(false);
 			appendStudentMessage(tr("Sistema"), tr("Chat sospesa dal docente. Puoi comunque inviare una richiesta di aiuto."));
 		}
 		return true;

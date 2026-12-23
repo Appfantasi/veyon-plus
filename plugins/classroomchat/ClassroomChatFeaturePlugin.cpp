@@ -3069,7 +3069,6 @@ void ClassroomChatFeaturePlugin::refreshStudentTranscript()
 	for (int historyIndex = firstVisibleEntry; historyIndex < history.size(); ++historyIndex)
 	{
 		const auto& line = history.at(historyIndex);
-	{
 		if (line.contains(QStringLiteral("Richiesta di aiuto inviata"), Qt::CaseInsensitive) ||
 			line.contains(QStringLiteral("] [Consegna] Inviato")) ||
 			line.contains(QStringLiteral("] [Consegna] Ricevuto dal docente")) ||

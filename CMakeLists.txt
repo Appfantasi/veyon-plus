@@ -19,6 +19,7 @@ option(WITH_FUZZERS "Build LLVM fuzzer tests (implies WITH_TESTS=ON)" OFF)
 # security fixes of LibVNCServer/LibVNCClient don't depend on the libraries of the system or toolchain
 option(WITH_BUNDLED_LIBVNC "Build with bundled LibVNCServer/Client" ON)
 option(WITH_WEBAPI "Build WebAPI plugin" ON)
+option(WITH_VEYON_PLUS_WEBCAM "Build the Veyon Plus teacher webcam plugin (Windows x64)" OFF)
 
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/modules ${CMAKE_MODULE_PATH})
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -150,14 +151,18 @@ endif()
 option(WITH_QT6 "Build for Qt 6" ON)
 if(WITH_QT6)
 	set(QT_MAJOR_VERSION 6)
-	find_package(Qt6 COMPONENTS
-		Core
-		Core5Compat
-		Concurrent
-		Gui
-		Widgets
-		Network
-		REQUIRED)
+	if(WITH_VEYON_PLUS_WEBCAM)
+		find_package(Qt6 COMPONENTS Core Core5Compat Concurrent Gui Widgets Network Multimedia REQUIRED)
+	else()
+		find_package(Qt6 COMPONENTS
+			Core
+			Core5Compat
+			Concurrent
+			Gui
+			Widgets
+			Network
+			REQUIRED)
+	endif()
 	if(WITH_TRANSLATIONS)
 		find_package(Qt6 COMPONENTS LinguistTools REQUIRED)
 	endif()

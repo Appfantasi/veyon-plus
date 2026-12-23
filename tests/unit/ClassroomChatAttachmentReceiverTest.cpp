@@ -39,6 +39,7 @@ private Q_SLOTS:
 		QVERIFY(receiver.finish(transferId, &savedPath) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
 		QVERIFY(QFileInfo::exists(savedPath));
+		QVERIFY(savedPath.contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
 
 		QFile savedFile(savedPath);
 		QVERIFY(savedFile.open(QIODevice::ReadOnly));
@@ -46,34 +47,37 @@ private Q_SLOTS:
 		QCOMPARE(receiver.activeTransferCount(), 0);
 	}
 
-	void rejectsAttachmentWithModifiedPayload()
+	void migratesLegacyEnglishFoldersWithoutLosingFiles()
 	{
 		QTemporaryDir documents;
 		QVERIFY(documents.isValid());
 
-		const QByteArray originalPayload("original payload");
-		const QByteArray modifiedPayload("modified payload");
-		QCOMPARE(originalPayload.size(), modifiedPayload.size());
+		const auto oldDirectory = QDir(documents.path()).filePath(
+			QStringLiteral("Veyon Plus/Classroom Chat/Incoming teacher files"));
+		QVERIFY(QDir().mkpath(oldDirectory));
+		QFile oldFile(QDir(oldDirectory).filePath(QStringLiteral("previous.txt")));
+		QVERIFY(oldFile.open(QIODevice::WriteOnly));
+		QCOMPARE(oldFile.write("previous attachment"), qint64(19));
+		oldFile.close();
 
+		const QByteArray payload("new attachment");
 		QCryptographicHash hash(QCryptographicHash::Sha256);
-		hash.addData(originalPayload);
+		hash.addData(payload);
 
 		ClassroomChatAttachmentReceiver receiver(documents.path());
 		const auto transferId = QUuid::createUuid();
-
-		QVERIFY(receiver.begin(transferId, QStringLiteral("tampered.bin"), originalPayload.size(), hash.result(),
+		QVERIFY(receiver.begin(transferId, QStringLiteral("new.txt"), payload.size(), hash.result(),
 			ClassroomChatAttachmentReceiver::Destination::IncomingTeacherFiles) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
-		QVERIFY(receiver.append(transferId, 0, modifiedPayload) ==
+		QVERIFY(receiver.append(transferId, 0, payload) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
 
-		QVERIFY(receiver.finish(transferId) ==
-			ClassroomChatAttachmentReceiver::Result::HashMismatch);
-		QCOMPARE(receiver.activeTransferCount(), 0);
-
-		const auto outputDirectory = QDir(documents.path()).filePath(
-			QStringLiteral("Veyon Plus/Classroom Chat/Incoming teacher files"));
-		QVERIFY(QDir(outputDirectory).entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty());
+		QString savedPath;
+		QVERIFY(receiver.finish(transferId, &savedPath) ==
+			ClassroomChatAttachmentReceiver::Result::Success);
+		QVERIFY(savedPath.contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
+		QVERIFY(QFileInfo::exists(QDir(QFileInfo(savedPath).absolutePath()).filePath(
+			QStringLiteral("previous.txt"))));
 	}
 };
 

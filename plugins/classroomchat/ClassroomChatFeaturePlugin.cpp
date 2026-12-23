@@ -915,13 +915,26 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			return;
 		}
 		const auto computerName = m_masterStudentSelector->currentData().toString();
-		if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
+		if (computerName == QStringLiteral("__all_selected__"))
+		{
+			// Clear the aggregate class view for every student without deleting saved history.
+			for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
+			{
+				if (it.key() != QStringLiteral("__system__"))
+				{
+					m_masterLiveTranscriptsAfterClear.insert(it.key(), QStringList{});
+				}
+			}
+		}
+		else if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
 		{
 			return;
 		}
-
-		// This is a view-only operation: do not touch QSettings or the saved transcript.
-		m_masterLiveTranscriptsAfterClear.insert(computerName, QStringList{});
+		else
+		{
+			// This is a view-only operation: do not touch QSettings or the saved transcript.
+			m_masterLiveTranscriptsAfterClear.insert(computerName, QStringList{});
+		}
 		historySearch->clear();
 		historyDate->clear();
 		refreshMasterTranscript();
@@ -932,12 +945,18 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			return;
 		}
 		const auto computerName = m_masterStudentSelector->currentData().toString();
-		if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
+		if (computerName == QStringLiteral("__all_selected__"))
+		{
+			m_masterLiveTranscriptsAfterClear.clear();
+		}
+		else if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
 		{
 			return;
 		}
-
-		m_masterLiveTranscriptsAfterClear.remove(computerName);
+		else
+		{
+			m_masterLiveTranscriptsAfterClear.remove(computerName);
+		}
 		historySearch->clear();
 		historyDate->clear();
 		refreshMasterTranscript();
@@ -2442,7 +2461,9 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 			{
 				continue;
 			}
-			for (const auto& entry : it.value())
+			const auto visibleEntries = m_masterLiveTranscriptsAfterClear.contains(it.key())
+				? m_masterLiveTranscriptsAfterClear.value(it.key()) : it.value();
+			for (const auto& entry : visibleEntries)
 			{
 				if (entry.startsWith(QLatin1Char('[')) && entry.size() >= 21)
 				{
@@ -2668,13 +2689,31 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	}
 	if (m_masterClearTranscriptButton)
 	{
-		m_masterClearTranscriptButton->setEnabled(singleStudentSelected);
+		m_masterClearTranscriptButton->setEnabled(singleStudentSelected || broadcastSelected);
 	}
 	if (m_masterShowHistoryButton)
 	{
-		m_masterShowHistoryButton->setEnabled(singleStudentSelected &&
-			(m_masterLiveTranscriptsAfterClear.contains(selectedComputer) ||
-			 m_masterStudentTranscripts.value(selectedComputer).isEmpty() == false));
+		bool hasClearedHistory = false;
+		bool hasSavedHistory = false;
+		if (broadcastSelected)
+		{
+			hasClearedHistory = !m_masterLiveTranscriptsAfterClear.isEmpty();
+			for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
+			{
+				if (it.key() != QStringLiteral("__system__") && !it.value().isEmpty())
+				{
+					hasSavedHistory = true;
+					break;
+				}
+			}
+		}
+		else if (singleStudentSelected)
+		{
+			hasClearedHistory = m_masterLiveTranscriptsAfterClear.contains(selectedComputer);
+			hasSavedHistory = !m_masterStudentTranscripts.value(selectedComputer).isEmpty();
+		}
+		m_masterShowHistoryButton->setEnabled((singleStudentSelected || broadcastSelected) &&
+			(hasClearedHistory || hasSavedHistory));
 	}
 }
 

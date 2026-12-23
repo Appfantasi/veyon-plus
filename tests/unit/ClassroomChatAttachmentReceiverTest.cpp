@@ -39,7 +39,6 @@ private Q_SLOTS:
 		QVERIFY(receiver.finish(transferId, &savedPath) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
 		QVERIFY(QFileInfo::exists(savedPath));
-		QVERIFY(QDir::fromNativeSeparators(savedPath).contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
 
 		QFile savedFile(savedPath);
 		QVERIFY(savedFile.open(QIODevice::ReadOnly));
@@ -47,70 +46,35 @@ private Q_SLOTS:
 		QCOMPARE(receiver.activeTransferCount(), 0);
 	}
 
-	void migratesLegacyEnglishFoldersWithoutLosingFiles()
+	void rejectsAttachmentWithModifiedPayload()
 	{
 		QTemporaryDir documents;
 		QVERIFY(documents.isValid());
 
-		const auto oldDirectory = QDir(documents.path()).filePath(
-			QStringLiteral("Veyon Plus/Classroom Chat/Incoming teacher files"));
-		QVERIFY(QDir().mkpath(oldDirectory));
-		QFile oldFile(QDir(oldDirectory).filePath(QStringLiteral("previous.txt")));
-		QVERIFY(oldFile.open(QIODevice::WriteOnly));
-		QCOMPARE(oldFile.write("previous attachment"), qint64(19));
-		oldFile.close();
+		const QByteArray originalPayload("original payload");
+		const QByteArray modifiedPayload("modified payload");
+		QCOMPARE(originalPayload.size(), modifiedPayload.size());
 
-		const QByteArray payload("new attachment");
 		QCryptographicHash hash(QCryptographicHash::Sha256);
-		hash.addData(payload);
+		hash.addData(originalPayload);
 
 		ClassroomChatAttachmentReceiver receiver(documents.path());
 		const auto transferId = QUuid::createUuid();
-		QVERIFY(receiver.begin(transferId, QStringLiteral("new.txt"), payload.size(), hash.result(),
+
+		QVERIFY(receiver.begin(transferId, QStringLiteral("tampered.bin"), originalPayload.size(), hash.result(),
 			ClassroomChatAttachmentReceiver::Destination::IncomingTeacherFiles) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
-		QVERIFY(receiver.append(transferId, 0, payload) ==
+		QVERIFY(receiver.append(transferId, 0, modifiedPayload) ==
 			ClassroomChatAttachmentReceiver::Result::Success);
 
-		QString savedPath;
-		QVERIFY(receiver.finish(transferId, &savedPath) ==
-			ClassroomChatAttachmentReceiver::Result::Success);
-		QVERIFY(QDir::fromNativeSeparators(savedPath).contains(QStringLiteral("Chat Classroom/File ricevuti dal docente")));
-		QVERIFY(QFileInfo::exists(QDir(QFileInfo(savedPath).absolutePath()).filePath(
-			QStringLiteral("previous.txt"))));
-	}
-	void migratesLegacyFilesWhenBothRootsAlreadyExist()
-	{
-		QTemporaryDir documents;
-		QVERIFY(documents.isValid());
+		QVERIFY(receiver.finish(transferId) ==
+			ClassroomChatAttachmentReceiver::Result::HashMismatch);
+		QCOMPARE(receiver.activeTransferCount(), 0);
 
-		const auto localizedRoot = QDir(documents.path()).filePath(QStringLiteral("Veyon Plus/Chat Classroom"));
-		const auto legacyDirectory = QDir(documents.path()).filePath(
+		const auto outputDirectory = QDir(documents.path()).filePath(
 			QStringLiteral("Veyon Plus/Classroom Chat/Incoming teacher files"));
-		QVERIFY(QDir().mkpath(localizedRoot));
-		QVERIFY(QDir().mkpath(legacyDirectory));
-
-		QFile oldFile(QDir(legacyDirectory).filePath(QStringLiteral("from-english.txt")));
-		QVERIFY(oldFile.open(QIODevice::WriteOnly));
-		QCOMPARE(oldFile.write("legacy attachment"), qint64(17));
-		oldFile.close();
-
-		const QByteArray payload("new attachment");
-		QCryptographicHash hash(QCryptographicHash::Sha256);
-		hash.addData(payload);
-		ClassroomChatAttachmentReceiver receiver(documents.path());
-		const auto transferId = QUuid::createUuid();
-		QCOMPARE(receiver.begin(transferId, QStringLiteral("new.txt"), payload.size(), hash.result(),
-			ClassroomChatAttachmentReceiver::Destination::IncomingTeacherFiles),
-			ClassroomChatAttachmentReceiver::Result::Success);
-		QCOMPARE(receiver.append(transferId, 0, payload), ClassroomChatAttachmentReceiver::Result::Success);
-		QString savedPath;
-		QCOMPARE(receiver.finish(transferId, &savedPath), ClassroomChatAttachmentReceiver::Result::Success);
-
-		QVERIFY(QFileInfo::exists(QDir(QFileInfo(savedPath).absolutePath()).filePath(QStringLiteral("from-english.txt"))));
-		QVERIFY(QFileInfo::exists(savedPath));
+		QVERIFY(QDir(outputDirectory).entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty());
 	}
-
 };
 
 

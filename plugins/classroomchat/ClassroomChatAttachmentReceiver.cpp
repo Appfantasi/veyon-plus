@@ -18,7 +18,6 @@ ClassroomChatAttachmentReceiver::~ClassroomChatAttachmentReceiver()
 	cancelAll();
 }
 
-
 bool ClassroomChatAttachmentReceiver::isSafeFileName(const QString& fileName)
 {
 	if (fileName.isEmpty() || fileName.size() > 255 ||
@@ -39,7 +38,6 @@ bool ClassroomChatAttachmentReceiver::isSafeFileName(const QString& fileName)
 	return QFileInfo(fileName).fileName() == fileName;
 }
 
-
 QString ClassroomChatAttachmentReceiver::collisionSafePath(const QString& directory, const QString& fileName)
 {
 	const QFileInfo info(fileName);
@@ -56,7 +54,6 @@ QString ClassroomChatAttachmentReceiver::collisionSafePath(const QString& direct
 	return candidate;
 }
 
-
 ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 	const QUuid& transferId, const QString& fileName, qint64 fileSize,
 	const QByteArray& sha256, Destination destination, const QString& studentFolder)
@@ -70,11 +67,9 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 	}
 
 	QString relativeDirectory;
-	QString legacyRelativeDirectory;
 	if (destination == Destination::IncomingTeacherFiles)
 	{
-		relativeDirectory = QStringLiteral("File ricevuti dal docente");
-		legacyRelativeDirectory = QStringLiteral("Incoming teacher files");
+		relativeDirectory = QStringLiteral("Incoming teacher files");
 	}
 	else
 	{
@@ -82,8 +77,7 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 		{
 			return Result::InvalidMetadata;
 		}
-		relativeDirectory = QDir(QStringLiteral("Consegne degli studenti")).filePath(studentFolder);
-		legacyRelativeDirectory = QDir(QStringLiteral("Student submissions")).filePath(studentFolder);
+		relativeDirectory = QDir(QStringLiteral("Student submissions")).filePath(studentFolder);
 	}
 
 	const auto documents = m_documentsDirectoryOverride.isEmpty()
@@ -94,59 +88,13 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 		return Result::WriteFailed;
 	}
 
-	// Prefer the Italian root, but keep accepting files from installations
-	// that still have the previous English root. If both roots exist, migrate
-	// files from the matching legacy subfolders without overwriting collisions.
-	const auto legacyRoot = QDir(documents).filePath(QStringLiteral("Veyon Plus/Classroom Chat"));
-	const auto localizedRoot = QDir(documents).filePath(QStringLiteral("Veyon Plus/Chat Classroom"));
-	if (!QFileInfo::exists(localizedRoot) && QFileInfo::exists(legacyRoot))
-	{
-		if (!QDir().mkpath(QFileInfo(localizedRoot).absolutePath()) ||
-			!QDir().rename(legacyRoot, localizedRoot))
-		{
-			qWarning() << "Classroom Chat: cannot migrate legacy root" << legacyRoot
-				<< "to" << localizedRoot;
-			return Result::WriteFailed;
-		}
-	}
-
-	const auto directoryPath = QDir(localizedRoot).filePath(relativeDirectory);
-	if (!QDir().mkpath(directoryPath))
-	{
-		qWarning() << "Classroom Chat: cannot create attachment directory" << directoryPath;
-		return Result::WriteFailed;
-	}
-
-	const auto migrateLegacyFiles = [&directoryPath](const QString& sourcePath) {
-		if (!QFileInfo::exists(sourcePath) ||
-			QDir::cleanPath(sourcePath) == QDir::cleanPath(directoryPath))
-		{
-			return true;
-		}
-		const QDir sourceDirectory(sourcePath);
-		const auto files = sourceDirectory.entryInfoList(QDir::Files | QDir::NoDotAndDotDot);
-		for (const auto& sourceFile : files)
-		{
-			const auto targetPath = collisionSafePath(directoryPath, sourceFile.fileName());
-			if (!QFile::rename(sourceFile.absoluteFilePath(), targetPath))
-			{
-				qWarning() << "Classroom Chat: cannot migrate legacy attachment"
-					<< sourceFile.absoluteFilePath() << "to" << targetPath;
-				return false;
-			}
-		}
-		return true;
-	};
-
-	const auto localizedLegacyDirectory = QDir(localizedRoot).filePath(legacyRelativeDirectory);
-	const auto englishRootLegacyDirectory = QDir(legacyRoot).filePath(legacyRelativeDirectory);
-	if (!migrateLegacyFiles(localizedLegacyDirectory) ||
-		!migrateLegacyFiles(englishRootLegacyDirectory))
-	{
-		return Result::WriteFailed;
-	}
-
+	const auto directoryPath = QDir(documents).filePath(
+		QDir(QStringLiteral("Veyon Plus/Classroom Chat")).filePath(relativeDirectory));
 	QDir directory;
+	if (!directory.mkpath(directoryPath))
+	{
+		return Result::WriteFailed;
+	}
 
 	auto transfer = std::make_shared<Transfer>();
 	transfer->expectedSize = fileSize;
@@ -190,7 +138,6 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::begin(
 	return Result::Success;
 }
 
-
 ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::append(
 	const QUuid& transferId, quint32 chunkIndex, const QByteArray& data)
 {
@@ -217,7 +164,6 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::append(
 	++transfer->nextChunkIndex;
 	return Result::Success;
 }
-
 
 ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::finish(
 	const QUuid& transferId, QString* savedPath)
@@ -253,7 +199,6 @@ ClassroomChatAttachmentReceiver::Result ClassroomChatAttachmentReceiver::finish(
 	return Result::Success;
 }
 
-
 bool ClassroomChatAttachmentReceiver::cancel(const QUuid& transferId)
 {
 	const auto it = m_transfers.find(transferId);
@@ -273,7 +218,6 @@ bool ClassroomChatAttachmentReceiver::cancel(const QUuid& transferId)
 	return true;
 }
 
-
 void ClassroomChatAttachmentReceiver::cancelAll()
 {
 	for (auto it = m_transfers.begin(); it != m_transfers.end(); ++it)
@@ -290,19 +234,16 @@ void ClassroomChatAttachmentReceiver::cancelAll()
 	m_transfers.clear();
 }
 
-
 int ClassroomChatAttachmentReceiver::activeTransferCount() const
 {
 	return m_transfers.size();
 }
-
 
 qint64 ClassroomChatAttachmentReceiver::receivedSize(const QUuid& transferId) const
 {
 	const auto it = m_transfers.constFind(transferId);
 	return it == m_transfers.cend() ? -1 : it.value()->receivedSize;
 }
-
 
 qint64 ClassroomChatAttachmentReceiver::expectedSize(const QUuid& transferId) const
 {

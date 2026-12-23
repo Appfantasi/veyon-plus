@@ -113,3 +113,6 @@ set(ULTRAVNC_COMPILER_FLAGS "-Wno-comments -Wno-attributes -Wno-write-strings -W
 
 set_source_files_properties(${ultravnc_C_SOURCES} PROPERTIES COMPILE_FLAGS "${ULTRAVNC_COMPILER_FLAGS}")
 set_source_files_properties(${ultravnc_CXX_SOURCES} PROPERTIES COMPILE_FLAGS "${ULTRAVNC_COMPILER_FLAGS} -Wno-terminate -Wno-conversion-null")
+
+# Keep legacy UltraVNC K&R definitions as warnings, not build-stopping errors.
+set_property(SOURCE ${ultravnc_DIR}/common/d3des.c APPEND PROPERTY COMPILE_OPTIONS "-Wno-error=old-style-definition")

@@ -175,7 +175,10 @@ private:
 	bool persistMasterHelpRequests();
 	bool persistStudentHelpRequestIds();
 	bool removeStudentHelpRequestId(const QUuid& requestId);
-	void appendStudentMessage(const QString& sender, const QString& text);
+	void appendStudentMessage(const QString& sender, const QString& text,
+							 const QUuid& deliveryMessageId = QUuid{}, const QString& deliveryStatus = QString());
+	void refreshStudentTranscript();
+	void updateStudentMessageDeliveryStatus(const QUuid& messageId, const QString& deliveryStatus);
 	void sendTeacherMessage();
 	void sendTeacherAttachment();
 	void sendNextTeacherAttachmentChunk(const QUuid& transferId);

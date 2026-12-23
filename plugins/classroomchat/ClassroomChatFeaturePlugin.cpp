@@ -2003,14 +2003,11 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 
 	{
 		m_pendingStudentDeliveryReceipts.insert(messageId);
-		appendStudentMessage(tr("Tu"), text);
-		appendStudentMessage(tr("Consegna"), tr("Inviato"));
+		appendStudentMessage(tr("Tu"), text, messageId, QStringLiteral("S"));
 		m_studentInput->clear();
 		QTimer::singleShot(15000, this, [this, messageId]() {
 			if (m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
-			{
-				appendStudentMessage(tr("Consegna"), tr("Non consegnato (nessuna conferma)"));
-			}
+				updateStudentMessageDeliveryStatus(messageId, QStringLiteral("F"));
 		});
 	}
 }
@@ -2545,7 +2542,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 		lines = filteredLines;
 	}
 	QStringList htmlLines;
-	const auto deliveryMarkerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
+	const QString deliveryMarkerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
 	for (const auto& line : std::as_const(lines))
 	{
 		// Hide the old standalone delivery rows from transcripts saved by earlier builds.
@@ -3027,24 +3024,77 @@ bool ClassroomChatFeaturePlugin::persistStudentHelpRequestIds()
 }
 
 
-void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, const QString& text)
+void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, const QString& text,
+													 const QUuid& deliveryMessageId, const QString& deliveryStatus)
 {
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 	auto history = settings.value(studentHistorySettingsKey()).toStringList();
 	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-	const auto entry = formatChatHistoryEntry(timestamp, sender, text);
+	auto entry = formatChatHistoryEntry(timestamp, sender, text);
+	if (!deliveryMessageId.isNull() && (deliveryStatus == QStringLiteral("S") ||
+		deliveryStatus == QStringLiteral("R") || deliveryStatus == QStringLiteral("F")))
+		entry += QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:%2").arg(deliveryMessageId.toString(QUuid::WithoutBraces), deliveryStatus);
 	history.append(entry);
-	while (history.size() > 500)
-	{
-		history.removeFirst();
-	}
+	while (history.size() > 500) history.removeFirst();
 	settings.setValue(studentHistorySettingsKey(), history);
 	settings.sync();
-	if (settings.status() != QSettings::NoError)
+	if (settings.status() != QSettings::NoError) qWarning() << "Classroom Chat: unable to persist student transcript settings.";
+	refreshStudentTranscript();
+}
+
+
+void ClassroomChatFeaturePlugin::refreshStudentTranscript()
+{
+	if (m_studentTranscript == nullptr) return;
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	const auto history = settings.value(studentHistorySettingsKey()).toStringList();
+	const QString markerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
+	QStringList htmlLines;
+	for (const auto& line : history)
 	{
-		qWarning() << "Classroom Chat: unable to persist student transcript settings.";
+		if (line.contains(QStringLiteral("] [Consegna] Inviato")) ||
+			line.contains(QStringLiteral("] [Consegna] Ricevuto dal docente")) ||
+			line.contains(QStringLiteral("] [Consegna] Non consegnato"))) continue;
+		const auto markerPosition = line.indexOf(markerPrefix);
+		const auto visibleText = markerPosition >= 0 ? line.left(markerPosition) : line;
+		auto htmlLine = visibleText.toHtmlEscaped();
+		if (markerPosition >= 0)
+		{
+			const auto markerData = line.mid(markerPosition + markerPrefix.size());
+			const auto status = markerData.section(QLatin1Char(':'), 1, 1);
+			if (status == QStringLiteral("S") || status == QStringLiteral("R") || status == QStringLiteral("F"))
+				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>").arg(tr("Inviato"));
+			if (status == QStringLiteral("R"))
+				htmlLine += QStringLiteral("<span title='%1' style='color:#2EAD62;font-size:10pt;'>●</span>").arg(tr("Ricevuto dal docente"));
+			else if (status == QStringLiteral("F"))
+				htmlLine += QStringLiteral("<span title='%1' style='color:#D64545;font-size:10pt;'>●</span>").arg(tr("Non consegnato"));
+		}
+		htmlLines.append(htmlLine);
 	}
-	appendPlainText(m_studentTranscript, entry);
+	m_studentTranscript->setHtml(htmlLines.join(QStringLiteral("<br/>")));
+	m_studentTranscript->setToolTip(tr("Pallino blu: messaggio inviato. Pallino verde: messaggio ricevuto."));
+	m_studentTranscript->moveCursor(QTextCursor::End);
+}
+
+
+void ClassroomChatFeaturePlugin::updateStudentMessageDeliveryStatus(const QUuid& messageId, const QString& deliveryStatus)
+{
+	if (messageId.isNull() || (deliveryStatus != QStringLiteral("R") && deliveryStatus != QStringLiteral("F"))) return;
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	auto history = settings.value(studentHistorySettingsKey()).toStringList();
+	const QString marker = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:%1:").arg(messageId.toString(QUuid::WithoutBraces));
+	bool changed = false;
+	for (auto& line : history)
+	{
+		const auto position = line.indexOf(marker);
+		if (position >= 0) { line = line.left(position) + marker + deliveryStatus; changed = true; }
+	}
+	if (changed)
+	{
+		settings.setValue(studentHistorySettingsKey(), history);
+		settings.sync();
+		refreshStudentTranscript();
+	}
 }
 
 
@@ -3122,8 +3172,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	}
 	if (savedStudentHistory.isEmpty() == false)
 	{
-		m_studentTranscript->setPlainText(savedStudentHistory.join(QLatin1Char('\n')));
-		m_studentTranscript->moveCursor(QTextCursor::End);
+		refreshStudentTranscript();
 	}
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
@@ -4574,11 +4623,12 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 					explanation = tr("il docente non riconosce questa conversazione. Riapri la chat.");
 				else
 					explanation = tr("il messaggio non è stato inoltrato al docente.");
-				appendStudentMessage(tr("Consegna"), tr("Non consegnato: %1").arg(explanation));
+				updateStudentMessageDeliveryStatus(messageId, QStringLiteral("F"));
+				appendStudentMessage(tr("Sistema"), tr("Il messaggio non è stato consegnato: %1").arg(explanation));
 			}
 			else
 			{
-				appendStudentMessage(tr("Consegna"), tr("Ricevuto dal docente"));
+				updateStudentMessageDeliveryStatus(messageId, QStringLiteral("R"));
 			}
 		}
 		return true;
@@ -4787,7 +4837,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		{
 			const auto text = boundedMessage(message.argument(Argument::Text).toString());
 			const bool wasHidden = m_studentDialog && m_studentDialog->isHidden();
-			appendStudentMessage(tr("Docente"), text);
+			appendStudentMessage(tr("Docente"), text, message.argument(Argument::MessageId).toUuid(), QStringLiteral("R"));
 			const auto messageId = message.argument(Argument::MessageId).toUuid();
 			if (!messageId.isNull() && m_worker)
 			{

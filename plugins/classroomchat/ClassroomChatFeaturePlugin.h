@@ -206,6 +206,8 @@ private:
 	QPointer<QPushButton> m_masterCloseButton;
 	QPointer<QPushButton> m_masterReopenButton;
 	QPointer<QPushButton> m_masterExportButton;
+	QPointer<QPushButton> m_masterOpenAttachmentFolderButton;
+	QString m_masterLastReceivedAttachmentDirectory;
 	QPointer<QPushButton> m_masterDisableClassChatButton;
 	QPointer<QPushButton> m_masterEnableClassChatButton;
 	QPointer<QListWidget> m_masterAttachmentMonitor;
@@ -242,6 +244,8 @@ private:
 	QPointer<QPushButton> m_studentSendButton;
 	QPointer<QPushButton> m_studentHelpButton;
 	QPointer<QPushButton> m_studentAttachButton;
+	QPointer<QPushButton> m_studentOpenAttachmentFolderButton;
+	QString m_studentLastReceivedAttachmentDirectory;
 	QUuid m_studentConversationId;
 	VeyonWorkerInterface* m_worker{nullptr};
 	QSystemTrayIcon* m_studentTrayIcon{nullptr};

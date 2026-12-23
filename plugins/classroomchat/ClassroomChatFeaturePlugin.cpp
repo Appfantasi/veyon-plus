@@ -4,6 +4,7 @@
 #include <utility>
 
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDateTime>
 #include <QDate>
 #include <QTimer>
@@ -38,6 +39,7 @@
 #include <QPushButton>
 #include <QTextCursor>
 #include <QVBoxLayout>
+#include <QUrl>
 
 #include "ClassroomChatFeaturePlugin.h"
 #include "FeatureWorkerManager.h"
@@ -559,8 +561,12 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto sendButton = new QPushButton(tr("Invia"), dialog);
 	auto attachmentButton = new QPushButton(tr("Allega"), dialog);
 	attachmentButton->setToolTip(tr("Invia un file al PC studente o ai PC selezionati"));
+	auto openAttachmentFolderButton = new QPushButton(tr("Apri cartella file"), dialog);
+	openAttachmentFolderButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirOpenIcon));
+	openAttachmentFolderButton->setEnabled(QFileInfo(m_masterLastReceivedAttachmentDirectory).isDir());
 	inputLayout->addWidget(input, 1);
 	inputLayout->addWidget(attachmentButton);
+	inputLayout->addWidget(openAttachmentFolderButton);
 	inputLayout->addWidget(sendButton);
 	layout->addLayout(inputLayout);
 
@@ -588,6 +594,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterAttachmentMonitor = attachmentMonitor;
 	m_masterInput = input;
 	m_masterSendButton = sendButton;
+	m_masterOpenAttachmentFolderButton = openAttachmentFolderButton;
 	m_masterPauseButton = pauseButton;
 	m_masterResumeButton = resumeButton;
 	m_masterCloseButton = closeButton;
@@ -802,6 +809,12 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(attachmentButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherAttachment);
+	connect(openAttachmentFolderButton, &QPushButton::clicked, this, [this]() {
+		if (QFileInfo(m_masterLastReceivedAttachmentDirectory).isDir())
+		{
+			QDesktopServices::openUrl(QUrl::fromLocalFile(m_masterLastReceivedAttachmentDirectory));
+		}
+	});
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(pauseButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(true); });
 	connect(resumeButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(false); });
@@ -2855,12 +2868,16 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	input->setPlaceholderText(tr("Scrivi al docente..."));
 	auto sendButton = new QPushButton(tr("Invia"), dialog);
 	auto attachButton = new QPushButton(tr("Allega"), dialog);
+	auto openFolderButton = new QPushButton(tr("Apri cartella file"), dialog);
+	openFolderButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirOpenIcon));
+	openFolderButton->setEnabled(QFileInfo(m_studentLastReceivedAttachmentDirectory).isDir());
 	auto helpButton = new QPushButton(tr("Chiedi aiuto"), dialog);
 	m_studentHelpButton = helpButton;
 	m_studentAttachButton = attachButton;
 	inputLayout->addWidget(input, 1);
 	inputLayout->addWidget(sendButton);
 	inputLayout->addWidget(attachButton);
+	inputLayout->addWidget(openFolderButton);
 	inputLayout->addWidget(helpButton);
 	layout->addLayout(inputLayout);
 
@@ -2869,6 +2886,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentInput = input;
 	m_studentSendButton = sendButton;
 	m_studentHelpButton = helpButton;
+	m_studentOpenAttachmentFolderButton = openFolderButton;
 	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false);
 	helpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 	attachButton->setEnabled(m_worker != nullptr && !m_studentConversationId.isNull() && !m_studentConversationSuspended && !m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled && !m_studentWritingBlocked && !m_studentRepliesBlocked);
@@ -2906,6 +2924,12 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(helpButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentHelpRequest);
 	connect(attachButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentAttachment);
+	connect(openFolderButton, &QPushButton::clicked, this, [this]() {
+		if (QFileInfo(m_studentLastReceivedAttachmentDirectory).isDir())
+		{
+			QDesktopServices::openUrl(QUrl::fromLocalFile(m_studentLastReceivedAttachmentDirectory));
+		}
+	});
 	// Keep one chat window for the entire worker session. Closing the window
 	// hides it without ending the conversation or destroying its transcript.
 	if (m_studentTrayIcon == nullptr)
@@ -3128,8 +3152,22 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 				.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
 				.addArgument(Argument::Status, result == ClassroomChatAttachmentReceiver::Result::Success ? QStringLiteral("SAVED") : QStringLiteral("ERROR_SAVE"))
 				.addArgument(Argument::FileName, result == ClassroomChatAttachmentReceiver::Result::Success ? QFileInfo(savedPath).fileName() : QString()));
-			appendMasterMessage(computerName, tr("Allegato studente"), result == ClassroomChatAttachmentReceiver::Result::Success
-				? tr("File ricevuto: %1.").arg(QFileInfo(savedPath).fileName()) : tr("Ricezione non riuscita."));
+			if (result == ClassroomChatAttachmentReceiver::Result::Success)
+			{
+				const auto fileName = QFileInfo(savedPath).fileName();
+				m_masterLastReceivedAttachmentDirectory = QFileInfo(savedPath).absolutePath();
+				if (m_masterOpenAttachmentFolderButton)
+				{
+					m_masterOpenAttachmentFolderButton->setEnabled(true);
+				}
+				appendMasterMessage(computerName, tr("Allegato studente"),
+					tr("File ricevuto: %1. Premi «Apri cartella file» per aprire la cartella di destinazione.")
+						.arg(fileName));
+			}
+			else
+			{
+				appendMasterMessage(computerName, tr("Allegato studente"), tr("Ricezione non riuscita."));
+			}
 			m_masterStudentAttachmentComputers.remove(transferId);
 			startNextQueuedStudentAttachment();
 			return true;
@@ -4355,6 +4393,28 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 			!m_studentTeacherMessagesBlocked
 			? m_attachmentReceiver.finish(transferId, &savedPath)
 			: ClassroomChatAttachmentReceiver::Result::UnknownTransfer;
+		if (result == ClassroomChatAttachmentReceiver::Result::Success)
+		{
+			const auto fileName = QFileInfo(savedPath).fileName();
+			m_studentLastReceivedAttachmentDirectory = QFileInfo(savedPath).absolutePath();
+			if (m_studentOpenAttachmentFolderButton)
+			{
+				m_studentOpenAttachmentFolderButton->setEnabled(true);
+			}
+			const bool wasHidden = m_studentDialog && m_studentDialog->isHidden();
+			appendStudentMessage(tr("Allegato del docente"),
+				tr("File ricevuto: %1. Premi «Apri cartella file» per aprire la cartella di destinazione.")
+					.arg(fileName));
+			if (wasHidden && m_studentTrayIcon)
+			{
+				m_studentTrayIcon->showMessage(tr("File ricevuto dal docente"), fileName,
+					QSystemTrayIcon::Information, 5000);
+			}
+		}
+		else
+		{
+			appendStudentMessage(tr("Allegato del docente"), tr("Ricezione del file non riuscita."));
+		}
 		worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
 			.addArgument(Argument::ConversationId, conversationId)
 			.addArgument(Argument::TransferId, transferId)

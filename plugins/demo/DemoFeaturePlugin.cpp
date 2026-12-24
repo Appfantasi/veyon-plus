@@ -574,7 +574,26 @@ void DemoFeaturePlugin::updateFeatures()
 		}
 	}
 
-	m_features = m_staticFeatures + m_screenSelectionFeatures;
+	FeatureList audioOptionFeatures;
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	auto audioFlags = Feature::Flag::Option | Feature::Flag::Master;
+	if (m_systemAudioEnabled)
+	{
+		audioFlags |= Feature::Flag::Checked;
+	}
+	audioOptionFeatures.append(Feature{
+		QStringLiteral("DemoSystemAudio"),
+		audioFlags,
+		Feature::Uid("fb9e6d44-b3b2-4a80-81c6-bc59d0a6d9fc"),
+		m_demoFeature.uid(),
+		tr("System audio"),
+		{},
+		tr("Transmit audio from the source computer to all computers during the Demo."),
+		{}
+	});
+#endif
+
+	m_features = m_staticFeatures + audioOptionFeatures + m_screenSelectionFeatures;
 
 	const auto master = VeyonCore::instance()->findChild<VeyonMasterInterface*>();
 	if (master)

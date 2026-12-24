@@ -13,8 +13,7 @@
 namespace
 {
 constexpr int SampleRate = 48000;
-constexpr int DecoderChannels = 1;
-constexpr int OutputChannels = 2;
+constexpr int Channels = 2;
 constexpr int MaximumSamplesPerPacket = 5760;
 }
 
@@ -38,7 +37,7 @@ bool DemoAudioPlayer::start()
 	stop();
 
 	int opusError = OPUS_OK;
-	m_decoder = opus_decoder_create(SampleRate, DecoderChannels, &opusError);
+	m_decoder = opus_decoder_create(SampleRate, Channels, &opusError);
 	if (m_decoder == nullptr || opusError != OPUS_OK)
 	{
 		qWarning() << "Veyon Demo: Opus decoder initialization failed:"
@@ -57,7 +56,7 @@ bool DemoAudioPlayer::start()
 
 	QAudioFormat format;
 	format.setSampleRate(SampleRate);
-	format.setChannelCount(OutputChannels);
+	format.setChannelCount(Channels);
 	format.setSampleFormat(QAudioFormat::Int16);
 	if (!device.isFormatSupported(format))
 	{
@@ -86,7 +85,7 @@ bool DemoAudioPlayer::playPacket(const QByteArray& packet)
 		return false;
 	}
 
-	std::array<opus_int16, MaximumSamplesPerPacket * DecoderChannels> decoded{};
+	std::array<opus_int16, MaximumSamplesPerPacket * Channels> decoded{};
 	const int samples = opus_decode(
 		m_decoder,
 		reinterpret_cast<const unsigned char*>(packet.constData()),
@@ -101,15 +100,8 @@ bool DemoAudioPlayer::playPacket(const QByteArray& packet)
 		return false;
 	}
 
-	std::array<opus_int16, MaximumSamplesPerPacket * OutputChannels> stereo{};
-	for (int i = 0; i < samples; ++i)
-	{
-		stereo[i * OutputChannels] = decoded[i];
-		stereo[i * OutputChannels + 1] = decoded[i];
-	}
-
-	const auto byteCount = samples * OutputChannels * static_cast<int>(sizeof(opus_int16));
-	const char* bytes = reinterpret_cast<const char*>(stereo.data());
+	const auto byteCount = samples * Channels * static_cast<int>(sizeof(opus_int16));
+	const char* bytes = reinterpret_cast<const char*>(decoded.data());
 	if (m_output->write(bytes, byteCount) != byteCount)
 	{
 		qWarning() << "Veyon Demo: audio output buffer is full";

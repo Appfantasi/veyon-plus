@@ -13,6 +13,10 @@ inline Feature::Uid featureUid()
 	return Feature::Uid("b6e96a4e-6a5a-45e1-b4e8-a3a762b512fa");
 }
 
+inline constexpr quint32 StreamMagic = 0x56444131; // "VDA1"
+inline constexpr quint16 AudioPortOffset = 1000;
+inline constexpr quint16 MaximumPacketSize = 4000;
+
 enum class Command : qint32
 {
 	AudioPacket = 100

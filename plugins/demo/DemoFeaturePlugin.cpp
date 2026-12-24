@@ -665,7 +665,9 @@ void DemoFeaturePlugin::controlDemoServer()
 		sendFeatureMessage(FeatureMessage{m_demoServerFeature.uid(), FeatureCommand::StartDemoServer}
 							   .addArgument(Argument::DemoAccessToken, demoAccessToken)
 							   .addArgument(Argument::VncServerPortOffset, vncServerPortOffset)
-							   .addArgument(Argument::DemoServerPort, demoServerPort),
+							   .addArgument(Argument::DemoServerPort, demoServerPort)
+							   .addArgument(Argument::DemoAudioEnabled,
+											demoServerArguments.value(argToString(Argument::DemoAudioEnabled), m_systemAudioEnabled).toBool()),
 						   demoServerControlInterfaces);
 	}
 	else

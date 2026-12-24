@@ -433,6 +433,13 @@ public:
     ~WebcamPreviewDialog() override
     {
         stopCamera();
+#ifdef Q_OS_WIN
+        for (QWindow* wrapper : std::as_const(m_foreignWindowWrappers))
+        {
+            delete wrapper;
+        }
+        m_foreignWindowWrappers.clear();
+#endif
     }
 
 public:
@@ -584,7 +591,7 @@ private:
                 return TRUE;
             }
 
-            std::wstring title(static_cast<size_t>(titleLength) + 1, L'\\0');
+            std::wstring title(static_cast<size_t>(titleLength) + 1, L'\0');
             const int copied = GetWindowTextW(hwnd, title.data(), titleLength + 1);
             if (copied <= 0)
             {

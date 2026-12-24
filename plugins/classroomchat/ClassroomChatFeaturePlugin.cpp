@@ -932,6 +932,31 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 				}
 			}
 		}
+		else if (computerName == QStringLiteral("__roster_selected__"))
+		{
+			if (m_masterRoster == nullptr)
+			{
+				return;
+			}
+			const auto selectedItems = m_masterRoster->selectedItems();
+			if (selectedItems.isEmpty())
+			{
+				return;
+			}
+			for (const auto* item : selectedItems)
+			{
+				if (item == nullptr)
+				{
+					continue;
+				}
+				const auto selectedComputer = item->data(Qt::UserRole).toString();
+				if (!selectedComputer.isEmpty())
+				{
+					// Clear only this PC's visible transcript; its saved history is preserved.
+					m_masterLiveTranscriptsAfterClear.insert(selectedComputer, QStringList{});
+				}
+			}
+		}
 		else if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
 		{
 			return;
@@ -954,6 +979,25 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		if (computerName == QStringLiteral("__all_selected__"))
 		{
 			m_masterLiveTranscriptsAfterClear.clear();
+		}
+		else if (computerName == QStringLiteral("__roster_selected__"))
+		{
+			if (m_masterRoster == nullptr)
+			{
+				return;
+			}
+			const auto selectedItems = m_masterRoster->selectedItems();
+			if (selectedItems.isEmpty())
+			{
+				return;
+			}
+			for (const auto* item : selectedItems)
+			{
+				if (item)
+				{
+					m_masterLiveTranscriptsAfterClear.remove(item->data(Qt::UserRole).toString());
+				}
+			}
 		}
 		else if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
 		{
@@ -2454,6 +2498,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 
 	const auto selectedComputer = m_masterStudentSelector
 		? m_masterStudentSelector->currentData().toString() : QString();
+	const bool rosterSelection = selectedComputer == QStringLiteral("__roster_selected__");
 	QStringList lines;
 	if (selectedComputer == QStringLiteral("__all_selected__") || selectedComputer.isEmpty())
 	{
@@ -2483,6 +2528,49 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 				else
 				{
 					aggregateEntries.append(qMakePair(QString(), QStringLiteral("[%1] %2").arg(it.key(), entry)));
+				}
+			}
+		}
+		std::stable_sort(aggregateEntries.begin(), aggregateEntries.end(),
+			[](const QPair<QString, QString>& left, const QPair<QString, QString>& right) {
+				if (left.first.isEmpty()) return false;
+				if (right.first.isEmpty()) return true;
+				return left.first < right.first;
+			});
+		for (const auto& entry : std::as_const(aggregateEntries))
+		{
+			lines.append(entry.second);
+		}
+	}
+	else if (rosterSelection && m_masterRoster)
+	{
+		QList<QPair<QString, QString>> aggregateEntries;
+		for (const auto* item : m_masterRoster->selectedItems())
+		{
+			if (item == nullptr)
+			{
+				continue;
+			}
+			const auto computerName = item->data(Qt::UserRole).toString();
+			if (computerName.isEmpty())
+			{
+				continue;
+			}
+			const auto savedEntries = m_masterStudentTranscripts.value(computerName);
+			const auto visibleEntries = m_masterLiveTranscriptsAfterClear.contains(computerName)
+				? m_masterLiveTranscriptsAfterClear.value(computerName) : savedEntries;
+			for (const auto& entry : visibleEntries)
+			{
+				if (entry.startsWith(QLatin1Char('[')) && entry.size() >= 21)
+				{
+					const auto timestamp = entry.mid(1, 19);
+					aggregateEntries.append(qMakePair(timestamp,
+						QStringLiteral("%1 [%2]%3").arg(entry.left(21), computerName, entry.mid(21))));
+				}
+				else
+				{
+					aggregateEntries.append(qMakePair(QString(),
+						QStringLiteral("[%1] %2").arg(computerName, entry)));
 				}
 			}
 		}
@@ -2625,7 +2713,8 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	m_masterTranscript->moveCursor(QTextCursor::End);
 
 	const bool broadcastSelected = selectedComputer == QStringLiteral("__all_selected__");
-	const bool rosterSelection = selectedComputer == QStringLiteral("__roster_selected__");
+	const bool rosterHasSelection = rosterSelection && m_masterRoster &&
+		!m_masterRoster->selectedItems().isEmpty();
 	const bool singleStudentSelected = selectedComputer.isEmpty() == false &&
 		broadcastSelected == false && rosterSelection == false;
 	bool rosterHasActiveTarget = false;
@@ -2698,7 +2787,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	}
 	if (m_masterClearTranscriptButton)
 	{
-		m_masterClearTranscriptButton->setEnabled(singleStudentSelected || broadcastSelected);
+		m_masterClearTranscriptButton->setEnabled(singleStudentSelected || broadcastSelected || rosterHasSelection);
 	}
 	if (m_masterShowHistoryButton)
 	{
@@ -2721,7 +2810,26 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 			hasClearedHistory = m_masterLiveTranscriptsAfterClear.contains(selectedComputer);
 			hasSavedHistory = !m_masterStudentTranscripts.value(selectedComputer).isEmpty();
 		}
-		m_masterShowHistoryButton->setEnabled((singleStudentSelected || broadcastSelected) &&
+		else if (rosterHasSelection)
+		{
+			for (const auto* item : m_masterRoster->selectedItems())
+			{
+				if (item == nullptr)
+				{
+					continue;
+				}
+				const auto computerName = item->data(Qt::UserRole).toString();
+				hasClearedHistory = hasClearedHistory ||
+					m_masterLiveTranscriptsAfterClear.contains(computerName);
+				hasSavedHistory = hasSavedHistory ||
+					!m_masterStudentTranscripts.value(computerName).isEmpty();
+				if (hasClearedHistory && hasSavedHistory)
+				{
+					break;
+				}
+			}
+		}
+		m_masterShowHistoryButton->setEnabled((singleStudentSelected || broadcastSelected || rosterHasSelection) &&
 			(hasClearedHistory || hasSavedHistory));
 	}
 }

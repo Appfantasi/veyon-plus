@@ -10,7 +10,7 @@ namespace DemoAudioProtocol
 {
 inline Feature::Uid featureUid()
 {
-	return Feature::Uid("6f4cd922-b63e-40bf-9451-536065c7cdf9");
+	return Feature::Uid("b6e96a4e-6a5a-45e1-b4e8-a3a762b512fa");
 }
 
 enum class Command : qint32

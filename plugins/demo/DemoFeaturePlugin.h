@@ -34,7 +34,8 @@ public:
 		ViewportY,
 		ViewportWidth,
 		ViewportHeight,
-		VncServerPortOffset
+		VncServerPortOffset,
+		DemoAudioEnabled
 	};
 	Q_ENUM(Argument)
 

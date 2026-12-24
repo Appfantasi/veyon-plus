@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - feature/webcam-plugin-4.11.7.7
+      - feature/native-demo-audio
 
 concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}
@@ -128,6 +129,7 @@ jobs:
 
           $installerFiles = @(Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*win*')
           $pluginFiles = @(
+            (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\demo.dll'),
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\webcam.dll'),
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\classroomchat.dll')
           ) | ForEach-Object {
@@ -135,7 +137,7 @@ jobs:
             Get-Item -LiteralPath $_
           }
           $files = @($installerFiles) + @($pluginFiles)
-          if ($files.Count -lt 3) { throw 'Non sono stati individuati tutti gli artefatti da analizzare.' }
+          if ($files.Count -lt 4) { throw 'Non sono stati individuati installer e tutti e tre i DLL da analizzare.' }
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
           "Files found: $($files.Count)" | Add-Content -Path $report
@@ -176,6 +178,13 @@ jobs:
         with:
           name: veyon-plus-windows-x64
           path: veyon-*win*
+          if-no-files-found: error
+
+      - name: Upload standalone native Demo plugin DLL
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Plus-Native-Demo-Audio-Plugin-Windows-x64
+          path: veyon-plus-plugin-dlls/demo.dll
           if-no-files-found: error
 
       - name: Upload standalone Webcam plugin DLL

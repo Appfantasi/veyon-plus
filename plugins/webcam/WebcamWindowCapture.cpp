@@ -175,10 +175,8 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
     EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
         auto* context = reinterpret_cast<EnumerationContext*>(parameter);
 
-        // EnumWindows already returns top-level windows. Keep this list
-        // intentionally broad: unlike QWindowCapture, WGC can create its
-        // capture item directly from the HWND, so Qt's extra eligibility
-        // filters must not hide normal application windows.
+        // WGC captures a top-level HWND directly. Keep visible app windows
+        // even when an application uses a custom caption or no caption text.
         if (!IsWindow(window) ||
             !IsWindowVisible(window) ||
             IsIconic(window) ||
@@ -194,20 +192,6 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
             return TRUE;
         }
 
-        const int titleLength = GetWindowTextLengthW(window);
-        if (titleLength <= 0)
-        {
-            return TRUE;
-        }
-
-        std::wstring title(static_cast<size_t>(titleLength) + 1, L'\0');
-        const int copied = GetWindowTextW(window, title.data(), titleLength + 1);
-        if (copied <= 0)
-        {
-            return TRUE;
-        }
-        title.resize(static_cast<size_t>(copied));
-
         RECT rectangle{};
         if (!GetWindowRect(window, &rectangle) ||
             rectangle.right <= rectangle.left ||
@@ -216,13 +200,81 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
             return TRUE;
         }
 
+        std::wstring title;
+        const int titleLength = GetWindowTextLengthW(window);
+        if (titleLength > 0)
+        {
+            title.resize(static_cast<size_t>(titleLength) + 1);
+            const int copied = GetWindowTextW(
+                window, title.data(), static_cast<int>(title.size()));
+            if (copied > 0)
+            {
+                title.resize(static_cast<size_t>(copied));
+            }
+            else
+            {
+                title.clear();
+            }
+        }
+
+        wchar_t classBuffer[256]{};
+        const int classLength = GetClassNameW(window, classBuffer, 256);
+        const QString className = classLength > 0
+            ? QString::fromWCharArray(classBuffer, classLength).trimmed()
+            : QString();
+
+        QString processName;
+        HANDLE process = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+        if (process)
+        {
+            std::wstring processPath(32768, L'\0');
+            DWORD pathLength = static_cast<DWORD>(processPath.size());
+            if (QueryFullProcessImageNameW(
+                    process, 0, processPath.data(), &pathLength))
+            {
+                processPath.resize(static_cast<size_t>(pathLength));
+                const size_t separator = processPath.find_last_of(L"\/");
+                processName = QString::fromStdWString(
+                    processPath.substr(separator == std::wstring::npos ? 0 : separator + 1));
+            }
+            CloseHandle(process);
+        }
+
+        QString displayName = QString::fromStdWString(title).trimmed();
+        const bool explorerWindow =
+            processName.compare(QStringLiteral("explorer.exe"), Qt::CaseInsensitive) == 0 &&
+            (className.compare(QStringLiteral("CabinetWClass"), Qt::CaseInsensitive) == 0 ||
+             className.compare(QStringLiteral("ExploreWClass"), Qt::CaseInsensitive) == 0);
+
+        if (explorerWindow && displayName.isEmpty())
+        {
+            displayName = QObject::tr("Esplora file");
+        }
+        else if (displayName.isEmpty())
+        {
+            if (!processName.isEmpty() && !className.isEmpty())
+            {
+                displayName = QStringLiteral("%1 — %2").arg(processName, className);
+            }
+            else if (!processName.isEmpty())
+            {
+                displayName = processName;
+            }
+            else if (!className.isEmpty())
+            {
+                displayName = className;
+            }
+            else
+            {
+                displayName = QObject::tr("Finestra senza titolo (PID %1)").arg(processId);
+            }
+        }
+
         WebcamCaptureWindow entry;
         entry.handle = reinterpret_cast<quintptr>(window);
-        entry.title = QString::fromStdWString(title).trimmed();
-        if (!entry.title.isEmpty())
-        {
-            context->windows.append(std::move(entry));
-        }
+        entry.title = displayName;
+        context->windows.append(std::move(entry));
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
 
@@ -243,7 +295,6 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
 
     return context.windows;
 }
-
 bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
 {
     stop();

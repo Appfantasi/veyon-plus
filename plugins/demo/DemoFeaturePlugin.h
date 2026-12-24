@@ -84,6 +84,9 @@ public:
 	bool controlFeature(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
 						const ComputerControlInterfaceList& computerControlInterfaces) override;
 
+	bool handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+							  const FeatureMessage& message) override;
+
 	bool startFeature(VeyonMasterInterface& master, const Feature& feature,
 					  const ComputerControlInterfaceList& computerControlInterfaces) override;
 

@@ -41,6 +41,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dwmapi.h>
 #include <string>
 #endif
 #include <QPainter>
@@ -562,11 +563,21 @@ private:
         }
         m_foreignWindowWrappers.clear();
 
-        QList<QPair<HWND, QString>> candidates;
+        struct WindowScan
+        {
+            QList<QPair<HWND, QString>> candidates;
+            QStringList rejected;
+            int enumerated = 0;
+            int invalidCaptureCount = 0;
+            QStringList qtRejected;
+        };
+        WindowScan scan;
+
+        // Mirror Qt's own Windows eligibility checks so that diagnostic
+        // results distinguish OS-ineligible windows from Qt capture failures.
         EnumWindows([](HWND hwnd, LPARAM parameter) -> BOOL {
-            auto* windows = reinterpret_cast<QList<QPair<HWND, QString>>*>(parameter);
-            if (!IsWindow(hwnd) || !IsWindowVisible(hwnd) ||
-                hwnd == GetDesktopWindow() || hwnd == GetShellWindow())
+            auto* result = reinterpret_cast<WindowScan*>(parameter);
+            if (!IsWindow(hwnd) || hwnd == GetDesktopWindow())
             {
                 return TRUE;
             }
@@ -577,27 +588,88 @@ private:
             {
                 return TRUE;
             }
+            ++result->enumerated;
 
             const int titleLength = GetWindowTextLengthW(hwnd);
-            if (titleLength <= 0)
+            std::wstring titleBuffer(static_cast<size_t>(qMax(titleLength, 0)) + 1, L'\\0');
+            const int copied = titleLength > 0
+                ? GetWindowTextW(hwnd, titleBuffer.data(), titleLength + 1) : 0;
+            if (copied > 0)
             {
-                return TRUE;
+                titleBuffer.resize(static_cast<size_t>(copied));
+            }
+            else
+            {
+                titleBuffer.clear();
+            }
+            QString title = QString::fromStdWString(titleBuffer).trimmed();
+
+            wchar_t classBuffer[256] = {};
+            const int classLength = GetClassNameW(hwnd, classBuffer,
+                                                   static_cast<int>(sizeof(classBuffer) / sizeof(classBuffer[0])));
+            const QString className = classLength > 0
+                ? QString::fromWCharArray(classBuffer, classLength)
+                : QStringLiteral("classe sconosciuta");
+            if (title.isEmpty())
+            {
+                title = QStringLiteral("[senza titolo: %1]").arg(className);
             }
 
-            std::wstring title(static_cast<size_t>(titleLength) + 1, L'\0');
-            const int copied = GetWindowTextW(hwnd, title.data(), titleLength + 1);
-            if (copied <= 0)
-            {
+            const auto reject = [result, &title](const QString& reason) {
+                result->rejected.append(title + QStringLiteral(" — ") + reason);
                 return TRUE;
+            };
+
+            if (GetAncestor(hwnd, GA_ROOT) != hwnd)
+            {
+                return reject(QStringLiteral("finestra secondaria/posseduta"));
             }
-            title.resize(static_cast<size_t>(copied));
-            windows->append(qMakePair(hwnd,
-                QString::fromWCharArray(title.data(), copied).trimmed()));
+            if (!IsWindowVisible(hwnd))
+            {
+                return reject(QStringLiteral("non visibile"));
+            }
+            if (IsIconic(hwnd))
+            {
+                return reject(QStringLiteral("minimizzata"));
+            }
+            if (hwnd == GetShellWindow())
+            {
+                return reject(QStringLiteral("finestra shell di Windows"));
+            }
+            if (classLength <= 0)
+            {
+                return reject(QStringLiteral("classe finestra non disponibile"));
+            }
+            if ((GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_DISABLED) != 0)
+            {
+                return reject(QStringLiteral("disabilitata"));
+            }
+            if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0)
+            {
+                return reject(QStringLiteral("finestra di servizio/tool"));
+            }
+
+            DWORD cloaked = 0;
+            if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED,
+                                                &cloaked, sizeof(cloaked))) && cloaked != 0)
+            {
+                return reject(QStringLiteral("nascosta da Desktop Window Manager"));
+            }
+
+            RECT rect{};
+            if (!GetWindowRect(hwnd, &rect) ||
+                rect.left >= rect.right || rect.top >= rect.bottom)
+            {
+                return reject(QStringLiteral("dimensioni finestra non valide"));
+            }
+
+            result->candidates.append(qMakePair(hwnd, title));
             return TRUE;
-        }, reinterpret_cast<LPARAM>(&candidates));
+        }, reinterpret_cast<LPARAM>(&scan));
 
         int invalidCaptureCount = 0;
-        for (const auto& candidate : std::as_const(candidates))
+        QStringList qtRejected;
+        for (const auto& candidate : std::as_const(scan.candidates))
         {
             const QString title = candidate.second;
             if (title.isEmpty() ||
@@ -611,6 +683,8 @@ private:
             QWindow* wrapper = QWindow::fromWinId(reinterpret_cast<WId>(candidate.first));
             if (!wrapper)
             {
+                ++invalidCaptureCount;
+                qtRejected.append(title + QStringLiteral(" — QWindow::fromWinId non disponibile"));
                 continue;
             }
             wrapper->setTitle(title);
@@ -618,6 +692,7 @@ private:
             if (!capturableWindow.isValid())
             {
                 ++invalidCaptureCount;
+                qtRejected.append(title + QStringLiteral(" — Qt non la considera acquisibile"));
                 delete wrapper;
                 continue;
             }
@@ -681,10 +756,14 @@ private:
         }
 
 #if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        m_status->setText(tr("Finestre Windows individuate: %1; acquisibili da Qt: %2; non supportate da Qt: %3.")
-                              .arg(candidates.size())
+        QStringList diagnosticDetails = scan.rejected;
+        diagnosticDetails.append(qtRejected);
+        m_status->setText(tr("Finestre controllate: %1; idonee per Windows: %2; acquisibili da Qt: %3; escluse: %4. Passa il mouse per i dettagli.")
+                              .arg(scan.enumerated)
+                              .arg(scan.candidates.size())
                               .arg(m_windowSelector->count())
-                              .arg(invalidCaptureCount));
+                              .arg(diagnosticDetails.size()));
+        m_status->setToolTip(diagnosticDetails.join(QLatin1Char('\\n')));
 #else
         if (m_windowSelector->count() == 0)
         {

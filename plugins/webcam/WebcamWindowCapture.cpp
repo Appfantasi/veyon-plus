@@ -33,7 +33,7 @@ using winrt::Windows::Graphics::DirectX::DirectXPixelFormat;
 using winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 using ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
 
-winrt::com_ptr<IDXGIAdapter1> adapterForWindow(HWND window)
+winrt::com_ptr<IDXGIAdapter1> webcamWgcAdapterForWindow(HWND window)
 {
     const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
     if (!monitor)
@@ -77,19 +77,19 @@ winrt::com_ptr<IDXGIAdapter1> adapterForWindow(HWND window)
     throw std::runtime_error("Non è stato trovato l'adattatore grafico del monitor selezionato.");
 }
 
-QString hresultMessage(const winrt::hresult_error& error)
+QString webcamWgcHresultMessage(const winrt::hresult_error& error)
 {
     return QString::fromWCharArray(error.message().c_str());
 }
 
-void postCaptureError(WebcamWindowCapture* receiver, const QString& message)
+void webcamWgcPostCaptureError(WebcamWindowCapture* receiver, const QString& message)
 {
     QMetaObject::invokeMethod(receiver, [receiver, message]() {
         emit receiver->captureError(message);
     }, Qt::QueuedConnection);
 }
 
-QImage copySurfaceToImage(
+QImage webcamWgcCopySurfaceToImage(
     const winrt::com_ptr<ID3D11Device>& device,
     const winrt::com_ptr<ID3D11DeviceContext>& context,
     const winrt::com_ptr<IDXGISurface>& surface,
@@ -270,7 +270,7 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             apartmentInitialized = true;
 
-            const auto adapter = adapterForWindow(window);
+            const auto adapter = webcamWgcAdapterForWindow(window);
             winrt::com_ptr<ID3D11Device> d3dDevice;
             winrt::com_ptr<ID3D11DeviceContext> d3dContext;
             D3D_FEATURE_LEVEL featureLevel{};
@@ -296,8 +296,9 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
                 dxgiDevice.get(), inspectableDevice.put()));
             const auto captureDevice = inspectableDevice.as<IDirect3DDevice>();
 
-            auto interopFactory =
-                winrt::get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+            const auto activationFactory =
+                winrt::get_activation_factory<GraphicsCaptureItem>();
+            const auto interopFactory = activationFactory.as<IGraphicsCaptureItemInterop>();
             GraphicsCaptureItem captureItem{nullptr};
             winrt::check_hresult(interopFactory->CreateForWindow(
                 window,
@@ -366,7 +367,7 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
                 winrt::check_hresult(dxgiAccess->GetInterface(
                     winrt::guid_of<IDXGISurface>(), dxgiSurface.put_void()));
 
-                const QImage image = copySurfaceToImage(
+                const QImage image = webcamWgcCopySurfaceToImage(
                     d3dDevice, d3dContext, dxgiSurface, stagingTexture, stagingSize);
                 if (!image.isNull())
                 {
@@ -381,7 +382,7 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
         }
         catch (const winrt::hresult_error& error)
         {
-            const QString message = hresultMessage(error);
+            const QString message = webcamWgcHresultMessage(error);
             m_running.store(false);
             if (!startupCompleted)
             {
@@ -389,7 +390,7 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
             }
             else
             {
-                postCaptureError(this, message);
+                webcamWgcPostCaptureError(this, message);
             }
         }
         catch (const std::exception& error)
@@ -402,7 +403,7 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
             }
             else
             {
-                postCaptureError(this, message);
+                webcamWgcPostCaptureError(this, message);
             }
         }
         catch (...)
@@ -415,7 +416,7 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
             }
             else
             {
-                postCaptureError(this, message);
+                webcamWgcPostCaptureError(this, message);
             }
         }
 

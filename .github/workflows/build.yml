@@ -194,3 +194,10 @@ jobs:
           name: Veyon-Plus-ClassroomChat-Plugin-Windows-x64
           path: veyon-plus-plugin-dlls/classroomchat.dll
           if-no-files-found: error
+
+      - name: Upload standalone native Demo plugin DLL
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Plus-Demo-Plugin-Windows-x64
+          path: veyon-plus-plugin-dlls/demo.dll
+          if-no-files-found: error

@@ -103,6 +103,12 @@ DemoServer::~DemoServer()
 
 void DemoServer::terminate()
 {
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	if (m_audioCapture)
+	{
+		m_audioCapture->stopCapture();
+	}
+#endif
 	m_vncServerSocket->disconnect(this);
 
 	const auto connections = findChildren<DemoServerConnection*>();

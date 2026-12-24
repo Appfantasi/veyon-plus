@@ -5,6 +5,9 @@
 
 #include "DemoConfiguration.h"
 #include "DemoServer.h"
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+#include "DemoAudioCapture.h"
+#endif
 #include "DemoServerConnection.h"
 #include "PlatformNetworkFunctions.h"
 #include "PlatformPluginInterface.h"

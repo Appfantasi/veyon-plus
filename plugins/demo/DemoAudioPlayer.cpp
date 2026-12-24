@@ -27,22 +27,22 @@ DemoAudioPlayer::~DemoAudioPlayer()
 	stop();
 }
 
-bool DemoAudioPlayer::start()
+bool DemoAudioPlayer::start(int stream)
 {
-	if (m_decoder && m_sink && m_output)
+	if (stream < 0 || stream > 1)
+	{
+		return false;
+	}
+	if (m_decoders[stream] && m_sinks[stream] && m_outputs[stream])
 	{
 		return true;
 	}
 
-	stop();
-
 	int opusError = OPUS_OK;
-	m_decoder = opus_decoder_create(SampleRate, Channels, &opusError);
-	if (m_decoder == nullptr || opusError != OPUS_OK)
+	m_decoders[stream] = opus_decoder_create(SampleRate, Channels, &opusError);
+	if (m_decoders[stream] == nullptr || opusError != OPUS_OK)
 	{
-		qWarning() << "Veyon Demo: Opus decoder initialization failed:"
-				   << opus_strerror(opusError);
-		stop();
+		qWarning() << "Veyon Demo: Opus decoder initialization failed:" << opus_strerror(opusError);
 		return false;
 	}
 
@@ -50,7 +50,6 @@ bool DemoAudioPlayer::start()
 	if (device.isNull())
 	{
 		qWarning() << "Veyon Demo: no default audio output device is available";
-		stop();
 		return false;
 	}
 
@@ -61,33 +60,30 @@ bool DemoAudioPlayer::start()
 	if (!device.isFormatSupported(format))
 	{
 		qWarning() << "Veyon Demo: default output device does not support 48 kHz stereo PCM";
-		stop();
 		return false;
 	}
 
-	m_sink = new QAudioSink(device, format, this);
-	m_sink->setBufferSize(38400);
-	m_output = m_sink->start();
-	if (m_output == nullptr)
+	m_sinks[stream] = new QAudioSink(device, format, this);
+	m_sinks[stream]->setBufferSize(38400);
+	m_outputs[stream] = m_sinks[stream]->start();
+	if (m_outputs[stream] == nullptr)
 	{
-		qWarning() << "Veyon Demo: failed to start audio output:" << m_sink->error();
-		stop();
+		qWarning() << "Veyon Demo: failed to start audio output:" << m_sinks[stream]->error();
 		return false;
 	}
-
 	return true;
 }
 
-bool DemoAudioPlayer::playPacket(const QByteArray& packet)
+bool DemoAudioPlayer::playPacket(const QByteArray& packet, int stream)
 {
-	if (packet.isEmpty() || packet.size() > 4000 || !start())
+	if (packet.isEmpty() || packet.size() > 4000 || !start(stream))
 	{
 		return false;
 	}
 
 	std::array<opus_int16, MaximumSamplesPerPacket * Channels> decoded{};
 	const int samples = opus_decode(
-		m_decoder,
+		m_decoders[stream],
 		reinterpret_cast<const unsigned char*>(packet.constData()),
 		static_cast<opus_int32>(packet.size()),
 		decoded.data(),
@@ -102,7 +98,7 @@ bool DemoAudioPlayer::playPacket(const QByteArray& packet)
 
 	const auto byteCount = samples * Channels * static_cast<int>(sizeof(opus_int16));
 	const char* bytes = reinterpret_cast<const char*>(decoded.data());
-	if (m_output->write(bytes, byteCount) != byteCount)
+		if (m_outputs[stream]->write(bytes, byteCount) != byteCount)
 	{
 		qWarning() << "Veyon Demo: audio output buffer is full";
 		return false;
@@ -113,17 +109,19 @@ bool DemoAudioPlayer::playPacket(const QByteArray& packet)
 
 void DemoAudioPlayer::stop()
 {
-	if (m_sink)
+	for (int stream = 0; stream < 2; ++stream)
 	{
-		m_sink->stop();
-		delete m_sink;
-		m_sink = nullptr;
-		m_output = nullptr;
-	}
-
-	if (m_decoder)
-	{
-		opus_decoder_destroy(m_decoder);
-		m_decoder = nullptr;
+		if (m_sinks[stream])
+		{
+			m_sinks[stream]->stop();
+			delete m_sinks[stream];
+			m_sinks[stream] = nullptr;
+			m_outputs[stream] = nullptr;
+		}
+		if (m_decoders[stream])
+		{
+			opus_decoder_destroy(m_decoders[stream]);
+			m_decoders[stream] = nullptr;
+		}
 	}
 }

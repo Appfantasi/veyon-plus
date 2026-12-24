@@ -131,6 +131,9 @@ private:
 	quint64 m_nextAudioSequence{0};
 
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-	DemoAudioCapture* m_audioCapture{nullptr};
+	QTcpServer m_audioSourceServer;
+	QTcpSocket* m_audioSourceSocket{nullptr};
+	QByteArray m_audioSourceBuffer;
+	bool m_audioSourceAuthenticated{false};
 #endif
 };

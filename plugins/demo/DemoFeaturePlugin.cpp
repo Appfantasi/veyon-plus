@@ -261,6 +261,7 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 					   {
 						   {argToString(Argument::VncServerPortOffset), vncServerPortOffset},
 						   {argToString(Argument::DemoServerPort), demoServerPort},
+						   {argToString(Argument::DemoAudioEnabled), m_systemAudioEnabled},
 					   },
 					   selectedComputerControlInterfaces);
 

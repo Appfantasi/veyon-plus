@@ -34,6 +34,15 @@
 #include <QVideoSink>
 #include <QWindowCapture>
 #include <QCapturableWindow>
+#include <QWindow>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <string>
+#endif
 #include <QPainter>
 #include <QPixmap>
 #include <QWidget>
@@ -535,15 +544,61 @@ private:
         m_windowSelector->clear();
         m_capturableWindows.clear();
 
-        const auto windows = QWindowCapture::capturableWindows();
-        for (const QCapturableWindow& window : windows)
+#ifdef Q_OS_WIN
+        // Qt 6.10 allows a QCapturableWindow to be created from a foreign
+        // top-level QWindow. Enumerate HWNDs directly so applications omitted
+        // by the Qt/FFmpeg window enumerator can still be offered for capture.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        for (QWindow* wrapper : std::as_const(m_foreignWindowWrappers))
         {
-            if (!window.isValid())
+            delete wrapper;
+        }
+        m_foreignWindowWrappers.clear();
+
+        QList<QPair<HWND, QString>> candidates;
+        EnumWindows([](HWND hwnd, LPARAM parameter) -> BOOL {
+            auto* windows = reinterpret_cast<QList<QPair<HWND, QString>>*>(parameter);
+            if (!IsWindow(hwnd) || !IsWindowVisible(hwnd) ||
+                hwnd == GetDesktopWindow() || hwnd == GetShellWindow() ||
+                GetWindow(hwnd, GW_OWNER) != nullptr)
             {
-                continue;
+                return TRUE;
             }
 
-            const QString title = window.description().trimmed();
+            DWORD processId = 0;
+            GetWindowThreadProcessId(hwnd, &processId);
+            if (processId == 0 || processId == GetCurrentProcessId())
+            {
+                return TRUE;
+            }
+
+            const LONG_PTR extendedStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if ((extendedStyle & WS_EX_TOOLWINDOW) != 0)
+            {
+                return TRUE;
+            }
+
+            const int titleLength = GetWindowTextLengthW(hwnd);
+            if (titleLength <= 0)
+            {
+                return TRUE;
+            }
+
+            std::wstring title(static_cast<size_t>(titleLength) + 1, L'\\0');
+            const int copied = GetWindowTextW(hwnd, title.data(), titleLength + 1);
+            if (copied <= 0)
+            {
+                return TRUE;
+            }
+            title.resize(static_cast<size_t>(copied));
+            windows->append(qMakePair(hwnd,
+                QString::fromWCharArray(title.data(), copied).trimmed()));
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&candidates));
+
+        for (const auto& candidate : std::as_const(candidates))
+        {
+            const QString title = candidate.second;
             if (title.isEmpty() ||
                 title.compare(windowTitle(), Qt::CaseInsensitive) == 0 ||
                 title.startsWith(QStringLiteral("Veyon Plus - Webcam docente"),
@@ -552,10 +607,67 @@ private:
                 continue;
             }
 
+            QWindow* wrapper = QWindow::fromWinId(reinterpret_cast<WId>(candidate.first));
+            if (!wrapper)
+            {
+                continue;
+            }
+            wrapper->setTitle(title);
+            QCapturableWindow capturableWindow(wrapper);
+            if (!capturableWindow.isValid())
+            {
+                delete wrapper;
+                continue;
+            }
+
+            const int index = m_capturableWindows.size();
+            m_foreignWindowWrappers.append(wrapper);
+            m_capturableWindows.append(capturableWindow);
+            m_windowSelector->addItem(title, index);
+        }
+#else
+        // Older Qt versions do not expose the public QWindow constructor.
+        const auto windows = QWindowCapture::capturableWindows();
+        for (const QCapturableWindow& window : windows)
+        {
+            if (!window.isValid())
+            {
+                continue;
+            }
+            const QString title = window.description().trimmed();
+            if (title.isEmpty() ||
+                title.compare(windowTitle(), Qt::CaseInsensitive) == 0 ||
+                title.startsWith(QStringLiteral("Veyon Plus - Webcam docente"),
+                                Qt::CaseInsensitive))
+            {
+                continue;
+            }
             const int index = m_capturableWindows.size();
             m_capturableWindows.append(window);
             m_windowSelector->addItem(title, index);
         }
+#endif
+#else
+        const auto windows = QWindowCapture::capturableWindows();
+        for (const QCapturableWindow& window : windows)
+        {
+            if (!window.isValid())
+            {
+                continue;
+            }
+            const QString title = window.description().trimmed();
+            if (title.isEmpty() ||
+                title.compare(windowTitle(), Qt::CaseInsensitive) == 0 ||
+                title.startsWith(QStringLiteral("Veyon Plus - Webcam docente"),
+                                Qt::CaseInsensitive))
+            {
+                continue;
+            }
+            const int index = m_capturableWindows.size();
+            m_capturableWindows.append(window);
+            m_windowSelector->addItem(title, index);
+        }
+#endif
 
         if (!previousSelection.isEmpty())
         {
@@ -569,6 +681,11 @@ private:
         if (m_windowSelector->count() == 0)
         {
             m_status->setText(tr("Nessuna finestra acquisibile trovata. Apri l'applicazione e aggiorna l'elenco."));
+        }
+        else
+        {
+            m_status->setText(tr("%1 finestre individuate. Seleziona quella da condividere.")
+                                  .arg(m_windowSelector->count()));
         }
         updateModeControls();
     }
@@ -1005,6 +1122,9 @@ private:
     QCamera* m_camera = nullptr;
     QWindowCapture* m_windowCapture = nullptr;
     QList<QCapturableWindow> m_capturableWindows;
+#ifdef Q_OS_WIN
+    QList<QWindow*> m_foreignWindowWrappers;
+#endif
     bool m_windowCaptureActive = false;
     QImage m_lastFrame;
     QTimer m_statsTimer;

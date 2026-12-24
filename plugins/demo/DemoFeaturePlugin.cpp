@@ -9,6 +9,7 @@
 #include "ComputerControlInterface.h"
 #include "CryptoCore.h"
 #include "DemoClient.h"
+#include "DemoAudioProtocol.h"
 #include "DemoConfigurationPage.h"
 #include "DemoFeaturePlugin.h"
 #include "DemoServer.h"

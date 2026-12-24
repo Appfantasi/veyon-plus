@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <QDataStream>
-#include <QHostAddress>
 #include <QMessageBox>
 #include <QScreen>
-#include <QTcpSocket>
+
+#include <algorithm>
 
 #include "AuthenticationCredentials.h"
 #include "Computer.h"
@@ -99,10 +98,6 @@ DemoFeaturePlugin::DemoFeaturePlugin(QObject* parent) :
 	connect(qGuiApp, &QGuiApplication::screenAdded, this, &DemoFeaturePlugin::addScreen);
 	connect(qGuiApp, &QGuiApplication::screenRemoved, this, &DemoFeaturePlugin::removeScreen);
 	connect(&m_demoServerControlTimer, &QTimer::timeout, this, &DemoFeaturePlugin::controlDemoServer);
-#ifdef VEYON_DEMO_SYSTEM_AUDIO
-	connect(&m_demoAudioReconnectTimer, &QTimer::timeout, this, &DemoFeaturePlugin::connectDemoAudioStream);
-#endif
-
 	updateFeatures();
 }
 
@@ -194,6 +189,17 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 	if (feature.name() == QStringLiteral("DemoSystemAudio"))
 	{
 		m_systemAudioEnabled = !m_systemAudioEnabled;
+		if (m_ownScreenDemoActive)
+		{
+			if (m_systemAudioEnabled)
+			{
+				startDemoAudioCapture();
+			}
+			else
+			{
+				stopDemoAudioCapture();
+			}
+		}
 		updateFeatures();
 		return true;
 	}
@@ -201,19 +207,22 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 
 	if (feature == m_shareOwnScreenWindowFeature || feature == m_shareOwnScreenFullScreenFeature)
 	{
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+		m_ownScreenDemoActive = true;
+#endif
 		// start demo clients
 		controlFeature(feature == m_shareOwnScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
 					   Operation::Start, {}, computerControlInterfaces);
 
 		// start demo server
 		controlFeature(m_demoServerFeature.uid(), Operation::Start,
-					   {{argToString(Argument::DemoAudioEnabled), m_systemAudioEnabled}},
+					   {{argToString(Argument::DemoAudioEnabled), false}},
 					   {master.localSessionControlInterface().weakPointer()});
 
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 		if (m_systemAudioEnabled)
 		{
-			startDemoAudioCapture(VeyonCore::config().demoServerPort() + VeyonCore::sessionId());
+			startDemoAudioCapture();
 		}
 		else
 		{
@@ -265,8 +274,7 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 		userDemoControlInterfaces.removeLocalHostInterfaces();
 
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-		// This mode shares a selected user's screen; the requested system-audio
-		// source is the teacher's own desktop, so it is intentionally not enabled.
+		m_ownScreenDemoActive = false;
 		stopDemoAudioCapture();
 #endif
 
@@ -320,6 +328,7 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 					   {master.localSessionControlInterface().weakPointer()});
 
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
+		m_ownScreenDemoActive = false;
 		stopDemoAudioCapture();
 #endif
 
@@ -346,18 +355,8 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 bool DemoFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
 											 const FeatureMessage& message)
 {
-#ifdef VEYON_DEMO_SYSTEM_AUDIO
-	if (message.featureUid() == DemoAudioProtocol::featureUid() &&
-		message.command<DemoAudioProtocol::Command>() == DemoAudioProtocol::Command::AudioPacket &&
-		m_demoClient &&
-		m_demoClient->computerControlInterface() == computerControlInterface)
-	{
-		return m_demoClient->playAudioPacket(message.argument(DemoAudioProtocol::Packet).toByteArray());
-	}
-#else
 	Q_UNUSED(computerControlInterface)
 	Q_UNUSED(message)
-#endif
 	return false;
 }
 
@@ -479,6 +478,13 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const
 	else if (message.featureUid() == m_demoClientFullScreenFeature.uid() ||
 			 message.featureUid() == m_demoClientWindowFeature.uid())
 	{
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+		if (message.command<DemoAudioProtocol::Command>() == DemoAudioProtocol::Command::AudioPacket)
+		{
+			return m_demoClient &&
+				m_demoClient->playAudioPacket(message.argument(DemoAudioProtocol::Packet).toByteArray());
+		}
+#endif
 		switch (message.command<FeatureCommand>())
 		{
 		case FeatureCommand::StartDemoClient:
@@ -728,52 +734,9 @@ void DemoFeaturePlugin::controlDemoServer()
 
 
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-void DemoFeaturePlugin::startDemoAudioCapture(int demoServerPort)
+void DemoFeaturePlugin::startDemoAudioCapture()
 {
 	stopDemoAudioCapture();
-
-	const auto audioPortValue = demoServerPort + static_cast<int>(DemoAudioProtocol::AudioPortOffset);
-	if (audioPortValue <= 0 || audioPortValue > 65535)
-	{
-		vWarning() << "invalid local Demo audio port" << audioPortValue;
-		return;
-	}
-
-	m_demoAudioPort = static_cast<quint16>(audioPortValue);
-	m_demoAudioToken = m_demoAccessToken.toByteArray();
-	if (m_demoAudioToken.isEmpty() || m_demoAudioToken.size() > 256)
-	{
-		vWarning() << "invalid Demo audio access token";
-		m_demoAudioPort = 0;
-		m_demoAudioToken.clear();
-		return;
-	}
-
-	m_demoAudioSocket = new QTcpSocket(this);
-	connect(m_demoAudioSocket, &QTcpSocket::connected, this, [this]() {
-		QByteArray handshake;
-		QDataStream stream(&handshake, QIODevice::WriteOnly);
-		stream.setByteOrder(QDataStream::BigEndian);
-		stream << DemoAudioProtocol::StreamMagic
-			   << static_cast<quint16>(m_demoAudioToken.size());
-		stream.writeRawData(m_demoAudioToken.constData(), m_demoAudioToken.size());
-
-		if (m_demoAudioSocket->write(handshake) != handshake.size())
-		{
-			vWarning() << "failed to send local Demo audio authentication";
-			m_demoAudioSocket->abort();
-			return;
-		}
-
-		m_demoAudioReconnectTimer.stop();
-		vDebug() << "connected to local Demo audio receiver on port" << m_demoAudioPort;
-	});
-	connect(m_demoAudioSocket, &QTcpSocket::disconnected, this, [this]() {
-		if (m_demoAudioCapture && m_demoAudioPort != 0)
-		{
-			m_demoAudioReconnectTimer.start(500);
-		}
-	});
 
 	m_demoAudioCapture = new DemoAudioCapture(this);
 	connect(m_demoAudioCapture, &DemoAudioCapture::packetCaptured,
@@ -786,18 +749,11 @@ void DemoFeaturePlugin::startDemoAudioCapture(int demoServerPort)
 	});
 
 	m_demoAudioCapture->startCapture();
-
-	// The managed Demo server starts asynchronously. Retry localhost until
-	// its authenticated audio listener is ready.
-	m_demoAudioReconnectTimer.start(500);
-	connectDemoAudioStream();
 }
 
 
 void DemoFeaturePlugin::stopDemoAudioCapture()
 {
-	m_demoAudioReconnectTimer.stop();
-
 	if (m_demoAudioCapture)
 	{
 		auto capture = m_demoAudioCapture;
@@ -805,55 +761,30 @@ void DemoFeaturePlugin::stopDemoAudioCapture()
 		capture->stopCapture();
 		delete capture;
 	}
-
-	if (m_demoAudioSocket)
-	{
-		auto socket = m_demoAudioSocket;
-		m_demoAudioSocket = nullptr;
-		socket->disconnect(this);
-		socket->abort();
-		socket->deleteLater();
-	}
-
-	m_demoAudioToken.clear();
-	m_demoAudioPort = 0;
-}
-
-
-void DemoFeaturePlugin::connectDemoAudioStream()
-{
-	if (m_demoAudioCapture == nullptr || m_demoAudioSocket == nullptr ||
-		m_demoAudioPort == 0 ||
-		m_demoAudioSocket->state() != QAbstractSocket::UnconnectedState)
-	{
-		return;
-	}
-
-	m_demoAudioSocket->connectToHost(QHostAddress::LocalHost, m_demoAudioPort);
 }
 
 
 void DemoFeaturePlugin::sendDemoAudioPacket(const QByteArray& packet)
 {
 	if (packet.isEmpty() || packet.size() > DemoAudioProtocol::MaximumPacketSize ||
-		m_demoAudioSocket == nullptr ||
-		m_demoAudioSocket->state() != QAbstractSocket::ConnectedState)
+		m_ownScreenDemoActive == false || m_demoAudioClients.isEmpty())
 	{
 		return;
 	}
 
-	if (m_demoAudioSocket->bytesToWrite() > 64 * 1024)
+	const auto sequence = m_demoAudioSequence++;
+	for (const auto& client : std::as_const(m_demoAudioClients))
 	{
-		vWarning() << "dropping Demo audio packet because the local stream is backlogged";
-		return;
-	}
+		if (client.controlInterface.isNull())
+		{
+			continue;
+		}
 
-	QByteArray frame;
-	QDataStream stream(&frame, QIODevice::WriteOnly);
-	stream.setByteOrder(QDataStream::BigEndian);
-	stream << static_cast<quint16>(packet.size());
-	stream.writeRawData(packet.constData(), packet.size());
-	m_demoAudioSocket->write(frame);
+		FeatureMessage audioMessage{client.featureUid, DemoAudioProtocol::Command::AudioPacket};
+		audioMessage.addArgument(DemoAudioProtocol::Packet, packet)
+			.addArgument(DemoAudioProtocol::Sequence, QVariant::fromValue<qulonglong>(sequence));
+		sendFeatureMessage(audioMessage, {client.controlInterface});
+	}
 }
 #endif
 
@@ -887,7 +818,15 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 
 		for (const auto& computerControlInterface : computerControlInterfaces)
 		{
-			m_demoServerClients += computerControlInterface;
+			m_demoServerClients.removeAll(computerControlInterface);
+			m_demoServerClients.append(computerControlInterface);
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+			m_demoAudioClients.erase(std::remove_if(m_demoAudioClients.begin(), m_demoAudioClients.end(),
+				[&computerControlInterface](const DemoAudioClient& client) {
+					return client.controlInterface == computerControlInterface;
+				}), m_demoAudioClients.end());
+			m_demoAudioClients.append({computerControlInterface, featureUid});
+#endif
 
 			if (disableUpdates)
 			{
@@ -912,6 +851,12 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 		for (const auto& computerControlInterface : computerControlInterfaces)
 		{
 			m_demoServerClients.removeAll(computerControlInterface);
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+			m_demoAudioClients.erase(std::remove_if(m_demoAudioClients.begin(), m_demoAudioClients.end(),
+				[&computerControlInterface](const DemoAudioClient& client) {
+					return client.controlInterface == computerControlInterface;
+				}), m_demoAudioClients.end());
+#endif
 
 			if (enableUpdates &&
 				computerControlInterface->updateMode() == ComputerControlInterface::UpdateMode::Disabled)

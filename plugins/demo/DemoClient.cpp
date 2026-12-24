@@ -56,6 +56,11 @@ DemoClient::~DemoClient()
 {
 	VeyonCore::platform().coreFunctions().restoreScreenSaverSettings();
 
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	delete m_audioPlayer;
+	m_audioPlayer = nullptr;
+#endif
+
 	delete m_toplevel;
 }
 

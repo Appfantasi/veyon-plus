@@ -3,14 +3,20 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QGuiApplication>
 #include <QMutex>
+#include <QTimer>
 
 #include "ConfigurationPagePluginInterface.h"
 #include "DemoConfiguration.h"
 #include "FeatureProviderInterface.h"
 
 class QScreen;
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+class QTcpSocket;
+class DemoAudioCapture;
+#endif
 
 class DemoServer;
 class DemoClient;
@@ -118,6 +124,12 @@ private:
 	void controlDemoServer();
 	bool controlDemoClient(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
 						   const ComputerControlInterfaceList& computerControlInterfaces);
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	void startDemoAudioCapture(int demoServerPort);
+	void stopDemoAudioCapture();
+	void connectDemoAudioStream();
+	void sendDemoAudioPacket(const QByteArray& packet);
+#endif
 
 	enum class FeatureCommand {
 		StartDemoServer,
@@ -155,4 +167,11 @@ private:
 	QTimer m_demoServerControlTimer{this};
 	bool m_demoServerActive{false};
 	bool m_systemAudioEnabled{true};
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	DemoAudioCapture* m_demoAudioCapture{nullptr};
+	QTcpSocket* m_demoAudioSocket{nullptr};
+	QTimer m_demoAudioReconnectTimer{this};
+	quint16 m_demoAudioPort{0};
+	QByteArray m_demoAudioToken;
+#endif
 };

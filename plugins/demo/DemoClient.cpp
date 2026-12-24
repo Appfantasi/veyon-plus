@@ -3,14 +3,19 @@
 
 #include <QApplication>
 #include <QIcon>
+#include <QDebug>
 
 #include "DemoClient.h"
+#include "DemoAudioReceiver.h"
 #include "LockWidget.h"
 #include "PlatformCoreFunctions.h"
 #include "VncViewWidget.h"
 
 
-DemoClient::DemoClient(const QString& host, int port, bool fullscreen, QRect viewport, QObject* parent) :
+DemoClient::DemoClient(const QString& host, int port, bool fullscreen, QRect viewport,
+					   bool audioEnabled, const QHostAddress& audioGroup, quint16 audioPort,
+					   const QUuid& audioSessionId, const QByteArray& audioAuthenticationKey,
+					   QObject* parent) :
 	QObject(parent),
 	m_computerControlInterface(ComputerControlInterface::Pointer::create(Computer({}, host, host), port, this))
 {
@@ -43,14 +48,25 @@ DemoClient::DemoClient(const QString& host, int port, bool fullscreen, QRect vie
 	resizeToplevelWidget();
 
 	VeyonCore::platform().coreFunctions().raiseWindow(m_toplevel, fullscreen);
-
 	VeyonCore::platform().coreFunctions().disableScreenSaver();
+	if (audioEnabled)
+	{
+		m_audioReceiver = new DemoAudioReceiver(this);
+		QString errorMessage;
+		if (!m_audioReceiver->start(audioGroup, audioPort, audioSessionId, audioAuthenticationKey, &errorMessage))
+		{
+			qWarning().noquote() << "Veyon native Demo audio receiver could not be started:" << errorMessage;
+			delete m_audioReceiver;
+			m_audioReceiver = nullptr;
+		}
+	}
 }
 
 
 
 DemoClient::~DemoClient()
 {
+	if (m_audioReceiver) m_audioReceiver->stop();
 	VeyonCore::platform().coreFunctions().restoreScreenSaverSettings();
 
 	delete m_toplevel;

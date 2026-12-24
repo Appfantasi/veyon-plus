@@ -1,8 +1,19 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QAudioDevice>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QHostAddress>
+#include <QLabel>
+#include <QMediaDevices>
 #include <QMessageBox>
+#include <QRandomGenerator>
 #include <QScreen>
+#include <QVBoxLayout>
 
 #include "AuthenticationCredentials.h"
 #include "Computer.h"
@@ -98,6 +109,89 @@ DemoFeaturePlugin::DemoFeaturePlugin(QObject* parent) :
 
 
 
+QVariantMap DemoFeaturePlugin::prepareDemoAudioArguments(QWidget* parent, bool* accepted)
+{
+	if (accepted) *accepted = false;
+	QDialog dialog(parent);
+	dialog.setWindowTitle(tr("Audio della Demo nativa"));
+	dialog.setModal(true);
+	auto* layout = new QVBoxLayout(&dialog);
+	auto* form = new QFormLayout();
+	auto* audioEnabled = new QCheckBox(tr("Trasmetti l'audio del docente"), &dialog);
+	auto* inputSelector = new QComboBox(&dialog);
+	auto* information = new QLabel(&dialog);
+	information->setWordWrap(true);
+	const auto audioInputs = QMediaDevices::audioInputs();
+	for (const QAudioDevice& device : audioInputs)
+	{
+		const QString label = device.description() + (device.isDefault() ? tr(" (predefinito)") : QString());
+		inputSelector->addItem(label, device.id());
+	}
+	const QAudioDevice defaultInput = QMediaDevices::defaultAudioInput();
+	if (!defaultInput.isNull())
+	{
+		const int defaultIndex = inputSelector->findData(defaultInput.id());
+		if (defaultIndex >= 0) inputSelector->setCurrentIndex(defaultIndex);
+	}
+	audioEnabled->setChecked(!audioInputs.isEmpty());
+	audioEnabled->setEnabled(!audioInputs.isEmpty());
+	inputSelector->setEnabled(!audioInputs.isEmpty());
+	if (audioInputs.isEmpty())
+		information->setText(tr("Non è stato rilevato alcun microfono. La Demo verrà avviata senza audio."));
+	else
+		information->setText(tr("Il video continuerà a utilizzare il motore Demo originale di Veyon. "
+								"L'audio verrà trasmesso separatamente ai computer selezionati."));
+	connect(audioEnabled, &QCheckBox::toggled, inputSelector,
+			[inputSelector](bool enabled) { inputSelector->setEnabled(enabled); });
+	form->addRow(audioEnabled);
+	form->addRow(tr("Microfono:"), inputSelector);
+	layout->addLayout(form);
+	layout->addWidget(information);
+	auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	layout->addWidget(buttons);
+	if (dialog.exec() != QDialog::Accepted) return {};
+	if (!audioEnabled->isChecked())
+	{
+		m_demoAudioTransmitter.stop();
+		if (accepted) *accepted = true;
+		return {{argToString(Argument::DemoAudioEnabled), false}};
+	}
+	if (inputSelector->currentIndex() < 0)
+	{
+		QMessageBox::warning(parent, tr("Audio Demo nativa"),
+							 tr("Seleziona un microfono oppure disattiva la trasmissione audio."));
+		return {};
+	}
+	QByteArray authenticationKey;
+	authenticationKey.reserve(32);
+	for (int i = 0; i < 8; ++i)
+	{
+		const quint32 value = QRandomGenerator::system()->generate();
+		for (int byte = 0; byte < 4; ++byte)
+			authenticationKey.append(static_cast<char>((value >> (byte * 8)) & 0xff));
+	}
+	const QUuid sessionId = QUuid::createUuid();
+	QString errorMessage;
+	if (!m_demoAudioTransmitter.start(inputSelector->currentData().toByteArray(),
+									  sessionId, authenticationKey, &errorMessage))
+	{
+		QMessageBox::warning(parent, tr("Audio Demo nativa"),
+							 tr("Impossibile avviare la trasmissione audio: %1").arg(errorMessage));
+		return {};
+	}
+	if (accepted) *accepted = true;
+	return {
+		{argToString(Argument::DemoAudioEnabled), true},
+		{argToString(Argument::DemoAudioGroupAddress), DemoAudioTransmitter::multicastGroupAddress()},
+		{argToString(Argument::DemoAudioPort), DemoAudioTransmitter::multicastPort()},
+		{argToString(Argument::DemoAudioSessionId), sessionId.toString(QUuid::WithoutBraces)},
+		{argToString(Argument::DemoAudioAuthenticationKey), authenticationKey}
+	};
+}
+
+
 Feature::Uid DemoFeaturePlugin::metaFeature(Feature::Uid featureUid) const
 {
 	if (featureUid == m_shareOwnScreenFullScreenFeature.uid() ||
@@ -120,7 +214,8 @@ QStringList DemoFeaturePlugin::sensitiveArguments(Feature::Uid featureUid) const
 {
 	if (hasFeature(featureUid))
 	{
-		return sensitiveArgumentKeys({Argument::DemoAccessToken, Argument::VncServerPassword});
+		return sensitiveArgumentKeys({Argument::DemoAccessToken, Argument::VncServerPassword,
+										Argument::DemoAudioAuthenticationKey});
 	}
 
 	return {};
@@ -182,91 +277,72 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 {
 	if (feature == m_shareOwnScreenWindowFeature || feature == m_shareOwnScreenFullScreenFeature)
 	{
-		// start demo clients
+		bool accepted = false;
+		const QVariantMap audioArguments = prepareDemoAudioArguments(master.mainWindow(), &accepted);
+		if (!accepted) return true;
+		// Native Veyon Demo/VNC remains the video transport.
 		controlFeature(feature == m_shareOwnScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
-					   Operation::Start, {}, computerControlInterfaces);
-
-		// start demo server
+					   Operation::Start, audioArguments, computerControlInterfaces);
 		controlFeature(m_demoServerFeature.uid(), Operation::Start, {},
 					   {master.localSessionControlInterface().weakPointer()});
-
 		return true;
 	}
-
 	if (feature == m_shareUserScreenWindowFeature || feature == m_shareUserScreenFullScreenFeature)
 	{
 		const auto selectedComputerControlInterfaces = master.selectedComputerControlInterfaces();
 		if (selectedComputerControlInterfaces.size() < 1)
 		{
-			QMessageBox::critical(master.mainWindow(), feature.name(),
-								  tr("Please select a user screen to share."));
+			QMessageBox::critical(master.mainWindow(), feature.name(), tr("Please select a user screen to share."));
 			return true;
 		}
-
 		if (selectedComputerControlInterfaces.size() > 1)
 		{
-			QMessageBox::critical(master.mainWindow(), feature.name(),
-								  tr("Please select only one user screen to share."));
+			QMessageBox::critical(master.mainWindow(), feature.name(), tr("Please select only one user screen to share."));
 			return true;
 		}
-
+		bool accepted = false;
+		const QVariantMap audioArguments = prepareDemoAudioArguments(master.mainWindow(), &accepted);
+		if (!accepted) return true;
 		auto vncServerPortOffset = 0;
 		auto demoServerPort = VeyonCore::config().demoServerPort();
-
 		const auto& demoServerInterface = selectedComputerControlInterfaces.constFirst();
 		const auto demoServerHost = demoServerInterface->computer().hostName();
 		const auto primaryServerPort = HostAddress::parsePortNumber(demoServerHost);
-
 		if (primaryServerPort > 0)
 		{
 			const auto sessionId = primaryServerPort - VeyonCore::config().veyonServerPort();
 			vncServerPortOffset = sessionId;
 			demoServerPort += sessionId;
 		}
-
-		// start demo clients
 		auto userDemoControlInterfaces = computerControlInterfaces;
 		userDemoControlInterfaces.removeAll(demoServerInterface);
-
-		// never send a (potentially fullscreen) demo client to the master
-		// computer itself: it is listed as a regular room computer but has to
-		// keep control over the running demonstration - it receives a dedicated
-		// window demo below instead
 		userDemoControlInterfaces.removeLocalHostInterfaces();
-
-		const QVariantMap demoClientArgs{
+		QVariantMap demoClientArgs{
 			{argToString(Argument::DemoServerHost), HostAddress::parseHost(demoServerHost)},
 			{argToString(Argument::DemoServerPort), demoServerPort},
 		};
-
+		for (auto it = audioArguments.cbegin(); it != audioArguments.cend(); ++it)
+			demoClientArgs.insert(it.key(), it.value());
 		controlFeature(feature == m_shareUserScreenFullScreenFeature ? m_demoClientFullScreenFeature.uid() : m_demoClientWindowFeature.uid(),
 					   Operation::Start, demoClientArgs, userDemoControlInterfaces);
-
 		controlFeature(m_demoClientWindowFeature.uid(), Operation::Start, demoClientArgs,
 					   {master.localSessionControlInterface().weakPointer()});
-
-		// start demo server
 		controlFeature(m_demoServerFeature.uid(), Operation::Start,
 					   {
 						   {argToString(Argument::VncServerPortOffset), vncServerPortOffset},
 						   {argToString(Argument::DemoServerPort), demoServerPort},
 					   },
 					   selectedComputerControlInterfaces);
-
 		return true;
 	}
-
 	const auto screenIndex = m_screenSelectionFeatures.indexOf(feature);
 	if (screenIndex >= 0)
 	{
 		m_screenSelection = screenIndex;
-
 		updateFeatures();
 	}
-
 	return false;
 }
-
 
 
 bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature& feature,
@@ -292,6 +368,7 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 			m_demoAccessToken = CryptoCore::generateChallenge();
 		}
 
+		m_demoAudioTransmitter.stop();
 		controlDemoServer();
 
 		return true;
@@ -429,9 +506,19 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const
 				const auto demoServerPort = message.argument(Argument::DemoServerPort).toInt();
 				const auto isFullscreenDemo = message.featureUid() == m_demoClientFullScreenFeature.uid();
 				const auto viewport = message.argument(Argument::Viewport).toRect();
-
+				const bool audioEnabled = message.argument(Argument::DemoAudioEnabled).toBool();
+				const QHostAddress audioGroup(message.argument(Argument::DemoAudioGroupAddress).toString());
+				bool audioPortOk = false;
+				const uint audioPort = message.argument(Argument::DemoAudioPort).toUInt(&audioPortOk);
+				const QUuid audioSessionId(message.argument(Argument::DemoAudioSessionId).toString());
+				const QByteArray audioKey = message.argument(Argument::DemoAudioAuthenticationKey).toByteArray();
+				const bool validAudioArguments = audioEnabled && audioPortOk && audioPort > 0 &&
+					audioPort <= 65535 && audioGroup.isMulticast() && !audioSessionId.isNull() &&
+					audioKey.size() == 32;
 				vDebug() << "connecting with master" << demoServerHost;
-				m_demoClient = new DemoClient(demoServerHost, demoServerPort, isFullscreenDemo, viewport);
+				m_demoClient = new DemoClient(demoServerHost, demoServerPort, isFullscreenDemo, viewport,
+											  validAudioArguments, audioGroup, static_cast<quint16>(audioPort),
+											  audioSessionId, audioKey);
 			}
 			return true;
 
@@ -681,12 +768,22 @@ bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation ope
 			}
 		}
 
-		sendFeatureMessage(FeatureMessage{featureUid, FeatureCommand::StartDemoClient}
-							   .addArgument(Argument::DemoAccessToken, demoAccessToken)
-							   .addArgument(Argument::DemoServerHost, demoServerHost)
-							   .addArgument(Argument::DemoServerPort, demoServerPort)
-							   .addArgument(Argument::Viewport, viewport),
-						   computerControlInterfaces);
+		FeatureMessage startMessage{featureUid, FeatureCommand::StartDemoClient};
+		startMessage.addArgument(Argument::DemoAccessToken, demoAccessToken)
+			.addArgument(Argument::DemoServerHost, demoServerHost)
+			.addArgument(Argument::DemoServerPort, demoServerPort)
+			.addArgument(Argument::Viewport, viewport);
+		const bool audioEnabled = arguments.value(argToString(Argument::DemoAudioEnabled)).toBool();
+		startMessage.addArgument(Argument::DemoAudioEnabled, audioEnabled);
+		if (audioEnabled)
+		{
+			startMessage.addArgument(Argument::DemoAudioGroupAddress,
+									 arguments.value(argToString(Argument::DemoAudioGroupAddress)))
+				.addArgument(Argument::DemoAudioPort, arguments.value(argToString(Argument::DemoAudioPort)))
+				.addArgument(Argument::DemoAudioSessionId, arguments.value(argToString(Argument::DemoAudioSessionId)))
+				.addArgument(Argument::DemoAudioAuthenticationKey, arguments.value(argToString(Argument::DemoAudioAuthenticationKey)));
+		}
+		sendFeatureMessage(startMessage, computerControlInterfaces);
 
 		return true;
 	}

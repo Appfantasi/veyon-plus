@@ -8,9 +8,11 @@
 
 #include "ConfigurationPagePluginInterface.h"
 #include "DemoConfiguration.h"
+#include "DemoAudioTransmitter.h"
 #include "FeatureProviderInterface.h"
 
 class QScreen;
+class QWidget;
 
 class DemoServer;
 class DemoClient;
@@ -34,7 +36,12 @@ public:
 		ViewportY,
 		ViewportWidth,
 		ViewportHeight,
-		VncServerPortOffset
+		VncServerPortOffset,
+		DemoAudioEnabled,
+		DemoAudioGroupAddress,
+		DemoAudioPort,
+		DemoAudioSessionId,
+		DemoAudioAuthenticationKey
 	};
 	Q_ENUM(Argument)
 
@@ -112,6 +119,7 @@ private:
 
 	void setDemoServerActive(bool active);
 	void controlDemoServer();
+	QVariantMap prepareDemoAudioArguments(QWidget* parent, bool* accepted);
 	bool controlDemoClient(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
 						   const ComputerControlInterfaceList& computerControlInterfaces);
 
@@ -140,6 +148,7 @@ private:
 	Token m_demoAccessToken;
 
 	DemoConfiguration m_configuration;
+	DemoAudioTransmitter m_demoAudioTransmitter;
 
 	DemoServer* m_demoServer;
 	DemoClient* m_demoClient;

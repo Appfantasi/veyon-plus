@@ -46,6 +46,12 @@ target_link_libraries(webcam PRIVATE
 )
 
 if(MINGW)
-    # C++/WinRT propagates WinRT and Direct3D failures as C++ exceptions.
-    target_compile_options(webcam PRIVATE -fexceptions)
+    # Only the native WGC translation unit needs C++ exceptions. Compile it
+    # separately and without Veyon's no-exceptions precompiled header; applying
+    # -fexceptions to the entire plugin makes GCC reject that shared PCH.
+    set_source_files_properties(WebcamWindowCapture.cpp PROPERTIES
+        COMPILE_OPTIONS "-fexceptions"
+        SKIP_PRECOMPILE_HEADERS ON
+        SKIP_UNITY_BUILD_INCLUSION ON
+    )
 endif()

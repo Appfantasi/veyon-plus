@@ -8,6 +8,9 @@
 #include "ComputerControlInterface.h"
 
 class VncViewWidget;
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+class DemoAudioPlayer;
+#endif
 
 class DemoClient : public QObject
 {

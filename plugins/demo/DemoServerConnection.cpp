@@ -6,6 +6,7 @@
 #include "DemoConfiguration.h"
 #include "DemoServer.h"
 #include "DemoServerConnection.h"
+#include "DemoAudioProtocol.h"
 #include "FeatureMessage.h"
 #include "rfb/rfbproto.h"
 

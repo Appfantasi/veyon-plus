@@ -181,6 +181,15 @@ bool DemoFeaturePlugin::controlFeature(Feature::Uid featureUid,
 bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature& feature,
 									 const ComputerControlInterfaceList& computerControlInterfaces)
 {
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	if (feature.name() == QStringLiteral("DemoSystemAudio"))
+	{
+		m_systemAudioEnabled = !m_systemAudioEnabled;
+		updateFeatures();
+		return true;
+	}
+#endif
+
 	if (feature == m_shareOwnScreenWindowFeature || feature == m_shareOwnScreenFullScreenFeature)
 	{
 		// start demo clients

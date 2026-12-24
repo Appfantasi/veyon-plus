@@ -17,6 +17,8 @@ pkg_check_modules(OPUS REQUIRED IMPORTED_TARGET opus)
 
 set(SOURCES
     WebcamPlugin.cpp
+    WebcamWindowCapture.cpp
+    WebcamWindowCapture.h
     WebcamH264Encoder.cpp
     WebcamH264Decoder.cpp
     WebcamOpusEncoder.cpp
@@ -38,4 +40,12 @@ target_link_libraries(webcam PRIVATE
     PkgConfig::FFMPEG
     PkgConfig::OPUS
     dwmapi
+    d3d11
+    dxgi
+    windowsapp
 )
+
+if(MINGW)
+    # C++/WinRT propagates WinRT and Direct3D failures as C++ exceptions.
+    target_compile_options(webcam PRIVATE -fexceptions)
+endif()

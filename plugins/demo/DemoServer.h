@@ -71,6 +71,8 @@ public:
 
 private:
 	void enqueueAudioFrame(const QByteArray& packet);
+	void acceptAudioSourceConnections();
+	void readAudioSourceData();
 	void incomingConnection(qintptr socketDescriptor) override;
 	void acceptPendingConnections();
 	void reconnectToVncServer();

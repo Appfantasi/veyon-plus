@@ -234,7 +234,13 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
                     process, 0, processPath.data(), &pathLength))
             {
                 processPath.resize(static_cast<size_t>(pathLength));
-                const size_t separator = processPath.find_last_of(L"\/");
+                const size_t backslashSeparator = processPath.find_last_of(static_cast<wchar_t>(0x5C));
+                const size_t slashSeparator = processPath.find_last_of(L'/');
+                const size_t separator = backslashSeparator == std::wstring::npos
+                    ? slashSeparator
+                    : slashSeparator == std::wstring::npos
+                        ? backslashSeparator
+                        : std::max(backslashSeparator, slashSeparator);
                 processName = QString::fromStdWString(
                     processPath.substr(separator == std::wstring::npos ? 0 : separator + 1));
             }

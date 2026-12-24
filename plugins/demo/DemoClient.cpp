@@ -5,6 +5,9 @@
 #include <QIcon>
 
 #include "DemoClient.h"
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+#include "DemoAudioPlayer.h"
+#endif
 #include "LockWidget.h"
 #include "PlatformCoreFunctions.h"
 #include "VncViewWidget.h"

@@ -103,3 +103,18 @@ void DemoClient::resizeToplevelWidget()
 		m_toplevel->resize(m_vncView->sizeHint());
 	}
 }
+
+
+bool DemoClient::playAudioPacket(const QByteArray& packet)
+{
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	if (m_audioPlayer == nullptr)
+	{
+		m_audioPlayer = new DemoAudioPlayer(this);
+	}
+	return m_audioPlayer->playPacket(packet);
+#else
+	Q_UNUSED(packet)
+	return false;
+#endif
+}

@@ -154,4 +154,5 @@ private:
 	QVariantMap m_demoServerArguments{};
 	QTimer m_demoServerControlTimer{this};
 	bool m_demoServerActive{false};
+	bool m_systemAudioEnabled{true};
 };

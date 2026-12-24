@@ -54,6 +54,7 @@ private:
 	const QMap<int, int> m_rfbClientToServerMessageSizes;
 
 	QAtomicInteger<qsizetype> m_fbuSequenceNumber = 0;
+	quint64 m_audioSequence{0};
 	int m_epochId;
 
 	const int m_framebufferUpdateInterval;

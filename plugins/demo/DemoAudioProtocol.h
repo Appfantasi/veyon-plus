@@ -25,6 +25,7 @@ enum class Command : qint32
 enum Argument : int
 {
 	Packet = 0,
-	Sequence = 1
+	Sequence = 1,
+	Stream = 2
 };
 }

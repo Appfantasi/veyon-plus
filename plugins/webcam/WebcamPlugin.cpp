@@ -1001,6 +1001,7 @@ bool WebcamPlugin::sendReceiverStart(const ComputerControlInterfaceList& interfa
     m_activeSessionId = QUuid::createUuid();
     m_activeAuthenticationKey = createAuthenticationKey();
 
+    m_sender.stop();
     m_audioSender.stop();
 
     const QNetworkInterface lanInterface = selectMulticastLanInterface();
@@ -1214,6 +1215,8 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
             reply.addArgument(WebcamArgument::StatusText, status);
             worker.sendFeatureMessageReply(reply);
         };
+        const bool audioOnly = message.argument(WebcamArgument::AudioOnly).toBool();
+        const bool audioEnabled = message.argument(WebcamArgument::AudioEnabled).toBool();
         const QHostAddress groupAddress(message.argument(WebcamArgument::GroupAddress).toString());
         bool portOk = false;
         const uint portValue = message.argument(WebcamArgument::Port).toUInt(&portOk);
@@ -1223,11 +1226,14 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         bool displayModeOk = false;
         const int displayMode = message.argument(WebcamArgument::DisplayMode).toInt(&displayModeOk);
 
-        if (!portOk || portValue == 0 || portValue > 65535 ||
-            groupAddress.protocol() != QAbstractSocket::IPv4Protocol ||
-            !groupAddress.isMulticast() || sessionId.isNull() ||
+        const bool validVideoParameters = audioOnly ||
+            (portOk && portValue > 0 && portValue <= 65535 &&
+             groupAddress.protocol() == QAbstractSocket::IPv4Protocol &&
+             groupAddress.isMulticast());
+        if (!validVideoParameters || sessionId.isNull() ||
             authenticationKey.size() != WebcamStreamProtocol::AuthenticationKeySize ||
-            !displayModeOk || (displayMode != 0 && displayMode != 1))
+            !displayModeOk || (displayMode != 0 && displayMode != 1) ||
+            (audioOnly && !audioEnabled))
         {
             qWarning() << "Veyon Plus webcam receiver rejected invalid start parameters";
             reportStatus(tr("ERRORE: parametri di avvio non validi."));
@@ -1241,27 +1247,11 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         m_audioDecoder.stop();
         stopAudioPlayback();
 
-        // Replace the previous student display only after stopping the old
-        // receiver/decoder; keep the new display alive throughout startup.
         if (m_studentDisplay)
         {
             m_studentDisplay->close();
             delete m_studentDisplay.data();
             m_studentDisplay = nullptr;
-        }
-        m_studentDisplay = new WebcamStudentDisplay(displayMode);
-        auto* studentDisplay = static_cast<WebcamStudentDisplay*>(m_studentDisplay.data());
-        studentDisplay->setStatus(tr("Avvio del ricevitore webcam multicast…"));
-        studentDisplay->raise();
-
-        QString decoderError;
-        if (!m_decoder.start(&decoderError))
-        {
-            qWarning().noquote() << "Veyon Plus webcam decoder could not be started:" << decoderError;
-            reportStatus(tr("ERRORE decoder H.264: %1").arg(decoderError));
-            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
-                tr("Errore decoder H.264: %1").arg(decoderError));
-            return true;
         }
 
         const QNetworkInterface lanInterface = selectMulticastLanInterface();
@@ -1269,33 +1259,60 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         {
             qWarning() << "Veyon Plus webcam: student has no active multicast-capable LAN interface";
             reportStatus(tr("ERRORE: nessuna scheda LAN attiva compatibile con multicast."));
-            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
-                tr("Nessuna scheda LAN attiva compatibile con multicast."));
             return true;
         }
 
-        m_videoGroupAddress = groupAddress;
-        m_videoPort = static_cast<quint16>(portValue);
-        m_videoSessionId = sessionId;
-        m_videoAuthenticationKey = authenticationKey;
-        m_videoNetworkInterface = lanInterface;
-        if (!m_receiver.start(groupAddress, static_cast<quint16>(portValue),
-                              sessionId, authenticationKey, lanInterface))
+        if (!audioOnly)
         {
-            m_decoder.stop();
-            qWarning() << "Veyon Plus webcam receiver could not be started";
-            reportStatus(tr("ERRORE ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
-            if (m_studentDisplay) static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
-                tr("Errore ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
-            return true;
+            m_studentDisplay = new WebcamStudentDisplay(displayMode);
+            auto* studentDisplay = static_cast<WebcamStudentDisplay*>(m_studentDisplay.data());
+            studentDisplay->setStatus(tr("Avvio del ricevitore webcam multicast…"));
+            studentDisplay->raise();
+
+            QString decoderError;
+            if (!m_decoder.start(&decoderError))
+            {
+                qWarning().noquote() << "Veyon Plus webcam decoder could not be started:" << decoderError;
+                reportStatus(tr("ERRORE decoder H.264: %1").arg(decoderError));
+                if (m_studentDisplay)
+                    static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                        tr("Errore decoder H.264: %1").arg(decoderError));
+                return true;
+            }
+
+            m_videoGroupAddress = groupAddress;
+            m_videoPort = static_cast<quint16>(portValue);
+            m_videoSessionId = sessionId;
+            m_videoAuthenticationKey = authenticationKey;
+            m_videoNetworkInterface = lanInterface;
+            if (!m_receiver.start(groupAddress, static_cast<quint16>(portValue),
+                                  sessionId, authenticationKey, lanInterface))
+            {
+                m_decoder.stop();
+                qWarning() << "Veyon Plus webcam receiver could not be started";
+                reportStatus(tr("ERRORE ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
+                if (m_studentDisplay)
+                    static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                        tr("Errore ricevitore UDP: impossibile entrare nel gruppo multicast o aprire la porta."));
+                return true;
+            }
+
+            static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
+                tr("Ricevitore webcam attivo. In attesa del primo fotogramma multicast…"));
+            m_lastVideoFrameClock.start();
+            m_videoWatchdog.start();
+            reportStatus(tr("OK: ricevitore video multicast attivo."));
+        }
+        else
+        {
+            m_videoGroupAddress.clear();
+            m_videoPort = 0;
+            m_videoSessionId = QUuid();
+            m_videoAuthenticationKey.clear();
+            m_videoNetworkInterface = {};
+            m_lastVideoFrameClock.invalidate();
         }
 
-        static_cast<WebcamStudentDisplay*>(m_studentDisplay.data())->setStatus(
-            tr("Ricevitore webcam attivo. In attesa del primo fotogramma multicast…"));
-        m_lastVideoFrameClock.start();
-        m_videoWatchdog.start();
-        const bool audioEnabled = message.argument(WebcamArgument::AudioEnabled).toBool();
-        reportStatus(tr("OK: ricevitore multicast attivo; in attesa del flusso H.264."));
         if (audioEnabled)
         {
             QString audioError;
@@ -1317,12 +1334,19 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
                 {
                     m_audioOutputChannels = outputFormat.channelCount();
                     m_audioSink = new QAudioSink(outputDevice, outputFormat, this);
-                    m_audioSink->setBufferSize(AudioSampleRate * m_audioOutputChannels * 2 / 2); // 500 ms
+                    m_audioSink->setBufferSize(AudioSampleRate * m_audioOutputChannels * 2 / 2);
                     m_audioOutputDevice = m_audioSink->start();
                     if (!m_audioOutputDevice)
                     {
                         stopAudioPlayback();
+                        m_audioReceiver.stop();
+                        m_audioDecoder.stop();
                         qWarning() << "Veyon Plus webcam audio output could not be started";
+                        reportStatus(tr("ERRORE: uscita audio non disponibile sul PC studente."));
+                    }
+                    else if (audioOnly)
+                    {
+                        reportStatus(tr("OK: ricezione solo audio attiva; nessuna finestra video aperta."));
                     }
                 }
                 else
@@ -1330,6 +1354,7 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
                     m_audioReceiver.stop();
                     m_audioDecoder.stop();
                     qWarning() << "Veyon Plus webcam: no compatible 48 kHz audio output";
+                    reportStatus(tr("ERRORE: nessuna uscita audio compatibile a 48 kHz."));
                 }
             }
             else
@@ -1337,7 +1362,12 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
                 m_audioReceiver.stop();
                 m_audioDecoder.stop();
                 qWarning().noquote() << "Veyon Plus webcam audio receiver unavailable:" << audioError;
+                reportStatus(tr("ERRORE ricevitore audio: %1").arg(audioError));
             }
+        }
+        else
+        {
+            reportStatus(tr("OK: ricevitore video attivo senza audio."));
         }
         return true;
     }
@@ -1347,7 +1377,8 @@ bool WebcamPlugin::handleFeatureMessage(VeyonWorkerInterface& worker,
         const QUuid requestedSessionId(
             message.argument(WebcamArgument::SessionId).toString());
         if (!requestedSessionId.isNull() &&
-            requestedSessionId == m_receiver.sessionId())
+            (requestedSessionId == m_receiver.sessionId() ||
+             requestedSessionId == m_audioReceiver.sessionId()))
         {
             m_videoWatchdog.stop();
             m_receiver.stop();

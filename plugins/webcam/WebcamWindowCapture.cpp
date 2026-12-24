@@ -174,11 +174,14 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
     EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
         auto* context = reinterpret_cast<EnumerationContext*>(parameter);
 
+        // EnumWindows already returns top-level windows. Keep this list
+        // intentionally broad: unlike QWindowCapture, WGC can create its
+        // capture item directly from the HWND, so Qt's extra eligibility
+        // filters must not hide normal application windows.
         if (!IsWindow(window) ||
             !IsWindowVisible(window) ||
             IsIconic(window) ||
-            window == GetShellWindow() ||
-            GetAncestor(window, GA_ROOT) != window)
+            window == GetShellWindow())
         {
             return TRUE;
         }
@@ -186,20 +189,6 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
         DWORD processId = 0;
         GetWindowThreadProcessId(window, &processId);
         if (processId == 0 || processId == context->currentProcessId)
-        {
-            return TRUE;
-        }
-
-        const LONG_PTR extendedStyle = GetWindowLongPtrW(window, GWL_EXSTYLE);
-        if ((extendedStyle & WS_EX_TOOLWINDOW) != 0)
-        {
-            return TRUE;
-        }
-
-        DWORD cloaked = 0;
-        if (SUCCEEDED(DwmGetWindowAttribute(
-                window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) &&
-            cloaked != 0)
         {
             return TRUE;
         }

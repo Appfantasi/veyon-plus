@@ -33,6 +33,50 @@ using winrt::Windows::Graphics::DirectX::DirectXPixelFormat;
 using winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 using winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
 
+winrt::com_ptr<IDXGIAdapter1> adapterForWindow(HWND window)
+{
+    const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
+    if (!monitor)
+    {
+        throw std::runtime_error("Impossibile identificare il monitor della finestra.");
+    }
+
+    winrt::com_ptr<IDXGIFactory1> factory;
+    winrt::check_hresult(CreateDXGIFactory1(
+        winrt::guid_of<IDXGIFactory1>(), factory.put_void()));
+
+    for (UINT adapterIndex = 0;; ++adapterIndex)
+    {
+        winrt::com_ptr<IDXGIAdapter1> adapter;
+        const HRESULT adapterResult = factory->EnumAdapters1(adapterIndex, adapter.put());
+        if (adapterResult == DXGI_ERROR_NOT_FOUND)
+        {
+            break;
+        }
+        winrt::check_hresult(adapterResult);
+
+        for (UINT outputIndex = 0;; ++outputIndex)
+        {
+            winrt::com_ptr<IDXGIOutput> output;
+            const HRESULT outputResult = adapter->EnumOutputs(outputIndex, output.put());
+            if (outputResult == DXGI_ERROR_NOT_FOUND)
+            {
+                break;
+            }
+            winrt::check_hresult(outputResult);
+
+            DXGI_OUTPUT_DESC description{};
+            winrt::check_hresult(output->GetDesc(&description));
+            if (description.Monitor == monitor)
+            {
+                return adapter;
+            }
+        }
+    }
+
+    throw std::runtime_error("Non è stato trovato l'adattatore grafico del monitor selezionato.");
+}
+
 QString hresultMessage(const winrt::hresult_error& error)
 {
     return QString::fromWCharArray(error.message().c_str());
@@ -237,13 +281,16 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             apartmentInitialized = true;
 
+            const auto adapter = adapterForWindow(window);
             winrt::com_ptr<ID3D11Device> d3dDevice;
             winrt::com_ptr<ID3D11DeviceContext> d3dContext;
             D3D_FEATURE_LEVEL featureLevel{};
 
-            HRESULT deviceResult = D3D11CreateDevice(
-                nullptr,
-                D3D_DRIVER_TYPE_HARDWARE,
+            // Use the GPU driving the selected window's monitor. This avoids
+            // cross-adapter capture failures on systems with hybrid graphics.
+            const HRESULT deviceResult = D3D11CreateDevice(
+                adapter.get(),
+                D3D_DRIVER_TYPE_UNKNOWN,
                 nullptr,
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 nullptr,
@@ -252,21 +299,6 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
                 d3dDevice.put(),
                 &featureLevel,
                 d3dContext.put());
-
-            if (FAILED(deviceResult))
-            {
-                deviceResult = D3D11CreateDevice(
-                    nullptr,
-                    D3D_DRIVER_TYPE_WARP,
-                    nullptr,
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    nullptr,
-                    0,
-                    D3D11_SDK_VERSION,
-                    d3dDevice.put(),
-                    &featureLevel,
-                    d3dContext.put());
-            }
             winrt::check_hresult(deviceResult);
 
             auto dxgiDevice = d3dDevice.as<IDXGIDevice>();

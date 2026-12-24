@@ -31,7 +31,7 @@ using winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool;
 using winrt::Windows::Graphics::Capture::GraphicsCaptureItem;
 using winrt::Windows::Graphics::DirectX::DirectXPixelFormat;
 using winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
-using winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
+using ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
 
 winrt::com_ptr<IDXGIAdapter1> adapterForWindow(HWND window)
 {

@@ -11,6 +11,7 @@ on:
     branches:
       - feature/webcam-plugin-4.11.7.7
       - feature/webcam-windowcapture-wgc
+      - feature/demo-native-system-audio
 
 concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}

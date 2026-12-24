@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QElapsedTimer>
 #include <QReadWriteLock>
 #include <QTcpServer>

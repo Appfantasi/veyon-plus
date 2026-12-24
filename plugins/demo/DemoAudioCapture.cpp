@@ -164,10 +164,12 @@ void releaseComObjects(IAudioCaptureClient*& captureClient,
 }
 }
 
-DemoAudioCapture::DemoAudioCapture(QObject* parent) :
-	QThread(parent)
+DemoAudioCapture::DemoAudioCapture(bool systemAudio, const QString& deviceId, QObject* parent) :
+	QThread(parent),
+	m_systemAudio(systemAudio),
+	m_deviceId(deviceId)
 {
-	setObjectName(QStringLiteral("VeyonDemoSystemAudioCapture"));
+	setObjectName(systemAudio ? QStringLiteral("VeyonDemoSystemAudioCapture") : QStringLiteral("VeyonDemoMicrophoneCapture"));
 }
 
 DemoAudioCapture::~DemoAudioCapture()
@@ -227,7 +229,19 @@ void DemoAudioCapture::run()
 			break;
 		}
 
-		hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+		if (m_systemAudio)
+		{
+			hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+		}
+		else if (m_deviceId.isEmpty())
+		{
+			hr = enumerator->GetDefaultAudioEndpoint(eCapture, eCommunications, &device);
+		}
+		else
+		{
+			const auto endpointId = m_deviceId.toStdWString();
+			hr = enumerator->GetDevice(endpointId.c_str(), &device);
+		}
 		if (FAILED(hr))
 		{
 			Q_EMIT captureError(tr("Nessuna uscita audio predefinita disponibile (0x%1).")
@@ -270,7 +284,7 @@ void DemoAudioCapture::run()
 		}
 
 		hr = audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED,
-									 AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+									 (m_systemAudio ? AUDCLNT_STREAMFLAGS_LOOPBACK : 0) | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
 									 2000000, 0, mixFormat, nullptr);
 		if (FAILED(hr))
 		{
@@ -389,7 +403,7 @@ void DemoAudioCapture::run()
 															encoded.data(), static_cast<opus_int32>(encoded.size()));
 						if (encodedSize > 0)
 						{
-							Q_EMIT packetCaptured(QByteArray(
+							Q_EMIT packetCaptured(m_systemAudio ? 0 : 1, QByteArray(
 								reinterpret_cast<const char*>(encoded.data()), encodedSize));
 						}
 						pcmSamples = 0;

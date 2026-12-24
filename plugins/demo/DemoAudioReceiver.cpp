@@ -65,7 +65,7 @@ bool DemoAudioReceiver::start(const QHostAddress& group, quint16 port, const QUu
 	const QAudioDevice output = QMediaDevices::defaultAudioOutput();
 	if (output.isNull()) { fail(tr("Nessuna uscita audio disponibile sul computer studente.")); stop(); return false; }
 	QAudioFormat format;
-	format.setDemoAudioReceiveSampleRate(DemoAudioReceiveSampleRate);
+	format.setSampleRate(DemoAudioReceiveSampleRate);
 	format.setSampleFormat(QAudioFormat::Int16);
 	format.setChannelCount(1);
 	if (!output.isFormatSupported(format))

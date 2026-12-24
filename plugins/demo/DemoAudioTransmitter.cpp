@@ -59,7 +59,7 @@ bool DemoAudioTransmitter::start(const QByteArray& audioInputId, const QUuid& se
 		[&audioInputId](const QAudioDevice& device) { return device.id() == audioInputId; });
 	if (it == devices.cend()) { fail(tr("Il microfono selezionato non è più disponibile.")); return false; }
 	QAudioFormat format;
-	format.setDemoAudioTransmitSampleRate(DemoAudioTransmitSampleRate);
+	format.setSampleRate(DemoAudioTransmitSampleRate);
 	format.setSampleFormat(QAudioFormat::Int16);
 	format.setChannelCount(1);
 	if (!it->isFormatSupported(format))

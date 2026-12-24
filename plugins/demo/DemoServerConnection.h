@@ -38,6 +38,7 @@ private:
 
 	void processClient(); // clazy:exclude=thread-with-slots
 	void sendFramebufferUpdate();
+	void sendAudioFrames();
 
 	bool receiveClientMessage();
 

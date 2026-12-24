@@ -256,6 +256,10 @@ private:
 	QPointer<QPushButton> m_studentHelpButton;
 	QPointer<QPushButton> m_studentAttachButton;
 	QPointer<QPushButton> m_studentOpenAttachmentFolderButton;
+	QPointer<QPushButton> m_studentClearTranscriptButton;
+	QPointer<QPushButton> m_studentShowHistoryButton;
+	// Index into the persisted transcript: messages before this point are hidden only in the view.
+	int m_studentTranscriptVisibleFromIndex{0};
 	QString m_studentLastReceivedAttachmentDirectory;
 	QUuid m_studentConversationId;
 	VeyonWorkerInterface* m_worker{nullptr};

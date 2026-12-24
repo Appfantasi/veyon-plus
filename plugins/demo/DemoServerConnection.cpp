@@ -199,6 +199,12 @@ void DemoServerConnection::sendFramebufferUpdate()
 
 void DemoServerConnection::sendAudioFrames()
 {
+	if (m_socket == nullptr || m_serverProtocol == nullptr ||
+		m_serverProtocol->state() != VncServerProtocol::State::Running)
+	{
+		return;
+	}
+
 	const auto audioFrames = m_demoServer->audioFramesAfter(m_audioSequence);
 	for (const auto& frame : audioFrames)
 	{

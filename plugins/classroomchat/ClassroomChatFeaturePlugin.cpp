@@ -405,6 +405,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		return true;
 	}
 
+	// A newly opened teacher window starts from the complete saved history.
+	// View-only clear markers belong to the previous window session.
+	m_masterLiveTranscriptsAfterClear.clear();
 	m_masterConversationIds.clear();
 	m_masterSuspendedComputers.clear();
 	m_masterClosedComputers.clear();
@@ -917,7 +920,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		const auto computerName = m_masterStudentSelector->currentData().toString();
 		if (computerName == QStringLiteral("__all_selected__"))
 		{
-			// Clear the aggregate class view, including system notices, without deleting saved history.
+			// Mark the whole aggregate as cleared. The marker also covers PCs
+			// that connect or send their first message after this action.
+			m_masterLiveTranscriptsAfterClear.insert(QStringLiteral("__all_selected__"), QStringList{});
 			m_masterLiveTranscriptsAfterClear.insert(QStringLiteral("__system__"), QStringList{});
 			for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
 			{
@@ -2360,7 +2365,8 @@ void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName
 
 	// Once the teacher clears a chat window, keep only subsequent live entries
 	// visible there. The complete transcript above remains persisted unchanged.
-	if (m_masterLiveTranscriptsAfterClear.contains(computerName))
+	if (m_masterLiveTranscriptsAfterClear.contains(QStringLiteral("__all_selected__")) ||
+		m_masterLiveTranscriptsAfterClear.contains(computerName))
 	{
 		auto& visibleMessages = m_masterLiveTranscriptsAfterClear[computerName];
 		visibleMessages.append(history.last());
@@ -3084,8 +3090,16 @@ void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, con
 	if (!deliveryMessageId.isNull() && (deliveryStatus == QStringLiteral("S") ||
 		deliveryStatus == QStringLiteral("R") || deliveryStatus == QStringLiteral("F")))
 		entry += QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:%2").arg(deliveryMessageId.toString(QUuid::WithoutBraces), deliveryStatus);
+	const bool historyWillDropOldest = history.size() >= 500;
 	history.append(entry);
 	while (history.size() > 500) history.removeFirst();
+	// Keep the first-visible position anchored to the live tail after the
+	// bounded history drops its oldest entry. Otherwise a cleared transcript
+	// can remain permanently blank once the 500-entry limit is reached.
+	if (historyWillDropOldest && m_studentTranscriptVisibleFromIndex > 0)
+	{
+		--m_studentTranscriptVisibleFromIndex;
+	}
 	settings.setValue(studentHistorySettingsKey(), history);
 	settings.sync();
 	if (settings.status() != QSettings::NoError) qWarning() << "Classroom Chat: unable to persist student transcript settings.";

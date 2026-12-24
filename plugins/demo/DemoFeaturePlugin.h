@@ -13,6 +13,7 @@
 #include "FeatureProviderInterface.h"
 
 class QScreen;
+class QAudioDevice;
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 class DemoAudioCapture;
 #endif
@@ -126,7 +127,7 @@ private:
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 	void startDemoAudioCapture();
 	void stopDemoAudioCapture();
-	void sendDemoAudioPacket(const QByteArray& packet);
+	void sendDemoAudioPacket(int stream, const QByteArray& packet);
 #endif
 
 	enum class FeatureCommand {
@@ -148,6 +149,8 @@ private:
 	FeatureList m_features{};
 
 	FeatureList m_screenSelectionFeatures{};
+	FeatureList m_microphoneDeviceFeatures{};
+	QList<QByteArray> m_microphoneDeviceIds{};
 	int m_screenSelection{ScreenSelectionNone};
 	QList<QScreen*> m_screens{QGuiApplication::screens()};
 
@@ -174,8 +177,11 @@ private:
 	QTimer m_demoServerControlTimer{this};
 	bool m_demoServerActive{false};
 	bool m_systemAudioEnabled{true};
+	bool m_microphoneEnabled{false};
+	QByteArray m_selectedMicrophoneDeviceId{};
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 	DemoAudioCapture* m_demoAudioCapture{nullptr};
+	DemoAudioCapture* m_demoMicrophoneCapture{nullptr};
 	bool m_ownScreenDemoActive{false};
 #endif
 };

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QMessageBox>
+#include <QAudioDevice>
+#include <QMediaDevices>
 #include <QScreen>
 
 #include <algorithm>
@@ -189,17 +191,22 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 	if (feature.name() == QStringLiteral("DemoSystemAudio"))
 	{
 		m_systemAudioEnabled = !m_systemAudioEnabled;
-		if (m_ownScreenDemoActive)
-		{
-			if (m_systemAudioEnabled)
-			{
-				startDemoAudioCapture();
-			}
-			else
-			{
-				stopDemoAudioCapture();
-			}
-		}
+		if (m_ownScreenDemoActive) startDemoAudioCapture();
+		updateFeatures();
+		return true;
+	}
+	if (feature.name() == QStringLiteral("DemoMicrophone"))
+	{
+		m_microphoneEnabled = !m_microphoneEnabled;
+		if (m_ownScreenDemoActive) startDemoAudioCapture();
+		updateFeatures();
+		return true;
+	}
+	const int microphoneDeviceIndex = m_microphoneDeviceFeatures.indexOf(feature);
+	if (microphoneDeviceIndex >= 0)
+	{
+		m_selectedMicrophoneDeviceId = m_microphoneDeviceIds.value(microphoneDeviceIndex);
+		if (m_ownScreenDemoActive && m_microphoneEnabled) startDemoAudioCapture();
 		updateFeatures();
 		return true;
 	}
@@ -482,7 +489,8 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const
 		if (message.command<DemoAudioProtocol::Command>() == DemoAudioProtocol::Command::AudioPacket)
 		{
 			return m_demoClient &&
-				m_demoClient->playAudioPacket(message.argument(DemoAudioProtocol::Packet).toByteArray());
+				m_demoClient->playAudioPacket(message.argument(DemoAudioProtocol::Packet).toByteArray(),
+														message.argument(DemoAudioProtocol::Stream).toInt());
 		}
 #endif
 		switch (message.command<FeatureCommand>())
@@ -612,20 +620,43 @@ void DemoFeaturePlugin::updateFeatures()
 	FeatureList audioOptionFeatures;
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 	auto audioFlags = Feature::Flag::Option | Feature::Flag::Master;
-	if (m_systemAudioEnabled)
-	{
-		audioFlags |= Feature::Flag::Checked;
-	}
+	if (m_systemAudioEnabled) audioFlags |= Feature::Flag::Checked;
 	audioOptionFeatures.append(Feature{
-		QStringLiteral("DemoSystemAudio"),
-		audioFlags,
+		QStringLiteral("DemoSystemAudio"), audioFlags,
 		Feature::Uid("fb9e6d44-b3b2-4a80-81c6-bc59d0a6d9fc"),
-		m_demoFeature.uid(),
-		tr("System audio"),
-		{},
-		tr("Transmit audio from the source computer to all computers during the Demo."),
-		{}
+		m_demoFeature.uid(), tr("System audio"), {},
+		tr("Transmit audio from the source computer to all computers during the Demo."), {}
 	});
+
+	auto microphoneFlags = Feature::Flag::Option | Feature::Flag::Master;
+	if (m_microphoneEnabled) microphoneFlags |= Feature::Flag::Checked;
+	audioOptionFeatures.append(Feature{
+		QStringLiteral("DemoMicrophone"), microphoneFlags,
+		Feature::Uid("0dd3ad18-78b5-48a2-bc93-18b54cb2d3b1"),
+		m_demoFeature.uid(), tr("Microphone"), {},
+		tr("Transmit the teacher microphone during the Demo."), {}
+	});
+
+	m_microphoneDeviceFeatures.clear();
+	m_microphoneDeviceIds.clear();
+	const auto microphoneDevices = QMediaDevices::audioInputs();
+	const auto defaultMicrophone = QMediaDevices::defaultAudioInput();
+	if (m_selectedMicrophoneDeviceId.isEmpty() && !defaultMicrophone.isNull())
+	{
+		m_selectedMicrophoneDeviceId = defaultMicrophone.id();
+	}
+	for (qsizetype i = 0; i < microphoneDevices.size(); ++i)
+	{
+		const auto& device = microphoneDevices.at(i);
+		const auto name = QStringLiteral("DemoMicrophoneDevice%1").arg(i);
+		auto flags = Feature::Flag::Option | Feature::Flag::Master;
+		if (device.id() == m_selectedMicrophoneDeviceId) flags |= Feature::Flag::Checked;
+		m_microphoneDeviceIds.append(device.id());
+		m_microphoneDeviceFeatures.append(Feature{name, flags,
+			Feature::Uid::createUuidV5(m_demoFeature.uid(), name), m_demoFeature.uid(),
+			tr("Microphone device: %1").arg(device.description()), {}, {}, {}});
+	}
+	audioOptionFeatures += m_microphoneDeviceFeatures;
 #endif
 
 	m_features = m_staticFeatures + audioOptionFeatures + m_screenSelectionFeatures;
@@ -737,34 +768,45 @@ void DemoFeaturePlugin::controlDemoServer()
 void DemoFeaturePlugin::startDemoAudioCapture()
 {
 	stopDemoAudioCapture();
-
-	m_demoAudioCapture = new DemoAudioCapture(this);
-	connect(m_demoAudioCapture, &DemoAudioCapture::packetCaptured,
-			this, &DemoFeaturePlugin::sendDemoAudioPacket);
-	connect(m_demoAudioCapture, &DemoAudioCapture::captureError, this, [](const QString& message) {
-		if (!message.isEmpty())
-		{
-			vWarning() << "Demo system audio capture:" << message;
-		}
-	});
-
-	m_demoAudioCapture->startCapture();
+	if (m_systemAudioEnabled)
+	{
+		m_demoAudioCapture = new DemoAudioCapture(true, {}, this);
+		connect(m_demoAudioCapture, &DemoAudioCapture::packetCaptured,
+				this, &DemoFeaturePlugin::sendDemoAudioPacket);
+		connect(m_demoAudioCapture, &DemoAudioCapture::captureError, this, [](const QString& message) {
+			if (!message.isEmpty()) vWarning() << "Demo system audio capture:" << message;
+		});
+		m_demoAudioCapture->startCapture();
+	}
+	if (m_microphoneEnabled)
+	{
+		m_demoMicrophoneCapture = new DemoAudioCapture(false, QString::fromUtf8(m_selectedMicrophoneDeviceId), this);
+		connect(m_demoMicrophoneCapture, &DemoAudioCapture::packetCaptured,
+				this, &DemoFeaturePlugin::sendDemoAudioPacket);
+		connect(m_demoMicrophoneCapture, &DemoAudioCapture::captureError, this, [](const QString& message) {
+			if (!message.isEmpty()) vWarning() << "Demo microphone capture:" << message;
+		});
+		m_demoMicrophoneCapture->startCapture();
+	}
 }
 
 
 void DemoFeaturePlugin::stopDemoAudioCapture()
 {
-	if (m_demoAudioCapture)
+	for (auto*& capture : {m_demoAudioCapture, m_demoMicrophoneCapture})
 	{
-		auto capture = m_demoAudioCapture;
-		m_demoAudioCapture = nullptr;
-		capture->stopCapture();
-		delete capture;
+		if (capture)
+		{
+			auto instance = capture;
+			capture = nullptr;
+			instance->stopCapture();
+			delete instance;
+		}
 	}
 }
 
 
-void DemoFeaturePlugin::sendDemoAudioPacket(const QByteArray& packet)
+void DemoFeaturePlugin::sendDemoAudioPacket(int stream, const QByteArray& packet)
 {
 	if (packet.isEmpty() || packet.size() > DemoAudioProtocol::MaximumPacketSize ||
 		m_ownScreenDemoActive == false || m_demoAudioClients.isEmpty())
@@ -782,7 +824,8 @@ void DemoFeaturePlugin::sendDemoAudioPacket(const QByteArray& packet)
 
 		FeatureMessage audioMessage{client.featureUid, DemoAudioProtocol::Command::AudioPacket};
 		audioMessage.addArgument(DemoAudioProtocol::Packet, packet)
-			.addArgument(DemoAudioProtocol::Sequence, QVariant::fromValue<qulonglong>(sequence));
+			.addArgument(DemoAudioProtocol::Sequence, QVariant::fromValue<qulonglong>(sequence))
+			.addArgument(DemoAudioProtocol::Stream, stream);
 		sendFeatureMessage(audioMessage, {client.controlInterface});
 	}
 }

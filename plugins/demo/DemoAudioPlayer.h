@@ -21,7 +21,7 @@ public:
 	void stop();
 
 private:
-	bool start();
+	bool start(int stream);
 
 	OpusDecoder* m_decoders[2]{nullptr, nullptr};
 	QAudioSink* m_sinks[2]{nullptr, nullptr};

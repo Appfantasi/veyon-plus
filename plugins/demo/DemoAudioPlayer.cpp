@@ -13,7 +13,8 @@
 namespace
 {
 constexpr int SampleRate = 48000;
-constexpr int Channels = 1;
+constexpr int DecoderChannels = 1;
+constexpr int OutputChannels = 2;
 constexpr int MaximumSamplesPerPacket = 5760;
 }
 
@@ -37,7 +38,7 @@ bool DemoAudioPlayer::start()
 	stop();
 
 	int opusError = OPUS_OK;
-	m_decoder = opus_decoder_create(SampleRate, Channels, &opusError);
+	m_decoder = opus_decoder_create(SampleRate, DecoderChannels, &opusError);
 	if (m_decoder == nullptr || opusError != OPUS_OK)
 	{
 		qWarning() << "Veyon Demo: Opus decoder initialization failed:"
@@ -56,17 +57,17 @@ bool DemoAudioPlayer::start()
 
 	QAudioFormat format;
 	format.setSampleRate(SampleRate);
-	format.setChannelCount(Channels);
+	format.setChannelCount(OutputChannels);
 	format.setSampleFormat(QAudioFormat::Int16);
 	if (!device.isFormatSupported(format))
 	{
-		qWarning() << "Veyon Demo: default output device does not support 48 kHz mono PCM";
+		qWarning() << "Veyon Demo: default output device does not support 48 kHz stereo PCM";
 		stop();
 		return false;
 	}
 
 	m_sink = new QAudioSink(device, format, this);
-	m_sink->setBufferSize(19200);
+	m_sink->setBufferSize(38400);
 	m_output = m_sink->start();
 	if (m_output == nullptr)
 	{
@@ -85,7 +86,7 @@ bool DemoAudioPlayer::playPacket(const QByteArray& packet)
 		return false;
 	}
 
-	std::array<opus_int16, MaximumSamplesPerPacket * Channels> decoded{};
+	std::array<opus_int16, MaximumSamplesPerPacket * DecoderChannels> decoded{};
 	const int samples = opus_decode(
 		m_decoder,
 		reinterpret_cast<const unsigned char*>(packet.constData()),
@@ -100,8 +101,15 @@ bool DemoAudioPlayer::playPacket(const QByteArray& packet)
 		return false;
 	}
 
-	const auto byteCount = samples * Channels * static_cast<int>(sizeof(opus_int16));
-	const char* bytes = reinterpret_cast<const char*>(decoded.data());
+	std::array<opus_int16, MaximumSamplesPerPacket * OutputChannels> stereo{};
+	for (int i = 0; i < samples; ++i)
+	{
+		stereo[i * OutputChannels] = decoded[i];
+		stereo[i * OutputChannels + 1] = decoded[i];
+	}
+
+	const auto byteCount = samples * OutputChannels * static_cast<int>(sizeof(opus_int16));
+	const char* bytes = reinterpret_cast<const char*>(stereo.data());
 	if (m_output->write(bytes, byteCount) != byteCount)
 	{
 		qWarning() << "Veyon Demo: audio output buffer is full";

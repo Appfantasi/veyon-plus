@@ -25,7 +25,7 @@ public:
 		return m_computerControlInterface;
 	}
 
-	bool playAudioPacket(const QByteArray& packet);
+	bool playAudioPacket(const QByteArray& packet, int stream);
 
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;

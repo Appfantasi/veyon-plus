@@ -20,6 +20,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QHostAddress>
 #include <QLabel>
 #include <QMediaCaptureSession>
@@ -227,6 +228,9 @@ public:
         auto* windowControls = new QHBoxLayout(m_windowControlsWidget);
         m_windowLabel = new QLabel(tr("Finestra da condividere:"), m_windowControlsWidget);
         m_windowSelector = new QComboBox(m_windowControlsWidget);
+        m_windowSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        m_windowSelector->setMinimumContentsLength(12);
+        m_windowSelector->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         m_refreshWindowsButton = new QPushButton(tr("Aggiorna elenco"), m_windowControlsWidget);
         m_windowCapture = new QWindowCapture(this);
 
@@ -234,28 +238,58 @@ public:
         setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
                        Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
                        Qt::WindowCloseButtonHint);
+        setMinimumSize(680, 420);
         resize(960, 620);
+        setSizeGripEnabled(true);
+
+        // A multi-row grid keeps the dialog horizontally resizable. A single
+        // long horizontal row made Qt calculate an unnecessarily large
+        // minimum width from all selectors and button captions.
         auto* layout = new QVBoxLayout(this);
-        auto* controls = new QHBoxLayout();
-        controls->addWidget(new QLabel(tr("Modalità:"), this));
+        auto* controls = new QGridLayout();
+        controls->setContentsMargins(0, 0, 0, 0);
+        controls->setHorizontalSpacing(8);
+        controls->setVerticalSpacing(6);
+
+        controls->addWidget(new QLabel(tr("Modalità:"), this), 0, 0);
         m_modeSelector->addItem(tr("Solo audio"), 0);
         m_modeSelector->addItem(tr("Webcam + audio"), 1);
         m_modeSelector->addItem(tr("Webcam solo video"), 2);
         m_modeSelector->addItem(tr("Demo a finestra + audio"), 3);
         m_modeSelector->addItem(tr("Demo a finestra senza audio"), 4);
-        controls->addWidget(m_modeSelector);
-        controls->addWidget(new QLabel(tr("Ingresso audio:"), this));
-        controls->addWidget(m_audioInputSelector, 1);
-        controls->addWidget(m_cameraLabel);
-        controls->addWidget(m_cameraSelector, 1);
-        controls->addWidget(m_resolutionLabel);
-        controls->addWidget(m_resolutionSelector);
-        controls->addWidget(new QLabel(tr("Visualizzazione studenti:"), this));
+        controls->addWidget(m_modeSelector, 0, 1);
+        controls->addWidget(new QLabel(tr("Ingresso audio:"), this), 0, 2);
+        controls->addWidget(m_audioInputSelector, 0, 3);
+
+        controls->addWidget(m_cameraLabel, 1, 0);
+        controls->addWidget(m_cameraSelector, 1, 1);
+        controls->addWidget(m_resolutionLabel, 1, 2);
+        controls->addWidget(m_resolutionSelector, 1, 3);
+
+        controls->addWidget(new QLabel(tr("Visualizzazione studenti:"), this), 2, 0);
         m_displayModeSelector->addItem(tr("Riquadro"), 0);
         m_displayModeSelector->addItem(tr("Schermo intero"), 1);
-        controls->addWidget(m_displayModeSelector);
-        controls->addWidget(m_startButton);
-        controls->addWidget(m_stopButton);
+        controls->addWidget(m_displayModeSelector, 2, 1);
+        controls->addWidget(m_startButton, 2, 2);
+        controls->addWidget(m_stopButton, 2, 3);
+
+        controls->setColumnStretch(1, 2);
+        controls->setColumnStretch(3, 3);
+
+        // Avoid sizing a combo box from its longest item; let it use the
+        // actual available horizontal space instead.
+        const QList<QComboBox*> responsiveSelectors = {
+            m_modeSelector, m_audioInputSelector, m_cameraSelector,
+            m_resolutionSelector, m_displayModeSelector, m_windowSelector
+        };
+        for (QComboBox* selector : responsiveSelectors)
+        {
+            selector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            selector->setMinimumContentsLength(8);
+            selector->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        }
+        m_startButton->setMinimumWidth(150);
+        m_stopButton->setMinimumWidth(70);
         layout->addLayout(controls);
         windowControls->addWidget(m_windowLabel);
         windowControls->addWidget(m_windowSelector, 1);
@@ -264,7 +298,8 @@ public:
         m_windowControlsWidget->setVisible(false);
 
         m_preview->setAlignment(Qt::AlignCenter);
-        m_preview->setMinimumSize(640, 360);
+        m_preview->setMinimumSize(480, 270);
+        m_preview->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         m_preview->setStyleSheet(QStringLiteral("QLabel { background: #171717; color: white; }"));
         m_preview->setScaledContents(false);
         layout->addWidget(m_preview, 1);

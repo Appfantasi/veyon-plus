@@ -17,13 +17,13 @@ public:
 	explicit DemoAudioPlayer(QObject* parent = nullptr);
 	~DemoAudioPlayer() override;
 
-	bool playPacket(const QByteArray& packet);
+	bool playPacket(const QByteArray& packet, int stream);
 	void stop();
 
 private:
 	bool start();
 
-	OpusDecoder* m_decoder{nullptr};
-	QAudioSink* m_sink{nullptr};
-	QIODevice* m_output{nullptr};
+	OpusDecoder* m_decoders[2]{nullptr, nullptr};
+	QAudioSink* m_sinks[2]{nullptr, nullptr};
+	QIODevice* m_outputs[2]{nullptr, nullptr};
 };

@@ -18,6 +18,7 @@
 #include <dxgi.h>
 
 #include <winrt/base.h>
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
@@ -85,7 +86,7 @@ QString webcamWgcHresultMessage(const winrt::hresult_error& error)
 void webcamWgcPostCaptureError(WebcamWindowCapture* receiver, const QString& message)
 {
     QMetaObject::invokeMethod(receiver, [receiver, message]() {
-        emit receiver->captureError(message);
+        Q_EMIT receiver->captureError(message);
     }, Qt::QueuedConnection);
 }
 
@@ -372,7 +373,7 @@ bool WebcamWindowCapture::start(quintptr windowHandle, QString* errorMessage)
                 if (!image.isNull())
                 {
                     QMetaObject::invokeMethod(this, [this, image]() {
-                        emit frameCaptured(image);
+                        Q_EMIT frameCaptured(image);
                     }, Qt::QueuedConnection);
                 }
             }

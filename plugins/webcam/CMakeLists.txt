@@ -37,4 +37,5 @@ target_link_libraries(webcam PRIVATE
     Qt6::Network
     PkgConfig::FFMPEG
     PkgConfig::OPUS
+    dwmapi
 )

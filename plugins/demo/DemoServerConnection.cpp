@@ -186,4 +186,24 @@ void DemoServerConnection::sendFramebufferUpdate()
 	{
 		m_socket->write(message);
 	}
+
+	sendAudioFrames();
+}
+
+
+void DemoServerConnection::sendAudioFrames()
+{
+	const auto audioFrames = m_demoServer->audioFramesAfter(m_audioSequence);
+	for (const auto& frame : audioFrames)
+	{
+		FeatureMessage audioMessage{DemoAudioProtocol::featureUid(), DemoAudioProtocol::Command::AudioPacket};
+		audioMessage.addArgument(DemoAudioProtocol::Packet, frame.packet)
+			.addArgument(DemoAudioProtocol::Sequence, QVariant::fromValue<qulonglong>(frame.sequence));
+
+		if (!audioMessage.sendAsRfbMessage(m_socket))
+		{
+			vWarning() << "failed to send Demo audio packet to" << m_socket->peerAddress();
+			break;
+		}
+	}
 }

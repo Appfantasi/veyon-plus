@@ -35,7 +35,8 @@ enum class WebcamArgument
     DisplayMode = 4,
     AudioEnabled = 5,
     Status = 6,
-    StatusText = 7
+    StatusText = 7,
+    AudioOnly = 8
 };
 
 class WebcamPlugin final : public QObject,
@@ -82,7 +83,7 @@ public:
                               const FeatureMessage& message) override;
 
 private:
-    bool sendReceiverStart(const ComputerControlInterfaceList& interfaces, int displayMode, bool audioEnabled);
+    bool sendReceiverStart(const ComputerControlInterfaceList& interfaces, int displayMode, bool audioEnabled, bool audioOnly);
     void sendReceiverStop(const ComputerControlInterfaceList& interfaces);
     void stopAudioPlayback();
     void playAudioPcm(const QByteArray& pcm);

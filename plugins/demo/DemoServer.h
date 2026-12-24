@@ -18,8 +18,6 @@ class QTcpServer;
 class QTcpSocket;
 class VncClientProtocol;
 
-class DemoAudioCapture;
-
 class DemoServer : public QTcpServer
 {
 	Q_OBJECT

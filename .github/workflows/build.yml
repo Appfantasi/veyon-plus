@@ -131,7 +131,8 @@ jobs:
           $installerFiles = @(Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*win*')
           $pluginFiles = @(
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\webcam.dll'),
-            (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\classroomchat.dll')
+            (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\classroomchat.dll'),
+            (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\demo.dll')
           ) | ForEach-Object {
             if (-not (Test-Path $_ -PathType Leaf)) { throw "Artefatto richiesto non trovato: $_" }
             Get-Item -LiteralPath $_

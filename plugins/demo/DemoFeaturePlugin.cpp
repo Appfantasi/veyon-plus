@@ -227,14 +227,7 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 					   {master.localSessionControlInterface().weakPointer()});
 
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-		if (m_systemAudioEnabled)
-		{
-			startDemoAudioCapture();
-		}
-		else
-		{
-			stopDemoAudioCapture();
-		}
+		startDemoAudioCapture();
 #endif
 		return true;
 	}
@@ -793,8 +786,7 @@ void DemoFeaturePlugin::startDemoAudioCapture()
 
 void DemoFeaturePlugin::stopDemoAudioCapture()
 {
-	for (auto*& capture : {m_demoAudioCapture, m_demoMicrophoneCapture})
-	{
+	auto stopCapture = [](DemoAudioCapture*& capture) {
 		if (capture)
 		{
 			auto instance = capture;
@@ -802,7 +794,9 @@ void DemoFeaturePlugin::stopDemoAudioCapture()
 			instance->stopCapture();
 			delete instance;
 		}
-	}
+	};
+	stopCapture(m_demoAudioCapture);
+	stopCapture(m_demoMicrophoneCapture);
 }
 
 

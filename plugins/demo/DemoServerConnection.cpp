@@ -29,6 +29,7 @@ DemoServerConnection::DemoServerConnection(DemoServer* demoServer,
 	m_epochId(demoServer->epochId()),
 	m_framebufferUpdateInterval(m_demoServer->configuration().framebufferUpdateInterval())
 {
+	m_audioSequence = demoServer->nextAudioSequence();
 	start();
 }
 

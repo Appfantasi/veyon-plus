@@ -5,7 +5,7 @@ on:
       version_tag:
         description: "Tag versione Veyon Plus da assegnare alla build"
         required: true
-        default: "veyon-plus-4.11.7.7-classroomchat"
+        default: "veyon-plus-4.11.7.8-demo-audio"
         type: string
   push:
     branches:

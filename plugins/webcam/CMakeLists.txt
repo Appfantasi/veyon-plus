@@ -46,9 +46,9 @@ target_link_libraries(webcam PRIVATE
 )
 
 if(MINGW)
-    # Only the native WGC translation unit needs C++ exceptions. Compile it
-    # separately and without Veyon's no-exceptions precompiled header; applying
-    # -fexceptions to the entire plugin makes GCC reject that shared PCH.
+    # Only the native WGC translation unit needs C++ exceptions. Keep it
+    # out of Unity builds and the shared no-exceptions precompiled header;
+    # applying -fexceptions to the whole plugin makes GCC reject that PCH.
     set_source_files_properties(WebcamWindowCapture.cpp PROPERTIES
         COMPILE_OPTIONS "-fexceptions"
         SKIP_PRECOMPILE_HEADERS ON

@@ -89,6 +89,12 @@ DemoServer::DemoServer(int vncServerPort, const Password& vncServerPassword, con
 
 DemoServer::~DemoServer()
 {
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	if (m_audioCapture)
+	{
+		m_audioCapture->stopCapture();
+	}
+#endif
 	delete m_vncClientProtocol;
 	delete m_vncServerSocket;
 }

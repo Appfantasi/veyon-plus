@@ -235,9 +235,12 @@ public:
         m_windowCapture = new QWindowCapture(this);
 
         setWindowTitle(tr("Veyon Plus - Webcam docente"));
-        setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
-                       Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
-                       Qt::WindowCloseButtonHint);
+        Qt::WindowFlags windowFlags = Qt::Window | Qt::CustomizeWindowHint |
+            Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+            Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
+            Qt::WindowCloseButtonHint;
+        windowFlags.setFlag(Qt::MSWindowsFixedSizeDialogHint, false);
+        setWindowFlags(windowFlags);
         setMinimumSize(680, 420);
         resize(960, 620);
         setSizeGripEnabled(true);
@@ -303,6 +306,9 @@ public:
         m_preview->setStyleSheet(QStringLiteral("QLabel { background: #171717; color: white; }"));
         m_preview->setScaledContents(false);
         layout->addWidget(m_preview, 1);
+        m_status->setWordWrap(true);
+        m_status->setMinimumWidth(0);
+        m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         layout->addWidget(m_status);
 
         refreshCameraList();

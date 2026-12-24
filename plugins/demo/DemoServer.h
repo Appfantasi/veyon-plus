@@ -67,7 +67,10 @@ public:
 		return m_epochId;
 	}
 
+	QList<AudioFrame> audioFramesAfter(quint64& sequence) const;
+
 private:
+	void enqueueAudioFrame(const QByteArray& packet);
 	void incomingConnection(qintptr socketDescriptor) override;
 	void acceptPendingConnections();
 	void reconnectToVncServer();

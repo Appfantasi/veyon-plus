@@ -17,8 +17,6 @@ pkg_check_modules(OPUS REQUIRED IMPORTED_TARGET opus)
 
 set(SOURCES
     WebcamPlugin.cpp
-    WebcamWindowCapture.cpp
-    WebcamWindowCapture.h
     WebcamH264Encoder.cpp
     WebcamH264Decoder.cpp
     WebcamOpusEncoder.cpp
@@ -39,19 +37,5 @@ target_link_libraries(webcam PRIVATE
     Qt6::Network
     PkgConfig::FFMPEG
     PkgConfig::OPUS
-    dwmapi
-    d3d11
-    dxgi
-    windowsapp
 )
 
-if(MINGW)
-    # Only the native WGC translation unit needs C++ exceptions. Keep it
-    # out of Unity builds and the shared no-exceptions precompiled header;
-    # applying -fexceptions to the whole plugin makes GCC reject that PCH.
-    set_source_files_properties(WebcamWindowCapture.cpp PROPERTIES
-        COMPILE_OPTIONS "-fexceptions"
-        SKIP_PRECOMPILE_HEADERS ON
-        SKIP_UNITY_BUILD_INCLUSION ON
-    )
-endif()

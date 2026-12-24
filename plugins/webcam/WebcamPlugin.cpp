@@ -2,7 +2,6 @@
 #include "WebcamH264Encoder.h"
 #include "WebcamOpusEncoder.h"
 #include "WebcamStreamProtocol.h"
-#include "WebcamWindowCapture.h"
 #include "VeyonWorkerInterface.h"
 #include "VeyonServerInterface.h"
 #include "FeatureWorkerManager.h"
@@ -20,7 +19,6 @@
 #include <QCameraFormat>
 #include <QComboBox>
 #include <QDialog>
-#include <QHBoxLayout>
 #include <QGridLayout>
 #include <QHostAddress>
 #include <QLabel>
@@ -33,7 +31,6 @@
 #include <QScreen>
 #include <QVideoFrame>
 #include <QVideoSink>
-#include <QPainter>
 #include <QPixmap>
 #include <QWidget>
 #include <QVBoxLayout>
@@ -223,15 +220,6 @@ public:
     {
         m_cameraLabel = new QLabel(tr("Webcam:"), this);
         m_resolutionLabel = new QLabel(tr("Risoluzione:"), this);
-        m_windowControlsWidget = new QWidget(this);
-        auto* windowControls = new QHBoxLayout(m_windowControlsWidget);
-        m_windowLabel = new QLabel(tr("Finestra da condividere:"), m_windowControlsWidget);
-        m_windowSelector = new QComboBox(m_windowControlsWidget);
-        m_windowSelector->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        m_windowSelector->setMinimumContentsLength(12);
-        m_windowSelector->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        m_refreshWindowsButton = new QPushButton(tr("Aggiorna elenco"), m_windowControlsWidget);
-        m_windowCapture = new WebcamWindowCapture(this);
 
         setWindowTitle(tr("Veyon Plus - Webcam docente"));
         Qt::WindowFlags windowFlags = Qt::Window | Qt::CustomizeWindowHint |
@@ -256,9 +244,6 @@ public:
         controls->addWidget(new QLabel(tr("Modalità:"), this), 0, 0);
         m_modeSelector->addItem(tr("Solo audio"), 0);
         m_modeSelector->addItem(tr("Webcam + audio"), 1);
-        m_modeSelector->addItem(tr("Webcam solo video"), 2);
-        m_modeSelector->addItem(tr("Demo a finestra + audio"), 3);
-        m_modeSelector->addItem(tr("Demo a finestra senza audio"), 4);
         controls->addWidget(m_modeSelector, 0, 1);
         controls->addWidget(new QLabel(tr("Ingresso audio:"), this), 0, 2);
         controls->addWidget(m_audioInputSelector, 0, 3);
@@ -282,7 +267,7 @@ public:
         // actual available horizontal space instead.
         const QList<QComboBox*> responsiveSelectors = {
             m_modeSelector, m_audioInputSelector, m_cameraSelector,
-            m_resolutionSelector, m_displayModeSelector, m_windowSelector
+            m_resolutionSelector, m_displayModeSelector
         };
         for (QComboBox* selector : responsiveSelectors)
         {
@@ -293,11 +278,6 @@ public:
         m_startButton->setMinimumWidth(150);
         m_stopButton->setMinimumWidth(70);
         layout->addLayout(controls);
-        windowControls->addWidget(m_windowLabel);
-        windowControls->addWidget(m_windowSelector, 1);
-        windowControls->addWidget(m_refreshWindowsButton);
-        layout->addWidget(m_windowControlsWidget);
-        m_windowControlsWidget->setVisible(false);
 
         m_preview->setAlignment(Qt::AlignCenter);
         m_preview->setMinimumSize(480, 270);
@@ -312,7 +292,6 @@ public:
 
         refreshCameraList();
         refreshAudioInputList();
-        refreshWindowList();
         connect(&m_mediaDevices, &QMediaDevices::videoInputsChanged,
                 this, [this]() { refreshCameraList(); });
         connect(&m_mediaDevices, &QMediaDevices::audioInputsChanged,
@@ -322,20 +301,6 @@ public:
         connect(m_audioInputSelector, &QComboBox::currentIndexChanged, this, [this]() {
             if (m_audioSource) stopCamera();
         });
-        connect(m_refreshWindowsButton, &QPushButton::clicked,
-                this, [this]() { refreshWindowList(); });
-        connect(m_windowSelector, &QComboBox::currentIndexChanged,
-                this, [this]() { updateModeControls(); });
-        connect(m_windowCapture, &WebcamWindowCapture::captureError, this,
-                [this](const QString& errorString) {
-            if (m_windowCaptureActive)
-            {
-                m_status->setText(tr("Errore Windows Graphics Capture: %1").arg(errorString));
-                stopCamera();
-            }
-        });
-        connect(m_windowCapture, &WebcamWindowCapture::frameCaptured, this,
-                [this](const QImage& image) { processCapturedImage(image); });
         m_stopButton->setEnabled(false);
         updateModeControls();
 
@@ -424,19 +389,7 @@ private:
             return;
         }
 
-        QImage outputImage = image;
-        if (m_windowCaptureActive)
-        {
-            QImage canvas(QSize(1920, 1080), QImage::Format_RGBA8888);
-            canvas.fill(Qt::black);
-            const QImage scaled = image.scaled(
-                canvas.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            QPainter painter(&canvas);
-            painter.drawImage(QPoint((canvas.width() - scaled.width()) / 2,
-                                      (canvas.height() - scaled.height()) / 2),
-                              scaled);
-            outputImage = canvas;
-        }
+        const QImage outputImage = image;
 
         ++m_cameraFrameCount;
         m_lastFrame = outputImage;
@@ -500,13 +453,10 @@ private:
     {
         const int mode = m_modeSelector->currentData().toInt();
         const bool audioOnly = mode == 0;
-        const bool windowMode = mode == 3 || mode == 4;
-        const bool webcamMode = mode == 1 || mode == 2;
-        const bool audioEnabled = mode == 0 || mode == 1 || mode == 3;
-        const bool videoEnabled = webcamMode || windowMode;
-        const bool running = m_camera || m_audioSource || m_windowCaptureActive;
+        const bool webcamMode = mode == 1;
+        const bool running = m_camera || m_audioSource;
 
-        m_audioInputSelector->setEnabled(audioEnabled && !running &&
+        m_audioInputSelector->setEnabled(!running &&
                                          m_audioInputSelector->count() > 0);
         m_cameraLabel->setVisible(webcamMode);
         m_cameraSelector->setVisible(webcamMode);
@@ -516,11 +466,7 @@ private:
         m_resolutionSelector->setVisible(webcamMode);
         m_resolutionSelector->setEnabled(webcamMode && !running &&
                                          m_resolutionSelector->count() > 0);
-        m_windowControlsWidget->setVisible(windowMode);
-        m_windowSelector->setEnabled(windowMode && !running &&
-                                      m_windowSelector->count() > 0);
-        m_refreshWindowsButton->setEnabled(windowMode && !running);
-        m_displayModeSelector->setEnabled(videoEnabled && !running);
+        m_displayModeSelector->setEnabled(webcamMode && !running);
         m_preview->setVisible(!audioOnly);
 
         if (audioOnly)
@@ -529,41 +475,9 @@ private:
             m_preview->setText(tr("Modalità solo audio: nessun riquadro video verrà aperto sui PC studenti."));
         }
 
-        const bool audioAvailable = !audioEnabled || m_audioInputSelector->count() > 0;
+        const bool audioAvailable = m_audioInputSelector->count() > 0;
         const bool webcamAvailable = !webcamMode || m_cameraSelector->count() > 0;
-        const bool windowAvailable = !windowMode || m_windowSelector->count() > 0;
-        m_startButton->setEnabled(!running && audioAvailable &&
-                                  webcamAvailable && windowAvailable);
-    }
-
-    void refreshWindowList()
-    {
-        const QString previousSelection = m_windowSelector->currentText();
-        m_windowSelector->clear();
-
-        const auto windows = WebcamWindowCapture::enumerateWindows();
-        for (const WebcamCaptureWindow& window : windows)
-        {
-            m_windowSelector->addItem(
-                window.title,
-                QVariant::fromValue<qulonglong>(
-                    static_cast<qulonglong>(window.handle)));
-        }
-
-        if (!previousSelection.isEmpty())
-        {
-            const int previousIndex = m_windowSelector->findText(previousSelection);
-            if (previousIndex >= 0)
-            {
-                m_windowSelector->setCurrentIndex(previousIndex);
-            }
-        }
-
-        m_status->setText(windows.isEmpty()
-            ? tr("Nessuna finestra compatibile trovata. Apri Chrome, Photoshop o un'altra applicazione e aggiorna l'elenco.")
-            : tr("%1 finestre disponibili per Windows Graphics Capture. Seleziona quella da condividere.")
-                  .arg(windows.size()));
-        updateModeControls();
+        m_startButton->setEnabled(!running && audioAvailable && webcamAvailable);
     }
 
     void refreshResolutionList()
@@ -610,19 +524,16 @@ private:
 
     void startCamera()
     {
-        if (m_camera || m_audioSource || m_windowCaptureActive)
+        if (m_camera || m_audioSource)
         {
             return;
         }
 
         const int mode = m_modeSelector->currentData().toInt();
         const bool audioOnly = mode == 0;
-        const bool windowMode = mode == 3 || mode == 4;
-        const bool webcamMode = mode == 1 || mode == 2;
-        const bool videoEnabled = webcamMode || windowMode;
-        const bool audioEnabled = mode == 0 || mode == 1 || mode == 3;
+        const bool videoEnabled = !audioOnly;
 
-        if (audioEnabled && !startAudioCapture())
+        if (!startAudioCapture())
         {
             QMessageBox::warning(this, tr("Audio non disponibile"),
                 tr("Non è stato possibile aprire il microfono selezionato a 48 kHz. La trasmissione non è stata avviata."));
@@ -632,10 +543,9 @@ private:
         QSize requestedResolution;
         QCameraDevice selectedCamera;
         QCameraFormat selectedFormat;
-        quintptr selectedWindowHandle = 0;
         int frameRate = 30;
 
-        if (webcamMode)
+        if (videoEnabled)
         {
             if (m_cameraSelector->currentIndex() < 0)
             {
@@ -675,26 +585,9 @@ private:
             }
             frameRate = qMin(30, qMax(1, qRound(selectedFormat.maxFrameRate())));
         }
-        else if (windowMode)
-        {
-            refreshWindowList();
-            selectedWindowHandle = static_cast<quintptr>(
-                m_windowSelector->currentData().toULongLong());
-            if (selectedWindowHandle == 0)
-            {
-                stopAudioCapture();
-                QMessageBox::warning(this, tr("Finestra non disponibile"),
-                    tr("Seleziona una finestra valida e aggiorna l'elenco."));
-                return;
-            }
-
-            // Window streams use a stable 1080p canvas. The captured content
-            // is letterboxed before encoding, preserving its original aspect ratio.
-            requestedResolution = QSize(1920, 1080);
-        }
 
         const int displayMode = m_displayModeSelector->currentData().toInt();
-        if (!m_startSession || !m_startSession(displayMode, audioEnabled, audioOnly))
+        if (!m_startSession || !m_startSession(displayMode, true, audioOnly))
         {
             stopAudioCapture();
             m_status->setText(tr("Impossibile avviare la sessione sui PC studenti."));
@@ -722,42 +615,16 @@ private:
                 return;
             }
 
-            if (webcamMode)
-            {
-                m_windowCapture->stop();
-                m_windowCaptureActive = false;
-                m_captureSession.setVideoSink(m_videoSink);
-                m_camera = new QCamera(selectedCamera, this);
-                m_camera->setCameraFormat(selectedFormat);
-                m_captureSession.setCamera(m_camera);
-                connect(m_camera, &QCamera::errorOccurred, this,
-                    [this](QCamera::Error, const QString& errorString) {
-                        m_status->setText(tr("Errore webcam: %1").arg(errorString));
-                        stopCamera();
-                    });
-                m_camera->start();
-            }
-            else
-            {
-                m_captureSession.setCamera(nullptr);
-                m_captureSession.setVideoSink(nullptr);
-                m_windowCaptureActive = true;
-                QString captureError;
-                if (!m_windowCapture->start(selectedWindowHandle, &captureError))
-                {
-                    m_windowCaptureActive = false;
-                    m_encoder.stop();
-                    stopAudioCapture();
-                    stopSession();
-                    m_status->setText(tr("Impossibile avviare Windows Graphics Capture: %1")
-                                          .arg(captureError));
-                    return;
-                }
-            }
-        }
-
-        if (videoEnabled)
-        {
+            m_captureSession.setVideoSink(m_videoSink);
+            m_camera = new QCamera(selectedCamera, this);
+            m_camera->setCameraFormat(selectedFormat);
+            m_captureSession.setCamera(m_camera);
+            connect(m_camera, &QCamera::errorOccurred, this,
+                [this](QCamera::Error, const QString& errorString) {
+                    m_status->setText(tr("Errore webcam: %1").arg(errorString));
+                    stopCamera();
+                });
+            m_camera->start();
             m_statsTimer.start();
         }
 
@@ -767,36 +634,18 @@ private:
         m_audioInputSelector->setEnabled(false);
         m_cameraSelector->setEnabled(false);
         m_resolutionSelector->setEnabled(false);
-        m_windowSelector->setEnabled(false);
-        m_refreshWindowsButton->setEnabled(false);
         m_displayModeSelector->setEnabled(false);
 
-        const QString resolutionText = QStringLiteral("%1×%2")
-            .arg(requestedResolution.width()).arg(requestedResolution.height());
         if (audioOnly)
         {
             m_status->setText(tr("Solo audio attivo: ingresso %1, Opus mono 48 kHz/128 kbit/s su multicast UDP.")
                                   .arg(m_audioInputSelector->currentText()));
         }
-        else if (windowMode && audioEnabled)
-        {
-            m_status->setText(tr("Demo a finestra attiva: %1, audio da %2, H.264 1080p a 30 fps.")
-                                  .arg(m_windowSelector->currentText(),
-                                       m_audioInputSelector->currentText()));
-        }
-        else if (windowMode)
-        {
-            m_status->setText(tr("Demo a finestra attiva: %1, H.264 1080p a 30 fps senza audio.")
-                                  .arg(m_windowSelector->currentText()));
-        }
-        else if (webcamMode && audioEnabled)
-        {
-            m_status->setText(tr("Webcam + audio attivi: %1 a %2 fps, H.264 e audio Opus mono 48 kHz/128 kbit/s.")
-                                  .arg(resolutionText).arg(frameRate));
-        }
         else
         {
-            m_status->setText(tr("Webcam solo video attiva: %1 a %2 fps, H.264 su multicast UDP.")
+            const QString resolutionText = QStringLiteral("%1×%2")
+                .arg(requestedResolution.width()).arg(requestedResolution.height());
+            m_status->setText(tr("Webcam + audio attivi: %1 a %2 fps, H.264 e audio Opus mono 48 kHz/128 kbit/s.")
                                   .arg(resolutionText).arg(frameRate));
         }
     }
@@ -923,11 +772,6 @@ private:
             m_camera = nullptr;
         }
 
-        if (m_windowCapture)
-        {
-            m_windowCapture->stop();
-        }
-        m_windowCaptureActive = false;
         m_captureSession.setVideoSink(nullptr);
 
         stopSession();
@@ -984,10 +828,6 @@ private:
     QLabel* m_preview;
     QLabel* m_cameraLabel = nullptr;
     QLabel* m_resolutionLabel = nullptr;
-    QWidget* m_windowControlsWidget = nullptr;
-    QLabel* m_windowLabel = nullptr;
-    QComboBox* m_windowSelector = nullptr;
-    QPushButton* m_refreshWindowsButton = nullptr;
     QPushButton* m_startButton;
     QPushButton* m_stopButton;
     QLabel* m_status;
@@ -995,8 +835,6 @@ private:
     QMediaDevices m_mediaDevices;
     QMediaCaptureSession m_captureSession;
     QCamera* m_camera = nullptr;
-    WebcamWindowCapture* m_windowCapture = nullptr;
-    bool m_windowCaptureActive = false;
     QImage m_lastFrame;
     QTimer m_statsTimer;
     quint64 m_cameraFrameCount = 0;

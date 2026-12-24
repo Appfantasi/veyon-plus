@@ -12,9 +12,9 @@
 #include <algorithm>
 #include <cstring>
 namespace {
-constexpr int SampleRate = 48000;
-constexpr int SamplesPerPacket = 960;
-QNetworkInterface selectInterface()
+constexpr int DemoAudioTransmitSampleRate = 48000;
+constexpr int DemoAudioTransmitSamplesPerPacket = 960;
+QNetworkInterface selectDemoAudioTransmitInterface()
 {
 	QNetworkInterface best;
 	int bestScore = -1;
@@ -59,7 +59,7 @@ bool DemoAudioTransmitter::start(const QByteArray& audioInputId, const QUuid& se
 		[&audioInputId](const QAudioDevice& device) { return device.id() == audioInputId; });
 	if (it == devices.cend()) { fail(tr("Il microfono selezionato non è più disponibile.")); return false; }
 	QAudioFormat format;
-	format.setSampleRate(SampleRate);
+	format.setDemoAudioTransmitSampleRate(DemoAudioTransmitSampleRate);
 	format.setSampleFormat(QAudioFormat::Int16);
 	format.setChannelCount(1);
 	if (!it->isFormatSupported(format))
@@ -69,14 +69,14 @@ bool DemoAudioTransmitter::start(const QByteArray& audioInputId, const QUuid& se
 			{ fail(tr("Il microfono non supporta l'acquisizione a 48 kHz, 16 bit.")); return false; }
 	}
 	m_audioInputChannels = format.channelCount();
-	const QNetworkInterface network = selectInterface();
+	const QNetworkInterface network = selectDemoAudioTransmitInterface();
 	if (!network.isValid()) { fail(tr("Nessuna scheda LAN attiva compatibile con multicast.")); return false; }
 	if (!m_sender.start(QHostAddress(multicastGroupAddress()), multicastPort(), sessionId, authenticationKey, network))
 		{ fail(tr("Impossibile inizializzare il trasmettitore multicast UDP.")); return false; }
 	QString encoderError;
 	if (!m_encoder.start(&encoderError)) { fail(encoderError); stop(); return false; }
 	m_audioSource = new QAudioSource(*it, format, this);
-	m_audioSource->setBufferSize(SampleRate * m_audioInputChannels * int(sizeof(qint16)) / 10);
+	m_audioSource->setBufferSize(DemoAudioTransmitSampleRate * m_audioInputChannels * int(sizeof(qint16)) / 10);
 	m_audioInputDevice = m_audioSource->start();
 	if (!m_audioInputDevice) { fail(tr("Impossibile aprire il microfono selezionato.")); stop(); return false; }
 	connect(m_audioInputDevice, &QIODevice::readyRead, this, &DemoAudioTransmitter::readAudioInput);
@@ -99,15 +99,15 @@ void DemoAudioTransmitter::readAudioInput()
 	if (!m_audioInputDevice) return;
 	m_audioRawBuffer.append(m_audioInputDevice->readAll());
 	const int frameBytes = m_audioInputChannels * int(sizeof(qint16));
-	const int packetBytes = SamplesPerPacket * frameBytes;
+	const int packetBytes = DemoAudioTransmitSamplesPerPacket * frameBytes;
 	while (m_audioRawBuffer.size() >= packetBytes)
 	{
-		QByteArray mono(SamplesPerPacket * int(sizeof(qint16)), char(0));
+		QByteArray mono(DemoAudioTransmitSamplesPerPacket * int(sizeof(qint16)), char(0));
 		if (m_audioInputChannels == 1)
 			std::memcpy(mono.data(), m_audioRawBuffer.constData(), size_t(mono.size()));
 		else
 		{
-			for (int i = 0; i < SamplesPerPacket; ++i)
+			for (int i = 0; i < DemoAudioTransmitSamplesPerPacket; ++i)
 			{
 				qint16 left = 0, right = 0;
 				const char* sample = m_audioRawBuffer.constData() + i * frameBytes;

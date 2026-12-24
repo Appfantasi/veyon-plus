@@ -11,8 +11,8 @@
 #include <QNetworkInterface>
 #include <QDebug>
 namespace {
-constexpr int SampleRate = 48000;
-QNetworkInterface selectInterface()
+constexpr int DemoAudioReceiveSampleRate = 48000;
+QNetworkInterface selectDemoAudioReceiveInterface()
 {
 	QNetworkInterface best;
 	int bestScore = -1;
@@ -56,7 +56,7 @@ bool DemoAudioReceiver::start(const QHostAddress& group, quint16 port, const QUu
 	if (group.protocol() != QAbstractSocket::IPv4Protocol || !group.isMulticast() ||
 		port == 0 || session.isNull() || key.size() != 32)
 		{ fail(tr("Parametri di ricezione audio non validi.")); return false; }
-	const QNetworkInterface network = selectInterface();
+	const QNetworkInterface network = selectDemoAudioReceiveInterface();
 	if (!network.isValid()) { fail(tr("Nessuna scheda LAN attiva compatibile con multicast.")); return false; }
 	QString decoderError;
 	if (!m_decoder.start(&decoderError)) { fail(decoderError); return false; }
@@ -65,7 +65,7 @@ bool DemoAudioReceiver::start(const QHostAddress& group, quint16 port, const QUu
 	const QAudioDevice output = QMediaDevices::defaultAudioOutput();
 	if (output.isNull()) { fail(tr("Nessuna uscita audio disponibile sul computer studente.")); stop(); return false; }
 	QAudioFormat format;
-	format.setSampleRate(SampleRate);
+	format.setDemoAudioReceiveSampleRate(DemoAudioReceiveSampleRate);
 	format.setSampleFormat(QAudioFormat::Int16);
 	format.setChannelCount(1);
 	if (!output.isFormatSupported(format))
@@ -76,7 +76,7 @@ bool DemoAudioReceiver::start(const QHostAddress& group, quint16 port, const QUu
 	}
 	m_audioOutputChannels = format.channelCount();
 	m_audioSink = new QAudioSink(output, format, this);
-	m_audioSink->setBufferSize(SampleRate * m_audioOutputChannels * int(sizeof(qint16)) / 2);
+	m_audioSink->setBufferSize(DemoAudioReceiveSampleRate * m_audioOutputChannels * int(sizeof(qint16)) / 2);
 	m_audioOutputDevice = m_audioSink->start();
 	if (!m_audioOutputDevice) { fail(tr("Impossibile avviare l'uscita audio.")); stop(); return false; }
 	return true;

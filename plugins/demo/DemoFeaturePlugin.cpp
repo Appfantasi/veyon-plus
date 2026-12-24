@@ -197,7 +197,8 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 					   Operation::Start, {}, computerControlInterfaces);
 
 		// start demo server
-		controlFeature(m_demoServerFeature.uid(), Operation::Start, {},
+		controlFeature(m_demoServerFeature.uid(), Operation::Start,
+					   {{argToString(Argument::DemoAudioEnabled), m_systemAudioEnabled}},
 					   {master.localSessionControlInterface().weakPointer()});
 
 		return true;

@@ -16,7 +16,7 @@
 
 
 DemoServer::DemoServer(int vncServerPort, const Password& vncServerPassword, const Password& demoAccessToken,
-					   const DemoConfiguration& configuration, int demoServerPort, QObject* parent) :
+					   const DemoConfiguration& configuration, int demoServerPort, bool systemAudioEnabled, QObject* parent) :
 	QTcpServer(parent),
 	m_configuration(configuration),
 	m_memoryLimit(m_configuration.memoryLimit() * BytesPerMB),

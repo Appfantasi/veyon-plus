@@ -84,8 +84,10 @@ jobs:
           pkg-config --exists opus libavcodec libavutil libswscale
           test -f /ucrt64/bin/libopus-0.dll
           test -f /ucrt64/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll
+          test -f /ucrt64/include/winrt/base.h
           test -f /ucrt64/include/winrt/Windows.Graphics.Capture.h
           test -f /ucrt64/include/winrt/Windows.Graphics.DirectX.Direct3D11.h
+          test -f /ucrt64/include/windows.graphics.capture.h
           test -f /ucrt64/include/windows.graphics.capture.interop.h
           test -f /ucrt64/include/windows.graphics.directx.direct3d11.interop.h
           test -f /ucrt64/lib/libwindowsapp.a

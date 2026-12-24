@@ -138,7 +138,7 @@ jobs:
             Get-Item -LiteralPath $_
           }
           $files = @($installerFiles) + @($pluginFiles)
-          if ($files.Count -lt 3) { throw 'Non sono stati individuati tutti gli artefatti da analizzare.' }
+          if ($files.Count -lt 4) { throw 'Non sono stati individuati installer e tutti i plugin DLL da analizzare.' }
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
           "Files found: $($files.Count)" | Add-Content -Path $report

@@ -219,6 +219,9 @@ public:
         m_captureSession()
     {
         setWindowTitle(tr("Veyon Plus - Webcam docente"));
+        setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                       Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
+                       Qt::WindowCloseButtonHint);
         resize(960, 620);
         auto* layout = new QVBoxLayout(this);
         auto* controls = new QHBoxLayout();

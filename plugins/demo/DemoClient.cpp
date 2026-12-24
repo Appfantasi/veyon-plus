@@ -105,16 +105,17 @@ void DemoClient::resizeToplevelWidget()
 }
 
 
-bool DemoClient::playAudioPacket(const QByteArray& packet)
+bool DemoClient::playAudioPacket(const QByteArray& packet, int stream)
 {
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 	if (m_audioPlayer == nullptr)
 	{
 		m_audioPlayer = new DemoAudioPlayer(this);
 	}
-	return m_audioPlayer->playPacket(packet);
+	return m_audioPlayer->playPacket(packet, stream);
 #else
 	Q_UNUSED(packet)
+	Q_UNUSED(stream)
 	return false;
 #endif
 }

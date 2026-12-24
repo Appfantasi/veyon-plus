@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QTcpSocket>
+#include <QTimer>
 
 #include "DemoConfiguration.h"
 #include "DemoServer.h"
@@ -56,8 +57,13 @@ void DemoServerConnection::run()
 	m_serverProtocol->setServerInitMessage(m_demoServer->serverInitMessage());
 	m_serverProtocol->start();
 
+	QTimer audioTimer;
+	connect(&audioTimer, &QTimer::timeout, this, &DemoServerConnection::sendAudioFrames, Qt::DirectConnection);
+	audioTimer.start(20);
+
 	exec();
 
+	audioTimer.stop();
 	delete m_serverProtocol;
 	delete m_socket;
 

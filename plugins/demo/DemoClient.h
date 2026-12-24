@@ -30,4 +30,7 @@ private:
 
 	ComputerControlInterface::Pointer m_computerControlInterface;
 	VncViewWidget* m_vncView{nullptr};
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	DemoAudioPlayer* m_audioPlayer{nullptr};
+#endif
 };

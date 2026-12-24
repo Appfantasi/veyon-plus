@@ -727,6 +727,138 @@ void DemoFeaturePlugin::controlDemoServer()
 
 
 
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+void DemoFeaturePlugin::startDemoAudioCapture(int demoServerPort)
+{
+	stopDemoAudioCapture();
+
+	const auto audioPortValue = demoServerPort + static_cast<int>(DemoAudioProtocol::AudioPortOffset);
+	if (audioPortValue <= 0 || audioPortValue > 65535)
+	{
+		vWarning() << "invalid local Demo audio port" << audioPortValue;
+		return;
+	}
+
+	m_demoAudioPort = static_cast<quint16>(audioPortValue);
+	m_demoAudioToken = m_demoAccessToken.toByteArray();
+	if (m_demoAudioToken.isEmpty() || m_demoAudioToken.size() > 256)
+	{
+		vWarning() << "invalid Demo audio access token";
+		m_demoAudioPort = 0;
+		m_demoAudioToken.clear();
+		return;
+	}
+
+	m_demoAudioSocket = new QTcpSocket(this);
+	connect(m_demoAudioSocket, &QTcpSocket::connected, this, [this]() {
+		QByteArray handshake;
+		QDataStream stream(&handshake, QIODevice::WriteOnly);
+		stream.setByteOrder(QDataStream::BigEndian);
+		stream << DemoAudioProtocol::StreamMagic
+			   << static_cast<quint16>(m_demoAudioToken.size());
+		stream.writeRawData(m_demoAudioToken.constData(), m_demoAudioToken.size());
+
+		if (m_demoAudioSocket->write(handshake) != handshake.size())
+		{
+			vWarning() << "failed to send local Demo audio authentication";
+			m_demoAudioSocket->abort();
+			return;
+		}
+
+		m_demoAudioReconnectTimer.stop();
+		vDebug() << "connected to local Demo audio receiver on port" << m_demoAudioPort;
+	});
+	connect(m_demoAudioSocket, &QTcpSocket::disconnected, this, [this]() {
+		if (m_demoAudioCapture && m_demoAudioPort != 0)
+		{
+			m_demoAudioReconnectTimer.start(500);
+		}
+	});
+
+	m_demoAudioCapture = new DemoAudioCapture(this);
+	connect(m_demoAudioCapture, &DemoAudioCapture::packetCaptured,
+			this, &DemoFeaturePlugin::sendDemoAudioPacket);
+	connect(m_demoAudioCapture, &DemoAudioCapture::captureError, this, [](const QString& message) {
+		if (!message.isEmpty())
+		{
+			vWarning() << "Demo system audio capture:" << message;
+		}
+	});
+
+	m_demoAudioCapture->startCapture();
+
+	// The managed Demo server starts asynchronously. Retry localhost until
+	// its authenticated audio listener is ready.
+	m_demoAudioReconnectTimer.start(500);
+	connectDemoAudioStream();
+}
+
+
+void DemoFeaturePlugin::stopDemoAudioCapture()
+{
+	m_demoAudioReconnectTimer.stop();
+
+	if (m_demoAudioCapture)
+	{
+		auto capture = m_demoAudioCapture;
+		m_demoAudioCapture = nullptr;
+		capture->stopCapture();
+		delete capture;
+	}
+
+	if (m_demoAudioSocket)
+	{
+		auto socket = m_demoAudioSocket;
+		m_demoAudioSocket = nullptr;
+		socket->disconnect(this);
+		socket->abort();
+		socket->deleteLater();
+	}
+
+	m_demoAudioToken.clear();
+	m_demoAudioPort = 0;
+}
+
+
+void DemoFeaturePlugin::connectDemoAudioStream()
+{
+	if (m_demoAudioCapture == nullptr || m_demoAudioSocket == nullptr ||
+		m_demoAudioPort == 0 ||
+		m_demoAudioSocket->state() != QAbstractSocket::UnconnectedState)
+	{
+		return;
+	}
+
+	m_demoAudioSocket->connectToHost(QHostAddress::LocalHost, m_demoAudioPort);
+}
+
+
+void DemoFeaturePlugin::sendDemoAudioPacket(const QByteArray& packet)
+{
+	if (packet.isEmpty() || packet.size() > DemoAudioProtocol::MaximumPacketSize ||
+		m_demoAudioSocket == nullptr ||
+		m_demoAudioSocket->state() != QAbstractSocket::ConnectedState)
+	{
+		return;
+	}
+
+	if (m_demoAudioSocket->bytesToWrite() > 64 * 1024)
+	{
+		vWarning() << "dropping Demo audio packet because the local stream is backlogged";
+		return;
+	}
+
+	QByteArray frame;
+	QDataStream stream(&frame, QIODevice::WriteOnly);
+	stream.setByteOrder(QDataStream::BigEndian);
+	stream << static_cast<quint16>(packet.size());
+	stream.writeRawData(packet.constData(), packet.size());
+	m_demoAudioSocket->write(frame);
+}
+#endif
+
+
+
 bool DemoFeaturePlugin::controlDemoClient(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
 										  const ComputerControlInterfaceList& computerControlInterfaces)
 {

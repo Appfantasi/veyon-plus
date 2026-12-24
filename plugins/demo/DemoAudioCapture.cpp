@@ -164,9 +164,11 @@ void DemoAudioCapture::startCapture()
 void DemoAudioCapture::stopCapture()
 {
 	m_stopRequested.store(true);
-	if (isRunning())
+	if (isRunning() && !wait(3000))
 	{
-		wait(3000);
+		// Never destroy a live QThread: the capture loop has a 50 ms
+		// maximum wait between observing the stop request and exiting.
+		wait();
 	}
 }
 

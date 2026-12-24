@@ -566,8 +566,7 @@ private:
         EnumWindows([](HWND hwnd, LPARAM parameter) -> BOOL {
             auto* windows = reinterpret_cast<QList<QPair<HWND, QString>>*>(parameter);
             if (!IsWindow(hwnd) || !IsWindowVisible(hwnd) ||
-                hwnd == GetDesktopWindow() || hwnd == GetShellWindow() ||
-                GetWindow(hwnd, GW_OWNER) != nullptr)
+                hwnd == GetDesktopWindow() || hwnd == GetShellWindow())
             {
                 return TRUE;
             }
@@ -575,12 +574,6 @@ private:
             DWORD processId = 0;
             GetWindowThreadProcessId(hwnd, &processId);
             if (processId == 0 || processId == GetCurrentProcessId())
-            {
-                return TRUE;
-            }
-
-            const LONG_PTR extendedStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            if ((extendedStyle & WS_EX_TOOLWINDOW) != 0)
             {
                 return TRUE;
             }
@@ -603,6 +596,7 @@ private:
             return TRUE;
         }, reinterpret_cast<LPARAM>(&candidates));
 
+        int invalidCaptureCount = 0;
         for (const auto& candidate : std::as_const(candidates))
         {
             const QString title = candidate.second;
@@ -623,6 +617,7 @@ private:
             QCapturableWindow capturableWindow(wrapper);
             if (!capturableWindow.isValid())
             {
+                ++invalidCaptureCount;
                 delete wrapper;
                 continue;
             }
@@ -685,6 +680,12 @@ private:
             }
         }
 
+#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        m_status->setText(tr("Finestre Windows individuate: %1; acquisibili da Qt: %2; non supportate da Qt: %3.")
+                              .arg(candidates.size())
+                              .arg(m_windowSelector->count())
+                              .arg(invalidCaptureCount));
+#else
         if (m_windowSelector->count() == 0)
         {
             m_status->setText(tr("Nessuna finestra acquisibile trovata. Apri l'applicazione e aggiorna l'elenco."));
@@ -694,6 +695,7 @@ private:
             m_status->setText(tr("%1 finestre individuate. Seleziona quella da condividere.")
                                   .arg(m_windowSelector->count()));
         }
+#endif
         updateModeControls();
     }
 

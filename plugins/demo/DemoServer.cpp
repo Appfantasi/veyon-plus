@@ -6,7 +6,8 @@
 #include "DemoConfiguration.h"
 #include "DemoServer.h"
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-#include "DemoAudioCapture.h"
+#include "DemoAudioProtocol.h"
+#include <QtEndian>
 #endif
 #include "DemoServerConnection.h"
 #include "PlatformNetworkFunctions.h"
@@ -69,16 +70,27 @@ DemoServer::DemoServer(int vncServerPort, const Password& vncServerPassword, con
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 	if (systemAudioEnabled)
 	{
-		m_audioCapture = new DemoAudioCapture(this);
-		connect(m_audioCapture, &DemoAudioCapture::packetCaptured,
-				this, &DemoServer::enqueueAudioFrame);
-		connect(m_audioCapture, &DemoAudioCapture::captureError, this, [](const QString& message) {
-			if (!message.isEmpty())
+		const auto audioPortValue = demoServerPort + static_cast<int>(DemoAudioProtocol::AudioPortOffset);
+		if (audioPortValue > 0 && audioPortValue <= 65535)
+		{
+			connect(&m_audioSourceServer, &QTcpServer::newConnection,
+					this, &DemoServer::acceptAudioSourceConnections);
+
+			const auto audioPort = static_cast<quint16>(audioPortValue);
+			if (!m_audioSourceServer.listen(QHostAddress::LocalHost, audioPort))
 			{
-				vWarning() << "Demo system audio:" << message;
+				vWarning() << "could not listen for local Demo audio source on port"
+						   << audioPort << ":" << m_audioSourceServer.errorString();
 			}
-		});
-		m_audioCapture->startCapture();
+			else
+			{
+				vInfo() << "listening for authenticated local Demo audio source on port" << audioPort;
+			}
+		}
+		else
+		{
+			vWarning() << "invalid local Demo audio port" << audioPortValue;
+		}
 	}
 #else
 	Q_UNUSED(systemAudioEnabled)
@@ -90,9 +102,11 @@ DemoServer::DemoServer(int vncServerPort, const Password& vncServerPassword, con
 DemoServer::~DemoServer()
 {
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-	if (m_audioCapture)
+	m_audioSourceServer.close();
+	if (m_audioSourceSocket)
 	{
-		m_audioCapture->stopCapture();
+		m_audioSourceSocket->abort();
+		m_audioSourceSocket = nullptr;
 	}
 #endif
 	delete m_vncClientProtocol;
@@ -104,9 +118,10 @@ DemoServer::~DemoServer()
 void DemoServer::terminate()
 {
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-	if (m_audioCapture)
+	m_audioSourceServer.close();
+	if (m_audioSourceSocket)
 	{
-		m_audioCapture->stopCapture();
+		m_audioSourceSocket->abort();
 	}
 #endif
 	m_vncServerSocket->disconnect(this);
@@ -463,6 +478,115 @@ QList<DemoServer::AudioFrame> DemoServer::audioFramesAfter(quint64& sequence) co
 
 	return frames;
 }
+
+
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+void DemoServer::acceptAudioSourceConnections()
+{
+	while (m_audioSourceServer.hasPendingConnections())
+	{
+		auto socket = m_audioSourceServer.nextPendingConnection();
+		if (m_audioSourceSocket)
+		{
+			auto previousSocket = m_audioSourceSocket;
+			m_audioSourceSocket = nullptr;
+			previousSocket->disconnect(this);
+			previousSocket->abort();
+			previousSocket->deleteLater();
+		}
+
+		m_audioSourceSocket = socket;
+		m_audioSourceBuffer.clear();
+		m_audioSourceAuthenticated = false;
+
+		connect(socket, &QTcpSocket::readyRead,
+				this, &DemoServer::readAudioSourceData);
+		connect(socket, &QTcpSocket::disconnected, this, [this, socket]() {
+			if (m_audioSourceSocket == socket)
+			{
+				m_audioSourceSocket = nullptr;
+				m_audioSourceBuffer.clear();
+				m_audioSourceAuthenticated = false;
+			}
+			socket->deleteLater();
+		});
+	}
+}
+
+
+void DemoServer::readAudioSourceData()
+{
+	if (m_audioSourceSocket == nullptr)
+	{
+		return;
+	}
+
+	m_audioSourceBuffer.append(m_audioSourceSocket->readAll());
+	if (m_audioSourceBuffer.size() > 64 * 1024)
+	{
+		vWarning() << "local Demo audio source exceeded the input buffer limit";
+		m_audioSourceSocket->abort();
+		return;
+	}
+
+	if (!m_audioSourceAuthenticated)
+	{
+		constexpr qsizetype HeaderSize = 6;
+		if (m_audioSourceBuffer.size() < HeaderSize)
+		{
+			return;
+		}
+
+		const auto* data = reinterpret_cast<const uchar*>(m_audioSourceBuffer.constData());
+		const auto magic = qFromBigEndian<quint32>(data);
+		const auto tokenSize = qFromBigEndian<quint16>(data + sizeof(quint32));
+		if (tokenSize == 0 || tokenSize > 256)
+		{
+			vWarning() << "invalid local Demo audio authentication header";
+			m_audioSourceSocket->abort();
+			return;
+		}
+
+		if (m_audioSourceBuffer.size() < HeaderSize + tokenSize)
+		{
+			return;
+		}
+
+		const auto token = m_audioSourceBuffer.mid(HeaderSize, tokenSize);
+		if (magic != DemoAudioProtocol::StreamMagic || token != m_demoAccessToken.toByteArray())
+		{
+			vWarning() << "rejected unauthenticated local Demo audio source";
+			m_audioSourceSocket->abort();
+			return;
+		}
+
+		m_audioSourceBuffer.remove(0, HeaderSize + tokenSize);
+		m_audioSourceAuthenticated = true;
+		vDebug() << "authenticated local Demo audio source";
+	}
+
+	while (m_audioSourceBuffer.size() >= static_cast<qsizetype>(sizeof(quint16)))
+	{
+		const auto* data = reinterpret_cast<const uchar*>(m_audioSourceBuffer.constData());
+		const auto packetSize = qFromBigEndian<quint16>(data);
+		if (packetSize == 0 || packetSize > DemoAudioProtocol::MaximumPacketSize)
+		{
+			vWarning() << "invalid Opus packet size from local Demo audio source:" << packetSize;
+			m_audioSourceSocket->abort();
+			return;
+		}
+
+		const auto frameSize = static_cast<qsizetype>(sizeof(quint16)) + packetSize;
+		if (m_audioSourceBuffer.size() < frameSize)
+		{
+			return;
+		}
+
+		enqueueAudioFrame(m_audioSourceBuffer.mid(sizeof(quint16), packetSize));
+		m_audioSourceBuffer.remove(0, frameSize);
+	}
+}
+#endif
 
 
 

@@ -1,14 +1,20 @@
 // SPDX-FileCopyrightText: 2017-2026 Tobias Junghans <tobydox@veyon.io>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <QDataStream>
+#include <QHostAddress>
 #include <QMessageBox>
 #include <QScreen>
+#include <QTcpSocket>
 
 #include "AuthenticationCredentials.h"
 #include "Computer.h"
 #include "ComputerControlInterface.h"
 #include "CryptoCore.h"
 #include "DemoClient.h"
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+#include "DemoAudioCapture.h"
+#endif
 #include "DemoAudioProtocol.h"
 #include "DemoConfigurationPage.h"
 #include "DemoFeaturePlugin.h"
@@ -93,6 +99,9 @@ DemoFeaturePlugin::DemoFeaturePlugin(QObject* parent) :
 	connect(qGuiApp, &QGuiApplication::screenAdded, this, &DemoFeaturePlugin::addScreen);
 	connect(qGuiApp, &QGuiApplication::screenRemoved, this, &DemoFeaturePlugin::removeScreen);
 	connect(&m_demoServerControlTimer, &QTimer::timeout, this, &DemoFeaturePlugin::controlDemoServer);
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	connect(&m_demoAudioReconnectTimer, &QTimer::timeout, this, &DemoFeaturePlugin::connectDemoAudioStream);
+#endif
 
 	updateFeatures();
 }
@@ -201,6 +210,16 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 					   {{argToString(Argument::DemoAudioEnabled), m_systemAudioEnabled}},
 					   {master.localSessionControlInterface().weakPointer()});
 
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+		if (m_systemAudioEnabled)
+		{
+			startDemoAudioCapture(VeyonCore::config().demoServerPort() + VeyonCore::sessionId());
+		}
+		else
+		{
+			stopDemoAudioCapture();
+		}
+#endif
 		return true;
 	}
 
@@ -245,6 +264,12 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 		// window demo below instead
 		userDemoControlInterfaces.removeLocalHostInterfaces();
 
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+		// This mode shares a selected user's screen; the requested system-audio
+		// source is the teacher's own desktop, so it is intentionally not enabled.
+		stopDemoAudioCapture();
+#endif
+
 		const QVariantMap demoClientArgs{
 			{argToString(Argument::DemoServerHost), HostAddress::parseHost(demoServerHost)},
 			{argToString(Argument::DemoServerPort), demoServerPort},
@@ -261,7 +286,7 @@ bool DemoFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature
 					   {
 						   {argToString(Argument::VncServerPortOffset), vncServerPortOffset},
 						   {argToString(Argument::DemoServerPort), demoServerPort},
-						   {argToString(Argument::DemoAudioEnabled), m_systemAudioEnabled},
+						   {argToString(Argument::DemoAudioEnabled), false},
 					   },
 					   selectedComputerControlInterfaces);
 
@@ -293,6 +318,10 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 
 		controlFeature(m_demoClientWindowFeature.uid(), Operation::Stop, {},
 					   {master.localSessionControlInterface().weakPointer()});
+
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+		stopDemoAudioCapture();
+#endif
 
 		// no demo clients left?
 		if (m_demoServerClients.isEmpty())

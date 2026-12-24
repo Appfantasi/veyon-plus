@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QReadWriteLock>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QTimer>
 
 #include "CryptoCore.h"

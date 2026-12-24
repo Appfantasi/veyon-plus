@@ -427,6 +427,7 @@ bool DemoFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const
 											  message.argument(Argument::DemoAccessToken).toByteArray(),
 											  m_configuration,
 											  message.argument(Argument::DemoServerPort).toInt(),
+											  message.argument(Argument::DemoAudioEnabled).toBool(),
 											  this);
 			}
 			return true;

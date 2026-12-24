@@ -49,11 +49,11 @@ if (VERSION_STRING STREQUAL "")
 endif()
 set(VEYON_CUSTOM_VERSION_BUILD FALSE)
 if (NOT VERSION_STRING MATCHES "^v[0-9]+\\.[0-9]+\\.[0-9]+([.-].*)?$" AND
-    NOT VERSION_STRING MATCHES "^veyon-plus-[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+-classroomchat$")
+    NOT VERSION_STRING MATCHES "^veyon-plus-[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+-[A-Za-z0-9-]+$")
 	set(VERSION_STRING "")
 endif()
 
-if(VERSION_STRING MATCHES "^veyon-plus-([0-9]+)\\.([0-9]+)\\.([0-9]+)\\.([0-9]+)-classroomchat$")
+if(VERSION_STRING MATCHES "^veyon-plus-([0-9]+)\\.([0-9]+)\\.([0-9]+)\\.([0-9]+)-[A-Za-z0-9-]+$")
 	set(VERSION_MAJOR "${CMAKE_MATCH_1}")
 	set(VERSION_MINOR "${CMAKE_MATCH_2}")
 	set(VERSION_PATCH "${CMAKE_MATCH_3}")

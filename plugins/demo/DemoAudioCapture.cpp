@@ -21,9 +21,10 @@
 namespace
 {
 constexpr int OutputSampleRate = 48000;
+constexpr int Channels = 2;
 constexpr int SamplesPerPacket = 960; // 20 ms at 48 kHz
 constexpr int MaximumOpusPacketSize = 4000;
-constexpr int TargetBitrate = 64000;
+constexpr int TargetBitrate = 128000;
 
 bool resolveSampleFormat(const WAVEFORMATEX* format, bool* isFloat)
 {
@@ -272,7 +273,7 @@ void DemoAudioCapture::run()
 		}
 
 		int opusError = OPUS_OK;
-		encoder = opus_encoder_create(OutputSampleRate, 1, OPUS_APPLICATION_AUDIO, &opusError);
+		encoder = opus_encoder_create(OutputSampleRate, Channels, OPUS_APPLICATION_AUDIO, &opusError);
 		if (encoder == nullptr || opusError != OPUS_OK)
 		{
 			Q_EMIT captureError(tr("Impossibile inizializzare il codificatore Opus: %1.")
@@ -284,6 +285,7 @@ void DemoAudioCapture::run()
 		opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY(6));
 		opus_encoder_ctl(encoder, OPUS_SET_INBAND_FEC(1));
 		opus_encoder_ctl(encoder, OPUS_SET_PACKET_LOSS_PERC(3));
+		opus_encoder_ctl(encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
 
 		hr = audioClient->Start();
 		if (FAILED(hr))
@@ -296,9 +298,9 @@ void DemoAudioCapture::run()
 		running = true;
 		Q_EMIT captureError(QString());
 
-		QVector<float> sourceSamples;
+		QVector<std::array<float, Channels>> sourceSamples;
 		double sourcePosition = 0.0;
-		std::array<opus_int16, SamplesPerPacket> pcm{};
+		std::array<opus_int16, SamplesPerPacket * Channels> pcm{};
 		int pcmSamples = 0;
 		const int bytesPerSample = (mixFormat->wBitsPerSample + 7) / 8;
 		const double sourceStep = static_cast<double>(mixFormat->nSamplesPerSec) / OutputSampleRate;
@@ -325,18 +327,18 @@ void DemoAudioCapture::run()
 
 				for (UINT32 frame = 0; frame < frameCount; ++frame)
 				{
-					float monoSample = 0.0f;
+					std::array<float, Channels> stereoSample{};
 					if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0 && audioData != nullptr)
 					{
 						const BYTE* frameData = audioData + frame * mixFormat->nBlockAlign;
-						for (WORD channel = 0; channel < mixFormat->nChannels; ++channel)
-						{
-							monoSample += readSample(frameData + channel * bytesPerSample,
-													 mixFormat->wBitsPerSample, isFloat);
-						}
-						monoSample /= mixFormat->nChannels;
+						stereoSample[0] = readSample(frameData, mixFormat->wBitsPerSample, isFloat);
+						stereoSample[1] = mixFormat->nChannels > 1
+							? readSample(frameData + bytesPerSample, mixFormat->wBitsPerSample, isFloat)
+							: stereoSample[0];
 					}
-					sourceSamples.append(std::clamp(monoSample, -1.0f, 1.0f));
+					stereoSample[0] = std::clamp(stereoSample[0], -1.0f, 1.0f);
+					stereoSample[1] = std::clamp(stereoSample[1], -1.0f, 1.0f);
+					sourceSamples.append(stereoSample);
 				}
 
 				captureClient->ReleaseBuffer(frameCount);
@@ -345,11 +347,16 @@ void DemoAudioCapture::run()
 				{
 					const qsizetype leftIndex = static_cast<qsizetype>(sourcePosition);
 					const float fraction = static_cast<float>(sourcePosition - leftIndex);
-					const float sample = sourceSamples.at(leftIndex) * (1.0f - fraction) +
-						sourceSamples.at(leftIndex + 1) * fraction;
+					const auto& left = sourceSamples.at(leftIndex);
+					const auto& right = sourceSamples.at(leftIndex + 1);
 
-					pcm[pcmSamples++] = static_cast<opus_int16>(
-						std::clamp(std::lround(sample * 32767.0f), -32768l, 32767l));
+					for (int channel = 0; channel < Channels; ++channel)
+					{
+						const float sample = left[channel] * (1.0f - fraction) + right[channel] * fraction;
+						pcm[pcmSamples * Channels + channel] = static_cast<opus_int16>(
+							std::clamp(std::lround(sample * 32767.0f), -32768l, 32767l));
+					}
+					++pcmSamples;
 
 					if (pcmSamples == SamplesPerPacket)
 					{

@@ -314,6 +314,25 @@ bool DemoFeaturePlugin::stopFeature(VeyonMasterInterface& master, const Feature&
 
 
 
+bool DemoFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+											 const FeatureMessage& message)
+{
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	if (message.featureUid() == DemoAudioProtocol::featureUid() &&
+		message.command<DemoAudioProtocol::Command>() == DemoAudioProtocol::Command::AudioPacket &&
+		m_demoClient &&
+		m_demoClient->computerControlInterface() == computerControlInterface)
+	{
+		return m_demoClient->playAudioPacket(message.argument(DemoAudioProtocol::Packet).toByteArray());
+	}
+#else
+	Q_UNUSED(computerControlInterface)
+	Q_UNUSED(message)
+#endif
+	return false;
+}
+
+
 bool DemoFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
 											 const MessageContext& messageContext,
 											 const FeatureMessage& message)

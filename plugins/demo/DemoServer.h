@@ -17,16 +17,23 @@ class QTcpServer;
 class QTcpSocket;
 class VncClientProtocol;
 
+class DemoAudioCapture;
+
 class DemoServer : public QTcpServer
 {
 	Q_OBJECT
 public:
 	using Password = CryptoCore::SecureArray;
 	using MessageList = QList<QPair<qint64, QByteArray>>;
+	struct AudioFrame
+	{
+		quint64 sequence = 0;
+		QByteArray packet;
+	};
 	static constexpr auto DefaultBandwidthLimit = 100;
 
 	DemoServer(int vncServerPort, const Password& vncServerPassword, const Password& demoAccessToken,
-			   const DemoConfiguration& configuration, int demoServerPort, QObject* parent);
+			   const DemoConfiguration& configuration, int demoServerPort, bool systemAudioEnabled, QObject* parent);
 	~DemoServer() override;
 
 	void terminate();

@@ -123,4 +123,12 @@ private:
 	int m_quality = DefaultQuality;
 	qint64 m_bytesSinceLastQualityAdjust = 0;
 	int m_maxKBytesPerSecond = 0;
+
+	mutable QReadWriteLock m_audioLock;
+	QList<AudioFrame> m_audioFrames;
+	quint64 m_nextAudioSequence{0};
+
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	DemoAudioCapture* m_audioCapture{nullptr};
+#endif
 };

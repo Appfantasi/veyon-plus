@@ -412,6 +412,52 @@ qint64 DemoServer::framebufferUpdateMessageQueueSize() const
 }
 
 
+void DemoServer::enqueueAudioFrame(const QByteArray& packet)
+{
+	if (packet.isEmpty())
+	{
+		return;
+	}
+
+	QWriteLocker locker(&m_audioLock);
+	m_audioFrames.append({m_nextAudioSequence++, packet});
+
+	// Keep at most two seconds of encoded audio for clients that briefly lag.
+	while (m_audioFrames.size() > 100)
+	{
+		m_audioFrames.removeFirst();
+	}
+}
+
+
+QList<DemoServer::AudioFrame> DemoServer::audioFramesAfter(quint64& sequence) const
+{
+	QList<AudioFrame> frames;
+
+	QReadLocker locker(&m_audioLock);
+	if (m_audioFrames.isEmpty())
+	{
+		return frames;
+	}
+
+	if (sequence < m_audioFrames.constFirst().sequence)
+	{
+		sequence = m_audioFrames.constFirst().sequence;
+	}
+
+	for (const auto& frame : m_audioFrames)
+	{
+		if (frame.sequence >= sequence)
+		{
+			frames.append(frame);
+			sequence = frame.sequence + 1;
+		}
+	}
+
+	return frames;
+}
+
+
 
 void DemoServer::start()
 {

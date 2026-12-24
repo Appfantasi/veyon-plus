@@ -105,6 +105,72 @@ jobs:
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
         run: .ci/windows/build.sh x86_64
 
+      - name: Scan release files with Microsoft Defender
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $report = Join-Path $env:GITHUB_WORKSPACE 'security-scan-report.txt'
+          "Veyon Plus antivirus scan report" | Set-Content -Path $report
+          "UTC: $([DateTime]::UtcNow.ToString('o'))" | Add-Content -Path $report
+
+          $platformRoot = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'
+          $mpCmdRun = $null
+          if (Test-Path $platformRoot) {
+            $platform = Get-ChildItem -LiteralPath $platformRoot -Directory |
+              Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending |
+              Select-Object -First 1
+            if ($platform) { $mpCmdRun = Join-Path $platform.FullName 'MpCmdRun.exe' }
+          }
+          if (-not $mpCmdRun -or -not (Test-Path $mpCmdRun)) {
+            $mpCmdRun = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          }
+          if (-not (Test-Path $mpCmdRun)) { throw 'Microsoft Defender MpCmdRun.exe non trovato: scansione obbligatoria non eseguibile.' }
+
+          $installerFiles = @(Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*win*')
+          $pluginFiles = @(
+            (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\webcam.dll'),
+            (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\classroomchat.dll')
+          ) | ForEach-Object {
+            if (-not (Test-Path $_ -PathType Leaf)) { throw "Artefatto richiesto non trovato: $_" }
+            Get-Item -LiteralPath $_
+          }
+          $files = @($installerFiles) + @($pluginFiles)
+          if ($files.Count -lt 3) { throw 'Non sono stati individuati tutti gli artefatti da analizzare.' }
+
+          "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
+          "Files found: $($files.Count)" | Add-Content -Path $report
+          & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -FilePath $report -Append
+          if ($LASTEXITCODE -ne 0) { throw "Aggiornamento firme Microsoft Defender fallito (exit code $LASTEXITCODE). Pubblicazione bloccata." }
+
+          $scanFailures = @()
+          foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            "FILE: $($file.FullName)" | Add-Content -Path $report
+            "SIZE: $($file.Length)" | Add-Content -Path $report
+            "SHA256: $hash" | Add-Content -Path $report
+            & $mpCmdRun -Scan -ScanType 3 -File $file.FullName -DisableRemediation 2>&1 | Tee-Object -FilePath $report -Append
+            $scanExitCode = $LASTEXITCODE
+            "SCAN_EXIT_CODE: $scanExitCode" | Add-Content -Path $report
+            if ($scanExitCode -ne 0) { $scanFailures += "$($file.Name) (exit code $scanExitCode)" }
+          }
+
+          if ($scanFailures.Count -gt 0) {
+            "RESULT: FAILED - publication blocked" | Add-Content -Path $report
+            throw "Scansione antivirus non superata. Artefatti bloccati: $($scanFailures -join ', ')"
+          }
+          "RESULT: PASSED - no detections reported by Microsoft Defender" | Add-Content -Path $report
+          "## Antivirus scan" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          "Microsoft Defender: PASSED" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          "Files scanned: $($files.Count)" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload antivirus scan report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: veyon-plus-security-scan-report
+          path: security-scan-report.txt
+          if-no-files-found: warn
+
       - name: Upload Windows x64 build
         uses: actions/upload-artifact@v6
         with:

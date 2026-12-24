@@ -211,7 +211,6 @@ public:
         m_displayModeSelector(new QComboBox(this)),
         m_modeSelector(new QComboBox(this)),
         m_audioInputSelector(new QComboBox(this)),
-        m_audioEnabledCheckBox(new QCheckBox(tr("Trasmetti audio docente"), this)),
         m_preview(new QLabel(tr("Seleziona una webcam e premi Avvia webcam."), this)),
         m_startButton(new QPushButton(tr("Avvia webcam e trasmissione"), this)),
         m_stopButton(new QPushButton(tr("Ferma"), this)),

@@ -67,6 +67,7 @@ public:
 		return m_epochId;
 	}
 
+	quint64 nextAudioSequence() const;
 	QList<AudioFrame> audioFramesAfter(quint64& sequence) const;
 
 private:

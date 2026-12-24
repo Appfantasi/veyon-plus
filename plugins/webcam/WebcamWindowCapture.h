@@ -29,7 +29,7 @@ public:
     void stop();
     bool isRunning() const noexcept;
 
-signals:
+Q_SIGNALS:
     void frameCaptured(const QImage& image);
     void captureError(const QString& message);
 

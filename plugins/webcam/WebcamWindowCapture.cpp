@@ -1,12 +1,12 @@
 #include "WebcamWindowCapture.h"
 
 #include <QMetaObject>
-#include <QPointer>
 
 #include <algorithm>
 #include <chrono>
 #include <future>
 #include <string>
+#include <stdexcept>
 #include <utility>
 
 #ifndef NOMINMAX
@@ -166,7 +166,7 @@ QList<WebcamCaptureWindow> WebcamWindowCapture::enumerateWindows()
             return TRUE;
         }
 
-        std::wstring title(static_cast<size_t>(titleLength) + 1, L'\\0');
+        std::wstring title(static_cast<size_t>(titleLength) + 1, L'\0');
         const int copied = GetWindowTextW(window, title.data(), titleLength + 1);
         if (copied <= 0)
         {

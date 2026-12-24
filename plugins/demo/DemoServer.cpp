@@ -430,6 +430,13 @@ void DemoServer::enqueueAudioFrame(const QByteArray& packet)
 }
 
 
+quint64 DemoServer::nextAudioSequence() const
+{
+	QReadLocker locker(&m_audioLock);
+	return m_nextAudioSequence;
+}
+
+
 QList<DemoServer::AudioFrame> DemoServer::audioFramesAfter(quint64& sequence) const
 {
 	QList<AudioFrame> frames;

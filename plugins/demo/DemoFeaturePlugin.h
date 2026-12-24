@@ -14,7 +14,6 @@
 
 class QScreen;
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-class QTcpSocket;
 class DemoAudioCapture;
 #endif
 
@@ -125,9 +124,8 @@ private:
 	bool controlDemoClient(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
 						   const ComputerControlInterfaceList& computerControlInterfaces);
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
-	void startDemoAudioCapture(int demoServerPort);
+	void startDemoAudioCapture();
 	void stopDemoAudioCapture();
-	void connectDemoAudioStream();
 	void sendDemoAudioPacket(const QByteArray& packet);
 #endif
 
@@ -163,15 +161,21 @@ private:
 	QMutex m_demoServerMutex;
 	ComputerControlInterfaceList m_demoServerControlInterfaces{};
 	ComputerControlInterfaceList m_demoServerClients{};
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	struct DemoAudioClient
+	{
+		ComputerControlInterface::Pointer controlInterface;
+		Feature::Uid featureUid;
+	};
+	QList<DemoAudioClient> m_demoAudioClients{};
+	quint64 m_demoAudioSequence{0};
+#endif
 	QVariantMap m_demoServerArguments{};
 	QTimer m_demoServerControlTimer{this};
 	bool m_demoServerActive{false};
 	bool m_systemAudioEnabled{true};
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 	DemoAudioCapture* m_demoAudioCapture{nullptr};
-	QTcpSocket* m_demoAudioSocket{nullptr};
-	QTimer m_demoAudioReconnectTimer{this};
-	quint16 m_demoAudioPort{0};
-	QByteArray m_demoAudioToken;
+	bool m_ownScreenDemoActive{false};
 #endif
 };

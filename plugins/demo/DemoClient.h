@@ -19,6 +19,13 @@ public:
 	DemoClient(const QString& host, int port, bool fullscreen, QRect viewport, QObject* parent = nullptr);
 	~DemoClient() override;
 
+	ComputerControlInterface::Pointer computerControlInterface() const
+	{
+		return m_computerControlInterface;
+	}
+
+	bool playAudioPacket(const QByteArray& packet);
+
 protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
 

@@ -12,14 +12,14 @@ class DemoAudioCapture final : public QThread
 	Q_OBJECT
 
 public:
-	explicit DemoAudioCapture(QObject* parent = nullptr);
+	explicit DemoAudioCapture(bool systemAudio, const QString& deviceId = {}, QObject* parent = nullptr);
 	~DemoAudioCapture() override;
 
 	void startCapture();
 	void stopCapture();
 
 Q_SIGNALS:
-	void packetCaptured(const QByteArray& packet);
+	void packetCaptured(int stream, const QByteArray& packet);
 	void captureError(const QString& message);
 
 protected:
@@ -27,4 +27,6 @@ protected:
 
 private:
 	std::atomic_bool m_stopRequested{false};
+	bool m_systemAudio{true};
+	QString m_deviceId;
 };

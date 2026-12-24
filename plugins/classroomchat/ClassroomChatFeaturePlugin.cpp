@@ -3058,8 +3058,10 @@ void ClassroomChatFeaturePlugin::refreshStudentTranscript()
 	const auto history = settings.value(studentHistorySettingsKey()).toStringList();
 	const QString markerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
 	QStringList htmlLines;
-	for (const auto& line : history)
+	const auto firstVisibleEntry = qBound(0, m_studentTranscriptVisibleFromIndex, history.size());
+	for (int historyIndex = firstVisibleEntry; historyIndex < history.size(); ++historyIndex)
 	{
+		const auto& line = history.at(historyIndex);
 		if (line.contains(QStringLiteral("Richiesta di aiuto inviata"), Qt::CaseInsensitive) ||
 			line.contains(QStringLiteral("] [Consegna] Inviato")) ||
 			line.contains(QStringLiteral("] [Consegna] Ricevuto dal docente")) ||
@@ -3123,6 +3125,16 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 
 	auto layout = new QVBoxLayout(dialog);
 	layout->addWidget(new QLabel(tr("Chat sempre attiva con il docente."), dialog));
+	auto transcriptControls = new QHBoxLayout;
+	auto clearTranscriptButton = new QPushButton(tr("Pulisci finestra"), dialog);
+	clearTranscriptButton->setToolTip(tr("Nasconde i messaggi visualizzati senza eliminare la cronologia salvata."));
+	auto showHistoryButton = new QPushButton(tr("Visualizza cronologia"), dialog);
+	showHistoryButton->setToolTip(tr("Mostra di nuovo tutti i messaggi salvati della conversazione."));
+	transcriptControls->addWidget(clearTranscriptButton);
+	transcriptControls->addWidget(showHistoryButton);
+	transcriptControls->addStretch(1);
+	layout->addLayout(transcriptControls);
+
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
 	layout->addWidget(transcript, 1);
@@ -3153,6 +3165,8 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	m_studentSendButton = sendButton;
 	m_studentHelpButton = helpButton;
 	m_studentOpenAttachmentFolderButton = openFolderButton;
+	m_studentClearTranscriptButton = clearTranscriptButton;
+	m_studentShowHistoryButton = showHistoryButton;
 	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false);
 	helpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 	attachButton->setEnabled(m_worker != nullptr && !m_studentConversationId.isNull() && !m_studentConversationSuspended && !m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled && !m_studentWritingBlocked && !m_studentRepliesBlocked);
@@ -3188,6 +3202,15 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(attachButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentAttachment);
+	connect(clearTranscriptButton, &QPushButton::clicked, this, [this]() {
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		m_studentTranscriptVisibleFromIndex = settings.value(studentHistorySettingsKey()).toStringList().size();
+		refreshStudentTranscript();
+	});
+	connect(showHistoryButton, &QPushButton::clicked, this, [this]() {
+		m_studentTranscriptVisibleFromIndex = 0;
+		refreshStudentTranscript();
+	});
 	connect(openFolderButton, &QPushButton::clicked, this, [this]() {
 		auto directory = m_studentLastReceivedAttachmentDirectory;
 		if (!QFileInfo(directory).isDir())

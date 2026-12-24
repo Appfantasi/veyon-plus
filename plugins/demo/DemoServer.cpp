@@ -65,6 +65,24 @@ DemoServer::DemoServer(int vncServerPort, const Password& vncServerPassword, con
 	m_framebufferUpdateTimer.start(m_configuration.framebufferUpdateInterval());
 
 	reconnectToVncServer();
+
+#ifdef VEYON_DEMO_SYSTEM_AUDIO
+	if (systemAudioEnabled)
+	{
+		m_audioCapture = new DemoAudioCapture(this);
+		connect(m_audioCapture, &DemoAudioCapture::packetCaptured,
+				this, &DemoServer::enqueueAudioFrame);
+		connect(m_audioCapture, &DemoAudioCapture::captureError, this, [](const QString& message) {
+			if (!message.isEmpty())
+			{
+				vWarning() << "Demo system audio:" << message;
+			}
+		});
+		m_audioCapture->startCapture();
+	}
+#else
+	Q_UNUSED(systemAudioEnabled)
+#endif
 }
 
 

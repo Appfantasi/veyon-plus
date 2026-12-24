@@ -76,7 +76,7 @@ float readSample(const BYTE* data, WORD bitsPerSample, bool isFloat)
 	{
 		float value = 0.0f;
 		std::memcpy(&value, data, sizeof(value));
-		return std::clamp(value, -1.0f, 1.0f);
+		return std::isfinite(value) ? std::clamp(value, -1.0f, 1.0f) : 0.0f;
 	}
 
 	switch (bitsPerSample)

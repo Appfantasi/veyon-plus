@@ -122,11 +122,9 @@ private:
 	QPointer<QLineEdit> m_studentInput;
 	QPointer<QLabel> m_studentStatus;
 	QPointer<QPushButton> m_studentSendButton;
-	QPointer<QPushButton> m_studentTestExitButton;
 	QPointer<QSystemTrayIcon> m_studentTrayIcon;
 	VeyonWorkerInterface* m_worker{nullptr};
 	bool m_studentEnabled{false};
-	bool m_localTestMode{false};
 	QSet<QString> m_studentAllowedRecipients;
 	QSet<QString> m_studentAllowedSenders;
 

@@ -5,7 +5,6 @@
     <directory path="plugins">
       <pe-file path="webcam.dll"><authenticode-sign /></pe-file>
       <pe-file path="classroomchat.dll"><authenticode-sign /></pe-file>
-      <pe-file path="studentconnect.dll"><authenticode-sign /></pe-file>
       <pe-file path="demo.dll"><authenticode-sign /></pe-file>
     </directory>
   </zip-file>

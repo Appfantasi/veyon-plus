@@ -1,10 +1,10 @@
 # Veyon Plus Windows code signing
 
 The Windows x64 CI creates one consolidated package containing the installer,
-the four Veyon Plus plugin DLLs, the Microsoft Defender report and SHA-256
+the three Veyon Plus plugin DLLs, the Microsoft Defender report and SHA-256
 manifests. The workflow labels a package SIGNED only after SignPath returns it
 and Windows Authenticode verification plus a second Defender scan succeed for
-the installer and all four plugin DLLs.
+the installer and all three plugin DLLs.
 
 ## SignPath project setup
 

@@ -5,14 +5,13 @@ on:
       version_tag:
         description: "Tag versione Veyon Plus da assegnare alla build"
         required: true
-        default: "veyon-plus-4.11.7.12-student-connect-no-local-test"
+        default: "veyon-plus-4.11.7.8-demo-audio"
         type: string
   push:
     branches:
       - feature/webcam-plugin-4.11.7.7
       - feature/webcam-windowcapture-wgc
       - feature/demo-native-system-audio
-      - feature/classroomchat-student-admin
 
 concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}
@@ -106,7 +105,7 @@ jobs:
 
       - name: Build Windows x64
         env:
-          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.12-student-connect-no-local-test' }}
+          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.8-demo-audio' }}
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
@@ -137,14 +136,13 @@ jobs:
           $pluginFiles = @(
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\webcam.dll'),
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\classroomchat.dll'),
-            (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\studentconnect.dll'),
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\demo.dll')
           ) | ForEach-Object {
             if (-not (Test-Path $_ -PathType Leaf)) { throw "Artefatto richiesto non trovato: $_" }
             Get-Item -LiteralPath $_
           }
           $files = @($installerFiles) + @($pluginFiles)
-          if ($files.Count -lt 5) { throw 'Non sono stati individuati installer e tutti i quattro plugin DLL da analizzare.' }
+          if ($files.Count -lt 4) { throw 'Non sono stati individuati installer e tutti i plugin DLL da analizzare.' }
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
           "Files found: $($files.Count)" | Add-Content -Path $report
@@ -182,7 +180,7 @@ jobs:
           $installer = Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*-win64-setup.exe' | Sort-Object Name | Select-Object -First 1
           if (-not $installer) { throw 'Installer Windows x64 non trovato.' }
           Copy-Item -LiteralPath $installer.FullName -Destination $packageRoot
-          foreach ($plugin in @('webcam.dll','classroomchat.dll','studentconnect.dll','demo.dll')) {
+          foreach ($plugin in @('webcam.dll','classroomchat.dll','demo.dll')) {
             $source = Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$plugin"
             if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Plugin mancante: $source" }
             Copy-Item -LiteralPath $source -Destination (Join-Path $packageRoot 'plugins')
@@ -193,7 +191,7 @@ jobs:
           ========================
           Package contents:
           - Windows x64 installer
-          - Standalone Webcam, Classroom Chat, Student Connect and native Demo plugins
+          - Standalone Webcam, Classroom Chat and native Demo plugins
           - Microsoft Defender scan report
           - SHA256SUMS.txt with hashes for every package file except the manifest itself
 
@@ -286,7 +284,7 @@ jobs:
           'POST-SIGNING MICROSOFT DEFENDER SCAN' | Add-Content -LiteralPath $report
           "UTC: $([DateTime]::UtcNow.ToString('o'))" | Add-Content -LiteralPath $report
           $files = @(Get-ChildItem -LiteralPath $signedRoot -File -Recurse | Where-Object { $_.Extension -in @('.exe','.dll') })
-          if ($files.Count -lt 5) { throw 'Il pacchetto firmato non contiene installer e quattro plugin da ricontrollare.' }
+          if ($files.Count -lt 4) { throw 'Il pacchetto firmato non contiene installer e tre plugin da ricontrollare.' }
           $failures = @()
           foreach ($file in $files) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash

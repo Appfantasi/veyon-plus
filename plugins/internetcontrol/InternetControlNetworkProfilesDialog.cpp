@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "InternetControlNetworkProfilesDialog.h"
 #include <QComboBox>
+#include <QAbstractSocket>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHostAddress>
@@ -15,7 +16,6 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 namespace {
-QSettings settings() { return QSettings(QSettings::IniFormat,QSettings::UserScope,QStringLiteral("VeyonPlus"),QStringLiteral("InternetControl")); }
 QStringList names(QSettings& s) { s.beginGroup(QStringLiteral("Profiles")); auto n=s.childGroups(); s.endGroup(); return n; }
 }
 InternetControlNetworkProfilesDialog::InternetControlNetworkProfilesDialog(QWidget* parent):QDialog(parent)
@@ -33,7 +33,7 @@ InternetControlNetworkProfilesDialog::InternetControlNetworkProfilesDialog(QWidg
  connect(detect,&QPushButton::clicked,this,[this](){detectLocalNetworks();}); connect(save,&QPushButton::clicked,this,[this](){saveProfile();}); connect(remove,&QPushButton::clicked,this,[this](){removeProfile();});
  connect(buttons,&QDialogButtonBox::accepted,this,[this](){QStringList n; QString e; if(!validateSubnets(&n,&e)){QMessageBox::warning(this,tr("Subnet non valida"),e);return;} accept();});
  connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
- auto s=settings(); for(const auto& n:names(s))m_profiles->addItem(n);
+ QSettings s(QSettings::IniFormat,QSettings::UserScope,QStringLiteral("VeyonPlus"),QStringLiteral("InternetControl")); for(const auto& n:names(s))m_profiles->addItem(n);
  if(m_profiles->count()==0){m_profiles->addItem(tr("Laboratorio predefinito"));m_profileName->setText(tr("Laboratorio predefinito"));} else loadProfile();
 }
 void InternetControlNetworkProfilesDialog::loadProfile(){const auto n=m_profiles->currentText();if(n.isEmpty())return;auto s=settings();s.beginGroup(QStringLiteral("Profiles/%1").arg(n));m_profileName->setText(s.value(QStringLiteral("name"),n).toString());m_subnets->setPlainText(s.value(QStringLiteral("subnets")).toStringList().join(QLatin1Char('\\n')));s.endGroup();}

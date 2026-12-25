@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QDialog>
+#include <QStringList>
 class QComboBox; class QLineEdit; class QTextEdit;
 class InternetControlNetworkProfilesDialog final : public QDialog
 {

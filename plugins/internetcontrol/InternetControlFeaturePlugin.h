@@ -10,7 +10,7 @@ class InternetControlFeaturePlugin final : public QObject, FeatureProviderInterf
 	Q_INTERFACES(PluginInterface FeatureProviderInterface)
 
 public:
-	enum class Command { BlockInternet = 1, AllowInternet = 2 };
+	enum class Command { BlockInternet = 1, AllowInternet = 2, PolicyApplied = 3, PolicyFailed = 4 };
 	Q_ENUM(Command)
 
 	explicit InternetControlFeaturePlugin(QObject* parent = nullptr);
@@ -31,6 +31,7 @@ public:
 	bool startFeature(VeyonMasterInterface& master, const Feature& feature,
 					  const ComputerControlInterfaceList& computerControlInterfaces) override;
 	bool handleFeatureMessage(VeyonServerInterface& server, const MessageContext& messageContext, const FeatureMessage& message) override;
+	bool handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message) override;
 	bool handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message) override;
 
 private:

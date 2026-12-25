@@ -4,6 +4,9 @@
 #include <QMessageBox>
 #include <QAbstractButton>
 #include <QStringList>
+#include <QDateTime>
+#include <QSettings>
+#include <QUuid>
 
 #include "InternetControlSubnetCalculatorDialog.h"
 #include "InternetControlNetworkProfilesDialog.h"
@@ -83,6 +86,7 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
 	FeatureMessage message{m_feature.uid(), command};
+	message.addArgument(1, QUuid::createUuid().toString(QUuid::WithoutBraces));
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
@@ -104,6 +108,7 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
 	FeatureMessage message{m_feature.uid(), command};
+	message.addArgument(1, QUuid::createUuid().toString(QUuid::WithoutBraces));
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
@@ -113,24 +118,87 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 
 bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server, const MessageContext& messageContext, const FeatureMessage& message)
 {
-	Q_UNUSED(messageContext)
 	if (message.featureUid() != m_feature.uid())
 		return false;
+	if (server.isMessageContextAuthorized(messageContext) == false)
+		return true;
+
+	const auto command = message.command<Command>();
+	if (command != Command::BlockInternet && command != Command::AllowInternet)
+		return true;
+	const auto requestId = QUuid(message.argument<QString>(1));
+	if (requestId.isNull())
+	{
+		server.sendFeatureMessageReply(messageContext,
+			FeatureMessage{m_feature.uid(), Command::PolicyFailed}
+				.addArgument(1, QStringLiteral("invalid-request-id")));
+		return true;
+	}
+	if (command == Command::BlockInternet)
+	{
+		const auto subnets = message.argument<QStringList>(0);
+		if (subnets.size() > 32)
+		{
+			server.sendFeatureMessageReply(messageContext,
+				FeatureMessage{m_feature.uid(), Command::PolicyFailed}
+					.addArgument(1, requestId.toString(QUuid::WithoutBraces))
+					.addArgument(2, QStringLiteral("too-many-subnets")));
+			return true;
+		}
+	}
 	server.featureWorkerManager().sendMessageToManagedSystemWorker(message);
+	return true;
+}
+
+bool InternetControlFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message)
+{
+	Q_UNUSED(server)
+	if (message.featureUid() != m_feature.uid())
+		return false;
+	const auto command = message.command<Command>();
+	if (command != Command::PolicyApplied && command != Command::PolicyFailed)
+		return false;
+
+	const auto requestId = QUuid(message.argument<QString>(1));
+	if (requestId.isNull())
+		return true;
+
+	QSettings settings(QSettings::SystemScope, QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-InternetControl"));
+	settings.setValue(QStringLiteral("lastRequestId"), requestId.toString(QUuid::WithoutBraces));
+	settings.setValue(QStringLiteral("lastResult"), command == Command::PolicyApplied ? QStringLiteral("applied") : QStringLiteral("failed"));
+	settings.setValue(QStringLiteral("lastError"), message.argument<QString>(2));
+	settings.setValue(QStringLiteral("lastUpdatedUtc"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+	if (command == Command::PolicyApplied)
+	{
+		settings.setValue(QStringLiteral("blocked"), message.argument<bool>(0));
+		settings.setValue(QStringLiteral("trustedSubnets"), message.argument<QStringList>(3));
+	}
+	settings.sync();
+	if (settings.status() != QSettings::NoError)
+		qWarning() << "Internet Control: unable to persist worker policy acknowledgement.";
 	return true;
 }
 
 bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message)
 {
-	Q_UNUSED(worker)
 	if (message.featureUid() != m_feature.uid())
 		return false;
 #ifdef Q_OS_WIN
 	const auto command = message.command<Command>();
-	if (command == Command::BlockInternet)
-		return InternetControlPolicy::setInternetBlocked(true, message.argument<QStringList>(0));
-	if (command == Command::AllowInternet)
-		return InternetControlPolicy::setInternetBlocked(false);
-#endif
+	if (command != Command::BlockInternet && command != Command::AllowInternet)
+		return false;
+	const auto requestId = message.argument<QString>(1);
+	const auto trustedSubnets = command == Command::BlockInternet ? message.argument<QStringList>(0) : QStringList{};
+	const bool applied = InternetControlPolicy::setInternetBlocked(command == Command::BlockInternet, trustedSubnets);
+	FeatureMessage reply{m_feature.uid(), applied ? Command::PolicyApplied : Command::PolicyFailed};
+	reply.addArgument(0, command == Command::BlockInternet)
+		.addArgument(1, requestId)
+		.addArgument(2, applied ? QString() : QStringLiteral("wfp-policy-application-failed"))
+		.addArgument(3, trustedSubnets);
+	worker.sendFeatureMessageReply(reply);
+	return applied;
+#else
+	Q_UNUSED(worker)
 	return false;
+#endif
 }

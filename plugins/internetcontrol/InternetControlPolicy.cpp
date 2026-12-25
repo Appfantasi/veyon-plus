@@ -109,8 +109,8 @@ bool addCustomSubnet(HANDLE engine, const QString& cidr, unsigned int index)
 		if (!ok)
 			return false;
 		FWP_V4_ADDR_AND_MASK subnet{};
-		subnet.addr = htonl(address);
 		const quint32 mask = parsed.second == 0 ? 0u : (0xffffffffu << (32 - parsed.second));
+		subnet.addr = htonl(address & mask);
 		subnet.mask = htonl(mask);
 		FWP_CONDITION_VALUE0 value{};
 		value.type = FWP_V4_ADDR_MASK;
@@ -129,7 +129,20 @@ bool addCustomSubnet(HANDLE engine, const QString& cidr, unsigned int index)
 		if (parsed.second > 128)
 			return false;
 		FWP_V6_ADDR_AND_MASK subnet{};
-		const auto address = parsed.first.toIPv6Address();
+		auto address = parsed.first.toIPv6Address();
+		int remainingBits = parsed.second;
+		for (int byte = 0; byte < 16; ++byte)
+		{
+			if (remainingBits >= 8)
+				remainingBits -= 8;
+			else if (remainingBits > 0)
+			{
+				address.c[byte] &= static_cast<uchar>(0xffu << (8 - remainingBits));
+				remainingBits = 0;
+			}
+			else
+				address.c[byte] = 0;
+		}
 		memcpy(subnet.addr, address.c, sizeof(subnet.addr));
 		subnet.prefixLength = static_cast<UINT8>(parsed.second);
 		FWP_CONDITION_VALUE0 value{};

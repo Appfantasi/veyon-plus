@@ -24,6 +24,7 @@
 #include "VeyonServerInterface.h"
 #include "FeatureWorkerManager.h"
 #include "VeyonWorkerInterface.h"
+#include "VeyonCore.h"
 
 
 namespace
@@ -70,6 +71,21 @@ InternetControlFeaturePlugin::InternetControlFeaturePlugin(QObject* parent) :
 			  QStringLiteral(":/internetcontrol/internet.png")),
 	m_features({m_feature})
 {
+#ifdef Q_OS_WIN
+	// A managed system worker can be restarted independently of the server.
+	// Reconcile only this plugin's persisted WFP policy when the worker starts.
+	if (VeyonCore::component() == VeyonCore::Component::Worker)
+	{
+		QSettings settings(QSettings::SystemScope, QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-InternetControl"));
+		if (settings.contains(QStringLiteral("blocked")))
+		{
+			const bool blocked = settings.value(QStringLiteral("blocked")).toBool();
+			const auto subnets = settings.value(QStringLiteral("trustedSubnets")).toStringList();
+			if (InternetControlPolicy::setInternetBlocked(blocked, blocked ? subnets : QStringList{}) == false)
+				qWarning() << "Internet Control: unable to reconcile persisted WFP policy when worker starts.";
+		}
+	}
+#endif
 }
 
 bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Operation operation,
@@ -335,7 +351,20 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wo
 		return false;
 	const auto requestId = message.argument<QString>(1);
 	const auto trustedSubnets = command == Command::BlockInternet ? message.argument<QStringList>(0) : QStringList{};
-	const bool applied = InternetControlPolicy::setInternetBlocked(command == Command::BlockInternet, trustedSubnets);
+	const bool blocked = command == Command::BlockInternet;
+	const bool applied = InternetControlPolicy::setInternetBlocked(blocked, trustedSubnets);
+	if (applied)
+	{
+		// Persist from the privileged worker before acknowledging the server. This
+		// closes the crash window between WFP commit and the server receiving the reply.
+		QSettings settings(QSettings::SystemScope, QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-InternetControl"));
+		settings.setValue(QStringLiteral("blocked"), blocked);
+		settings.setValue(QStringLiteral("trustedSubnets"), blocked ? trustedSubnets : QStringList{});
+		settings.setValue(QStringLiteral("workerPolicyUpdatedUtc"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+		settings.sync();
+		if (settings.status() != QSettings::NoError)
+			qWarning() << "Internet Control: unable to persist worker policy state.";
+	}
 	FeatureMessage reply{m_feature.uid(), applied ? Command::PolicyApplied : Command::PolicyFailed};
 	reply.addArgument(0, command == Command::BlockInternet)
 		.addArgument(1, requestId)

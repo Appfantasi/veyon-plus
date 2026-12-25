@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef _WIN32
+#include "USBStoragePolicy.h"
+
+#include <windows.h>
+#include <cfgmgr32.h>
+#include <devguid.h>
+#include <devpkey.h>
+#include <ntddstor.h>
+#include <setupapi.h>
+
+#include <QSettings>
+#include <QStringList>
+
+namespace
+{
+constexpr auto SettingsGroup = "USBStorageControl";
+constexpr auto BlockedKey = "blocked";
+constexpr auto DisabledDevicesKey = "disabledDeviceInstanceIds";
+
+QSettings policySettings()
+{
+	return QSettings(QSettings::NativeFormat, QSettings::SystemScope,
+					 QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus"));
+}
+
+QStringList disabledInstanceIds(QSettings& settings)
+{
+	return settings.value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+						  QString::fromLatin1(DisabledDevicesKey)).toStringList();
+}
+
+bool isUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
+{
+	DEVPROPTYPE propertyType = 0;
+	GUID busType{};
+	if (!SetupDiGetDevicePropertyW(deviceSet, &deviceInfo, &DEVPKEY_Device_BusTypeGuid,
+								   &propertyType, reinterpret_cast<PBYTE>(&busType),
+								   sizeof(busType), nullptr, 0))
+		return false;
+	return propertyType == DEVPROP_TYPE_GUID && IsEqualGUID(busType, GUID_BUS_TYPE_USB);
+}
+
+QString instanceId(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
+{
+	DWORD required = 0;
+	SetupDiGetDeviceInstanceIdW(deviceSet, &deviceInfo, nullptr, 0, &required);
+	if (required == 0)
+		return {};
+	std::wstring buffer(required, L'\0');
+	if (!SetupDiGetDeviceInstanceIdW(deviceSet, &deviceInfo, buffer.data(), required, nullptr))
+		return {};
+	return QString::fromWCharArray(buffer.c_str());
+}
+
+bool disableOneUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo,
+								QStringList& disabledIds)
+{
+	if (!isUsbStorageDevice(deviceSet, deviceInfo))
+		return true;
+
+	ULONG status = 0;
+	ULONG problem = 0;
+	const CONFIGRET statusResult = CM_Get_DevNode_Status(&status, &problem, deviceInfo.DevInst, 0);
+	if (statusResult != CR_SUCCESS)
+		return false;
+	if ((status & DN_STARTED) == 0)
+		return true; // Already disabled; do not claim ownership of this state.
+
+	const auto id = instanceId(deviceSet, deviceInfo);
+	if (id.isEmpty())
+		return false;
+
+	const CONFIGRET result = CM_Disable_DevNode(deviceInfo.DevInst, CM_DISABLE_UI_NOT_OK);
+	if (result != CR_SUCCESS)
+		return false;
+
+	if (!disabledIds.contains(id))
+		disabledIds.append(id);
+	return true;
+}
+}
+
+bool USBStoragePolicy::isBlocked()
+{
+	auto settings = policySettings();
+	return settings.value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+						  QString::fromLatin1(BlockedKey), false).toBool();
+}
+
+bool USBStoragePolicy::setBlocked(bool blocked)
+{
+	auto settings = policySettings();
+	const auto key = QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+					 QString::fromLatin1(BlockedKey);
+	settings.setValue(key, blocked);
+	settings.sync();
+	if (settings.status() != QSettings::NoError)
+		return false;
+	return blocked ? enforceOnPresentDevices() : restoreDevicesDisabledByPlugin();
+}
+
+bool USBStoragePolicy::enforceOnPresentDevices()
+{
+	if (!isBlocked())
+		return false;
+
+	HDEVINFO deviceSet = SetupDiGetClassDevsW(&GUID_DEVCLASS_DISKDRIVE, nullptr, nullptr, DIGCF_PRESENT);
+	if (deviceSet == INVALID_HANDLE_VALUE)
+		return false;
+
+	auto settings = policySettings();
+	auto ids = disabledInstanceIds(settings);
+	bool success = true;
+	for (DWORD index = 0;; ++index)
+	{
+		SP_DEVINFO_DATA deviceInfo{};
+		deviceInfo.cbSize = sizeof(deviceInfo);
+		if (!SetupDiEnumDeviceInfo(deviceSet, index, &deviceInfo))
+		{
+			if (GetLastError() != ERROR_NO_MORE_ITEMS)
+				success = false;
+			break;
+		}
+		if (!disableOneUsbStorageDevice(deviceSet, deviceInfo, ids))
+			success = false;
+	}
+	SetupDiDestroyDeviceInfoList(deviceSet);
+
+	settings.setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+					  QString::fromLatin1(DisabledDevicesKey), ids);
+	settings.sync();
+	return success && settings.status() == QSettings::NoError;
+}
+
+bool USBStoragePolicy::restoreDevicesDisabledByPlugin()
+{
+	auto settings = policySettings();
+	auto ids = disabledInstanceIds(settings);
+	QStringList remaining;
+	bool success = true;
+
+	for (const auto& id : ids)
+	{
+		DEVINST devNode = 0;
+		const auto wideId = id.toStdWString();
+		CONFIGRET result = CM_Locate_DevNodeW(&devNode, const_cast<DEVINSTID_W>(wideId.c_str()),
+											  CM_LOCATE_DEVNODE_NORMAL);
+		if (result == CR_NO_SUCH_DEVNODE)
+			continue; // Device was removed; no state remains to restore.
+		if (result != CR_SUCCESS)
+		{
+			remaining.append(id);
+			success = false;
+			continue;
+		}
+
+		ULONG status = 0;
+		ULONG problem = 0;
+		if (CM_Get_DevNode_Status(&status, &problem, devNode, 0) == CR_SUCCESS &&
+			(status & DN_STARTED) != 0)
+			continue;
+
+		result = CM_Enable_DevNode(devNode, CM_ENABLE_UI_NOT_OK);
+		if (result != CR_SUCCESS)
+		{
+			remaining.append(id);
+			success = false;
+		}
+	}
+
+	settings.setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+					  QString::fromLatin1(DisabledDevicesKey), remaining);
+	settings.sync();
+	return success && settings.status() == QSettings::NoError;
+}
+#endif

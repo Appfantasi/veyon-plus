@@ -29,7 +29,18 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	Q_UNUSED(arguments)
 	if (featureUid != m_feature.uid() || operation == Operation::Initialize)
 		return false;
-	const auto command = operation == Operation::Start ? Command::BlockInternet : Command::AllowInternet;
+	Command command = Command::BlockInternet;
+	if (operation == Operation::Stop)
+		command = Command::AllowInternet;
+	else
+	{
+		const auto answer = QMessageBox::question(nullptr, tr("Internet Control"),
+			tr("Sì: blocca Internet sui computer selezionati.\\nNo: ripristina l'accesso a Internet."),
+			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+		if (answer == QMessageBox::Cancel)
+			return false;
+		command = answer == QMessageBox::Yes ? Command::BlockInternet : Command::AllowInternet;
+	}
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
 	const FeatureMessage message{m_feature.uid(), command};

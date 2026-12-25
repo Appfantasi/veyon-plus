@@ -53,7 +53,18 @@ bool USBStorageControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Ope
 	Q_UNUSED(arguments)
 	if (featureUid != m_feature.uid() || operation == Operation::Initialize)
 		return false;
-	const auto command = operation == Operation::Start ? Command::BlockStorage : Command::AllowStorage;
+	Command command = Command::BlockStorage;
+	if (operation == Operation::Stop)
+		command = Command::AllowStorage;
+	else
+	{
+		const auto answer = QMessageBox::question(nullptr, tr("USB Storage Control"),
+			tr("Sì: blocca i dispositivi di archiviazione USB sui computer selezionati.\\nNo: ripristina i dispositivi bloccati."),
+			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+		if (answer == QMessageBox::Cancel)
+			return false;
+		command = answer == QMessageBox::Yes ? Command::BlockStorage : Command::AllowStorage;
+	}
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
 	const FeatureMessage message{m_feature.uid(), command};

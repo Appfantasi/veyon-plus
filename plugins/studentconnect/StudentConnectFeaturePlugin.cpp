@@ -1,0 +1,1204 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <algorithm>
+#include <utility>
+
+#include <QAbstractItemView>
+#include <QCloseEvent>
+#include <QDateTime>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QSystemTrayIcon>
+#include <QTextCursor>
+#include <QVBoxLayout>
+
+#include "ComputerControlInterface.h"
+#include "FeatureWorkerManager.h"
+#include "StudentConnectFeaturePlugin.h"
+#include "VeyonMasterInterface.h"
+#include "VeyonServerInterface.h"
+
+namespace
+{
+class StudentConnectDialog final : public QDialog
+{
+public:
+	using QDialog::QDialog;
+
+protected:
+	void closeEvent(QCloseEvent* event) override
+	{
+		hide();
+		event->ignore();
+	}
+
+public:
+	void reject() override
+	{
+		hide();
+	}
+};
+
+QStringList setToStringList(const QSet<QString>& values)
+{
+	auto result = QStringList(values.cbegin(), values.cend());
+	result.sort(Qt::CaseInsensitive);
+	return result;
+}
+}
+
+StudentConnectFeaturePlugin::StudentConnectFeaturePlugin(QObject* parent) :
+	QObject(parent),
+	m_studentConnectFeature(QStringLiteral("StudentConnect"),
+							Feature::Flag::Action | Feature::Flag::AllComponents,
+							Feature::Uid(QStringLiteral("e36f4a8f-28d3-4f2e-8e21-7d7a80e5be0c")),
+							Feature::Uid(),
+							tr("Student Connect"), {},
+							tr("Allow teacher-controlled private and group messaging between students."),
+							QStringLiteral(":/studentconnect/studentconnect.png")),
+	m_features({m_studentConnectFeature})
+{
+	loadServicePolicy();
+}
+
+const FeatureList& StudentConnectFeaturePlugin::featureList() const
+{
+	return m_features;
+}
+
+QStringList StudentConnectFeaturePlugin::sensitiveArguments(Feature::Uid featureUid) const
+{
+	if (featureUid == m_studentConnectFeature.uid())
+	{
+		return sensitiveArgumentKeys({Argument::Text});
+	}
+	return {};
+}
+
+QString StudentConnectFeaturePlugin::canonicalName(const QString& name)
+{
+	return name.trimmed().toCaseFolded();
+}
+
+QString StudentConnectFeaturePlugin::pairKey(const QString& sender, const QString& recipient)
+{
+	return canonicalName(sender) + QChar(0x1f) + canonicalName(recipient);
+}
+
+QString StudentConnectFeaturePlugin::boundedMessage(const QString& text)
+{
+	return text.trimmed().left(MaximumMessageLength);
+}
+
+QStringList StudentConnectFeaturePlugin::sortedValues(const QSet<QString>& values)
+{
+	return setToStringList(values);
+}
+
+bool StudentConnectFeaturePlugin::validNameList(const QStringList& names)
+{
+	if (names.size() > MaximumStudents)
+	{
+		return false;
+	}
+	QSet<QString> unique;
+	for (const auto& name : names)
+	{
+		const auto canonical = canonicalName(name);
+		if (canonical.isEmpty() || canonical.size() > 255 || unique.contains(canonical))
+		{
+			return false;
+		}
+		unique.insert(canonical);
+	}
+	return true;
+}
+
+bool StudentConnectFeaturePlugin::controlFeature(Feature::Uid featureUid, Operation operation,
+												 const QVariantMap& arguments,
+												 const ComputerControlInterfaceList& computerControlInterfaces)
+{
+	Q_UNUSED(featureUid)
+	Q_UNUSED(operation)
+	Q_UNUSED(arguments)
+	Q_UNUSED(computerControlInterfaces)
+
+	// Every policy and message is bound to an individual authenticated computer connection.
+	return false;
+}
+
+bool StudentConnectFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature& feature,
+											   const ComputerControlInterfaceList& computerControlInterfaces)
+{
+	Q_UNUSED(computerControlInterfaces)
+
+	if (feature.uid() != m_studentConnectFeature.uid())
+	{
+		return false;
+	}
+	loadMasterPolicy();
+	showMasterDialog(master);
+	return true;
+}
+
+void StudentConnectFeaturePlugin::loadMasterPolicy()
+{
+	if (m_masterPolicyLoaded)
+	{
+		return;
+	}
+
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	const auto enabled = settings.value(QStringLiteral("studentConnect/master/enabledStudents")).toStringList();
+	const auto allowed = settings.value(QStringLiteral("studentConnect/master/allowedPairs")).toStringList();
+	const auto blocked = settings.value(QStringLiteral("studentConnect/master/blockedPairs")).toStringList();
+	const auto groups = settings.value(QStringLiteral("studentConnect/master/groups")).toMap();
+
+	m_enabledStudents = QSet<QString>(enabled.cbegin(), enabled.cend());
+	m_allowedPairs = QSet<QString>(allowed.cbegin(), allowed.cend());
+	m_blockedPairs = QSet<QString>(blocked.cbegin(), blocked.cend());
+	m_groups.clear();
+	for (auto it = groups.cbegin(); it != groups.cend(); ++it)
+	{
+		const auto members = it.value().toStringList();
+		if (it.key().trimmed().isEmpty() == false && validNameList(members))
+		{
+			QStringList canonicalMembers;
+			for (const auto& member : members)
+			{
+				canonicalMembers.append(canonicalName(member));
+			}
+			m_groups.insert(it.key(), canonicalMembers);
+		}
+	}
+	m_masterPolicyLoaded = true;
+}
+
+bool StudentConnectFeaturePlugin::persistMasterPolicy()
+{
+	QVariantMap savedGroups;
+	for (auto it = m_groups.cbegin(); it != m_groups.cend(); ++it)
+	{
+		savedGroups.insert(it.key(), it.value());
+	}
+
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	settings.setValue(QStringLiteral("studentConnect/master/enabledStudents"), sortedValues(m_enabledStudents));
+	settings.setValue(QStringLiteral("studentConnect/master/allowedPairs"), sortedValues(m_allowedPairs));
+	settings.setValue(QStringLiteral("studentConnect/master/blockedPairs"), sortedValues(m_blockedPairs));
+	settings.setValue(QStringLiteral("studentConnect/master/groups"), savedGroups);
+	settings.sync();
+	return settings.status() == QSettings::NoError;
+}
+
+void StudentConnectFeaturePlugin::loadServicePolicy()
+{
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	m_serviceEnabled = settings.value(QStringLiteral("studentConnect/service/enabled"), false).toBool();
+
+	const auto recipients = settings.value(QStringLiteral("studentConnect/service/allowedRecipients")).toStringList();
+	const auto senders = settings.value(QStringLiteral("studentConnect/service/allowedSenders")).toStringList();
+	m_serviceAllowedRecipients.clear();
+	m_serviceAllowedSenders.clear();
+
+	if (validNameList(recipients))
+	{
+		for (const auto& name : recipients)
+		{
+			m_serviceAllowedRecipients.insert(canonicalName(name));
+		}
+	}
+	else
+	{
+		m_serviceEnabled = false;
+	}
+	if (validNameList(senders))
+	{
+		for (const auto& name : senders)
+		{
+			m_serviceAllowedSenders.insert(canonicalName(name));
+		}
+	}
+	else
+	{
+		m_serviceEnabled = false;
+	}
+}
+
+bool StudentConnectFeaturePlugin::persistServicePolicy()
+{
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	settings.setValue(QStringLiteral("studentConnect/service/enabled"), m_serviceEnabled);
+	settings.setValue(QStringLiteral("studentConnect/service/allowedRecipients"), sortedValues(m_serviceAllowedRecipients));
+	settings.setValue(QStringLiteral("studentConnect/service/allowedSenders"), sortedValues(m_serviceAllowedSenders));
+	settings.sync();
+	return settings.status() == QSettings::NoError;
+}
+
+void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
+{
+	if (m_masterDialog)
+	{
+		refreshMasterView();
+		m_masterDialog->showNormal();
+		m_masterDialog->raise();
+		m_masterDialog->activateWindow();
+		return;
+	}
+
+	m_masterComputerInterfaces = master.allComputerControlInterfaces();
+	m_computersByName.clear();
+	m_computerDisplayNames.clear();
+	for (const auto& computer : std::as_const(m_masterComputerInterfaces))
+	{
+		if (!computer || computer.data() == &master.localSessionControlInterface())
+		{
+			continue;
+		}
+		const auto displayName = computer->computerName().trimmed();
+		const auto key = canonicalName(displayName);
+		if (key.isEmpty())
+		{
+			continue;
+		}
+		m_computersByName.insert(key, computer);
+		m_computerDisplayNames.insert(key, displayName);
+
+		if (m_observedComputerInterfaces.contains(computer.data()) == false)
+		{
+			m_observedComputerInterfaces.insert(computer.data());
+			connect(computer.data(), &ComputerControlInterface::stateChanged, this,
+					[this, computer]() {
+						refreshMasterView();
+						if (computer && computer->state() == ComputerControlInterface::State::Connected)
+						{
+							syncPolicyToComputer(computer);
+						}
+					});
+		}
+	}
+
+	auto dialog = new StudentConnectDialog(master.mainWindow());
+	dialog->setWindowTitle(tr("Veyon Plus - Student Connect"));
+	dialog->setMinimumSize(680, 520);
+	dialog->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+
+	auto layout = new QVBoxLayout(dialog);
+	auto title = new QLabel(tr("Student Connect"), dialog);
+	auto titleFont = title->font();
+	titleFont.setBold(true);
+	titleFont.setPointSize(titleFont.pointSize() + 2);
+	title->setFont(titleFont);
+	title->setAlignment(Qt::AlignCenter);
+	layout->addWidget(title);
+
+	layout->addWidget(new QLabel(
+		tr("Abilita gli studenti singolarmente e autorizza le comunicazioni tra coppie o gruppi. "
+		   "Per impostazione iniziale tutte le autorizzazioni sono negate."), dialog));
+
+	m_masterRoster = new QListWidget(dialog);
+	m_masterRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
+	m_masterRoster->setMinimumHeight(150);
+	layout->addWidget(m_masterRoster);
+
+	auto pairLayout = new QHBoxLayout;
+	m_senderSelector = new QComboBox(dialog);
+	m_recipientSelector = new QComboBox(dialog);
+	m_senderSelector->setMinimumWidth(140);
+	m_recipientSelector->setMinimumWidth(140);
+	pairLayout->addWidget(new QLabel(tr("Mittente:"), dialog));
+	pairLayout->addWidget(m_senderSelector, 1);
+	pairLayout->addWidget(new QLabel(tr("Destinatario:"), dialog));
+	pairLayout->addWidget(m_recipientSelector, 1);
+	layout->addLayout(pairLayout);
+
+	auto pairButtons = new QHBoxLayout;
+	auto allowPairButton = new QPushButton(tr("Autorizza coppia"), dialog);
+	auto blockPairButton = new QPushButton(tr("Blocca direzione"), dialog);
+	auto revokePairButton = new QPushButton(tr("Revoca autorizzazione"), dialog);
+	pairButtons->addWidget(allowPairButton);
+	pairButtons->addWidget(blockPairButton);
+	pairButtons->addWidget(revokePairButton);
+	layout->addLayout(pairButtons);
+
+	auto groupLayout = new QHBoxLayout;
+	m_groupSelector = new QComboBox(dialog);
+	auto saveGroupButton = new QPushButton(tr("Salva gruppo dalla selezione"), dialog);
+	auto applyGroupButton = new QPushButton(tr("Autorizza comunicazione nel gruppo"), dialog);
+	auto deleteGroupButton = new QPushButton(tr("Elimina gruppo"), dialog);
+	groupLayout->addWidget(m_groupSelector, 1);
+	groupLayout->addWidget(saveGroupButton);
+	groupLayout->addWidget(applyGroupButton);
+	groupLayout->addWidget(deleteGroupButton);
+	layout->addLayout(groupLayout);
+
+	m_masterStatus = new QLabel(tr("Le autorizzazioni non sono ancora state concesse."), dialog);
+	m_masterStatus->setWordWrap(true);
+	layout->addWidget(m_masterStatus);
+
+	m_masterTranscript = new QTextEdit(dialog);
+	m_masterTranscript->setReadOnly(true);
+	m_masterTranscript->setMaximumHeight(120);
+	m_masterTranscript->setPlaceholderText(tr("Qui compariranno gli eventi di Student Connect."));
+	layout->addWidget(m_masterTranscript);
+
+	m_masterDialog = dialog;
+
+	connect(m_masterRoster, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
+		if (item == nullptr)
+		{
+			return;
+		}
+		const auto name = canonicalName(item->data(Qt::UserRole).toString());
+		if (name.isEmpty())
+		{
+			return;
+		}
+		const auto previous = m_enabledStudents;
+		if (item->checkState() == Qt::Checked)
+		{
+			m_enabledStudents.insert(name);
+		}
+		else
+		{
+			m_enabledStudents.remove(name);
+		}
+		if (!persistMasterPolicy())
+		{
+			m_enabledStudents = previous;
+			setStatus(tr("Errore: impossibile salvare le abilitazioni."));
+			refreshMasterView();
+			return;
+		}
+		setStatus(tr("Abilitazioni aggiornate. Le coppie non autorizzate restano bloccate."));
+		syncAllPolicies();
+		refreshMasterView();
+	});
+
+	connect(allowPairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(true, false); });
+	connect(blockPairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(false, true); });
+	connect(revokePairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(false, false); });
+	connect(saveGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::saveSelectedGroup);
+	connect(applyGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::applySelectedGroup);
+	connect(deleteGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::deleteSelectedGroup);
+
+	refreshMasterView();
+	syncAllPolicies();
+	dialog->show();
+}
+
+void StudentConnectFeaturePlugin::refreshMasterView()
+{
+	if (!m_masterDialog || !m_masterRoster)
+	{
+		return;
+	}
+
+	const QSignalBlocker blocker(m_masterRoster);
+	m_masterRoster->clear();
+	QStringList names = m_computerDisplayNames.values();
+	names.sort(Qt::CaseInsensitive);
+	for (const auto& displayName : names)
+	{
+		const auto key = canonicalName(displayName);
+		auto* item = new QListWidgetItem(displayName, m_masterRoster);
+		item->setData(Qt::UserRole, key);
+		item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+		item->setCheckState(m_enabledStudents.contains(key) ? Qt::Checked : Qt::Unchecked);
+		const auto computer = m_computersByName.value(key);
+		item->setToolTip(computer && computer->state() == ComputerControlInterface::State::Connected
+							 ? tr("Connesso") : tr("Non connesso"));
+	}
+
+	if (m_senderSelector && m_recipientSelector)
+	{
+		const auto previousSender = m_senderSelector->currentData().toString();
+		const auto previousRecipient = m_recipientSelector->currentData().toString();
+		const QSignalBlocker senderBlocker(m_senderSelector);
+		const QSignalBlocker recipientBlocker(m_recipientSelector);
+		m_senderSelector->clear();
+		m_recipientSelector->clear();
+		for (auto it = m_computerDisplayNames.cbegin(); it != m_computerDisplayNames.cend(); ++it)
+		{
+			m_senderSelector->addItem(it.value(), it.key());
+			m_recipientSelector->addItem(it.value(), it.key());
+		}
+		const auto senderIndex = m_senderSelector->findData(previousSender);
+		const auto recipientIndex = m_recipientSelector->findData(previousRecipient);
+		if (senderIndex >= 0) m_senderSelector->setCurrentIndex(senderIndex);
+		if (recipientIndex >= 0) m_recipientSelector->setCurrentIndex(recipientIndex);
+	}
+	refreshGroupSelector();
+}
+
+void StudentConnectFeaturePlugin::refreshGroupSelector()
+{
+	if (!m_groupSelector)
+	{
+		return;
+	}
+	const auto previous = m_groupSelector->currentText();
+	const QSignalBlocker blocker(m_groupSelector);
+	m_groupSelector->clear();
+	for (auto it = m_groups.cbegin(); it != m_groups.cend(); ++it)
+	{
+		m_groupSelector->addItem(it.key());
+	}
+	const auto index = m_groupSelector->findText(previous);
+	if (index >= 0)
+	{
+		m_groupSelector->setCurrentIndex(index);
+	}
+}
+
+QStringList StudentConnectFeaturePlugin::allowedRecipientsFor(const QString& student) const
+{
+	QStringList result;
+	for (const auto& recipient : m_enabledStudents)
+	{
+		const auto key = pairKey(student, recipient);
+		if (student != recipient && m_allowedPairs.contains(key) && m_blockedPairs.contains(key) == false)
+		{
+			result.append(m_computerDisplayNames.value(recipient, recipient));
+		}
+	}
+	result.sort(Qt::CaseInsensitive);
+	return result;
+}
+
+QStringList StudentConnectFeaturePlugin::allowedSendersFor(const QString& student) const
+{
+	QStringList result;
+	for (const auto& sender : m_enabledStudents)
+	{
+		const auto key = pairKey(sender, student);
+		if (sender != student && m_allowedPairs.contains(key) && m_blockedPairs.contains(key) == false)
+		{
+			result.append(m_computerDisplayNames.value(sender, sender));
+		}
+	}
+	result.sort(Qt::CaseInsensitive);
+	return result;
+}
+
+void StudentConnectFeaturePlugin::syncPolicyToComputer(const ComputerControlInterface::Pointer& computer)
+{
+	if (!computer || computer->state() != ComputerControlInterface::State::Connected)
+	{
+		return;
+	}
+	const auto key = canonicalName(computer->computerName());
+	if (key.isEmpty())
+	{
+		return;
+	}
+	const bool enabled = m_enabledStudents.contains(key);
+	computer->sendFeatureMessage(
+		FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
+			.addArgument(Argument::Enabled, enabled)
+			.addArgument(Argument::AllowedRecipients, enabled ? allowedRecipientsFor(key) : QStringList{})
+			.addArgument(Argument::AllowedSenders, enabled ? allowedSendersFor(key) : QStringList{}));
+}
+
+void StudentConnectFeaturePlugin::syncAllPolicies()
+{
+	for (auto it = m_computersByName.cbegin(); it != m_computersByName.cend(); ++it)
+	{
+		syncPolicyToComputer(it.value());
+	}
+}
+
+void StudentConnectFeaturePlugin::setStatus(const QString& status)
+{
+	if (m_masterStatus)
+	{
+		m_masterStatus->setText(status);
+	}
+}
+
+void StudentConnectFeaturePlugin::saveSelectedGroup()
+{
+	if (!m_masterRoster)
+	{
+		return;
+	}
+	QStringList members;
+	for (const auto* item : m_masterRoster->selectedItems())
+	{
+		if (item && item->checkState() == Qt::Checked)
+		{
+			members.append(canonicalName(item->data(Qt::UserRole).toString()));
+		}
+	}
+	members.removeDuplicates();
+	if (members.size() < 2)
+	{
+		setStatus(tr("Seleziona almeno due studenti abilitati per creare un gruppo."));
+		return;
+	}
+	bool accepted = false;
+	const auto name = QInputDialog::getText(m_masterDialog, tr("Nuovo gruppo"),
+											tr("Nome del gruppo:"), QLineEdit::Normal, {}, &accepted).trimmed();
+	if (!accepted || name.isEmpty())
+	{
+		return;
+	}
+	const auto previous = m_groups;
+	m_groups.insert(name, members);
+	if (!persistMasterPolicy())
+	{
+		m_groups = previous;
+		setStatus(tr("Errore: impossibile salvare il gruppo."));
+		return;
+	}
+	refreshGroupSelector();
+	if (m_groupSelector)
+	{
+		m_groupSelector->setCurrentText(name);
+	}
+	setStatus(tr("Gruppo salvato. Per consentire i messaggi tra i membri, seleziona «Autorizza comunicazione nel gruppo»."));
+}
+
+void StudentConnectFeaturePlugin::applySelectedGroup()
+{
+	if (!m_groupSelector || m_groupSelector->currentText().isEmpty() || m_groups.isEmpty())
+	{
+		setStatus(tr("Seleziona prima un gruppo."));
+		return;
+	}
+	const auto previousAllowed = m_allowedPairs;
+	const auto previousBlocked = m_blockedPairs;
+	const auto members = m_groups.value(m_groupSelector->currentText());
+	int granted = 0;
+	for (const auto& sender : members)
+	{
+		if (m_enabledStudents.contains(sender) == false)
+		{
+			continue;
+		}
+		for (const auto& recipient : members)
+		{
+			if (sender != recipient && m_enabledStudents.contains(recipient))
+			{
+				const auto key = pairKey(sender, recipient);
+				if (m_blockedPairs.contains(key) == false && !m_allowedPairs.contains(key))
+				{
+					m_allowedPairs.insert(key);
+					++granted;
+				}
+			}
+		}
+	}
+	if (!persistMasterPolicy())
+	{
+		m_allowedPairs = previousAllowed;
+		m_blockedPairs = previousBlocked;
+		setStatus(tr("Errore: impossibile salvare le autorizzazioni del gruppo."));
+		return;
+	}
+	syncAllPolicies();
+	setStatus(tr("Autorizzazioni del gruppo aggiornate. Nuovi collegamenti consentiti: %1.").arg(granted));
+}
+
+void StudentConnectFeaturePlugin::deleteSelectedGroup()
+{
+	if (!m_groupSelector || m_groupSelector->currentText().isEmpty())
+	{
+		return;
+	}
+	const auto previous = m_groups;
+	m_groups.remove(m_groupSelector->currentText());
+	if (!persistMasterPolicy())
+	{
+		m_groups = previous;
+		setStatus(tr("Errore: impossibile eliminare il gruppo."));
+		return;
+	}
+	refreshGroupSelector();
+	setStatus(tr("Gruppo eliminato. Le autorizzazioni già concesse alle coppie non sono state modificate."));
+}
+
+void StudentConnectFeaturePlugin::updatePairPermission(bool allow, bool block)
+{
+	if (!m_senderSelector || !m_recipientSelector)
+	{
+		return;
+	}
+	const auto sender = m_senderSelector->currentData().toString();
+	const auto recipient = m_recipientSelector->currentData().toString();
+	if (sender.isEmpty() || recipient.isEmpty() || sender == recipient)
+	{
+		setStatus(tr("Seleziona due studenti diversi."));
+		return;
+	}
+	if (m_enabledStudents.contains(sender) == false || m_enabledStudents.contains(recipient) == false)
+	{
+		setStatus(tr("Abilita entrambi gli studenti prima di autorizzare la comunicazione."));
+		return;
+	}
+
+	const auto previousAllowed = m_allowedPairs;
+	const auto previousBlocked = m_blockedPairs;
+	const auto key = pairKey(sender, recipient);
+	if (allow)
+	{
+		m_blockedPairs.remove(key);
+		m_allowedPairs.insert(key);
+		setStatus(tr("Comunicazione autorizzata da %1 a %2.").arg(m_computerDisplayNames.value(sender), m_computerDisplayNames.value(recipient)));
+	}
+	else if (block)
+	{
+		m_allowedPairs.remove(key);
+		m_blockedPairs.insert(key);
+		setStatus(tr("Comunicazione bloccata tra %1 e %2.").arg(m_computerDisplayNames.value(sender), m_computerDisplayNames.value(recipient)));
+	}
+	else
+	{
+		m_allowedPairs.remove(key);
+		m_blockedPairs.remove(key);
+		setStatus(tr("Autorizzazione revocata per la coppia selezionata."));
+	}
+
+	if (!persistMasterPolicy())
+	{
+		m_allowedPairs = previousAllowed;
+		m_blockedPairs = previousBlocked;
+		setStatus(tr("Errore: impossibile salvare la modifica alle autorizzazioni."));
+		return;
+	}
+	syncAllPolicies();
+}
+
+void StudentConnectFeaturePlugin::handleStudentMessage(ComputerControlInterface::Pointer source,
+													   const FeatureMessage& message)
+{
+	if (!source || source->state() != ComputerControlInterface::State::Connected)
+	{
+		return;
+	}
+	const auto sender = canonicalName(source->computerName());
+	if (!m_enabledStudents.contains(sender))
+	{
+		return;
+	}
+
+	const auto recipients = message.argument(Argument::Recipients).toStringList();
+	const auto text = boundedMessage(message.argument(Argument::Text).toString());
+	const auto messageId = message.argument(Argument::MessageId).toUuid();
+	if (text.isEmpty() || messageId.isNull() || recipients.isEmpty() ||
+		recipients.size() > MaximumRecipientsPerMessage || validNameList(recipients) == false)
+	{
+		return;
+	}
+
+	int delivered = 0;
+	for (const auto& recipientName : recipients)
+	{
+		const auto recipient = canonicalName(recipientName);
+		const auto key = pairKey(sender, recipient);
+		if (recipient == sender || m_enabledStudents.contains(recipient) == false ||
+			m_allowedPairs.contains(key) == false || m_blockedPairs.contains(key) ||
+			m_computersByName.contains(recipient) == false)
+		{
+			continue;
+		}
+
+		const auto target = m_computersByName.value(recipient);
+		if (!target || target->state() != ComputerControlInterface::State::Connected)
+		{
+			continue;
+		}
+		target->sendFeatureMessage(
+			FeatureMessage{m_studentConnectFeature.uid(), Command::DeliverMessage}
+				.addArgument(Argument::Sender, source->computerName())
+				.addArgument(Argument::Text, text)
+				.addArgument(Argument::MessageId, messageId));
+		++delivered;
+	}
+
+	if (m_masterTranscript)
+	{
+		m_masterTranscript->append(tr("%1 → %2 destinatari: %3")
+									   .arg(source->computerName().toHtmlEscaped())
+									   .arg(delivered)
+									   .arg(text.toHtmlEscaped()));
+	}
+	if (m_masterStatus)
+	{
+		setStatus(tr("Messaggio da %1 instradato a %2 destinatari autorizzati.")
+					  .arg(source->computerName().toHtmlEscaped()).arg(delivered));
+	}
+}
+
+bool StudentConnectFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+													   const FeatureMessage& message)
+{
+	if (message.featureUid() != m_studentConnectFeature.uid())
+	{
+		return false;
+	}
+	if (message.command<Command>() == Command::StudentMessage)
+	{
+		handleStudentMessage(computerControlInterface, message);
+	}
+	return true;
+}
+
+bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server,
+													   const MessageContext& messageContext,
+													   const FeatureMessage& message)
+{
+	if (message.featureUid() != m_studentConnectFeature.uid())
+	{
+		return false;
+	}
+	if (server.isMessageContextAuthorized(messageContext) == false)
+	{
+		return true;
+	}
+
+	const auto command = message.command<Command>();
+	if (command == Command::ApplyPolicy)
+	{
+		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
+		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
+		if (!message.hasArgument(Argument::Enabled) ||
+			validNameList(recipients) == false || validNameList(senders) == false)
+		{
+			return true;
+		}
+
+		const auto previousEnabled = m_serviceEnabled;
+		const auto previousRecipients = m_serviceAllowedRecipients;
+		const auto previousSenders = m_serviceAllowedSenders;
+
+		m_serviceEnabled = message.argument(Argument::Enabled).toBool();
+		m_serviceAllowedRecipients.clear();
+		m_serviceAllowedSenders.clear();
+		for (const auto& name : recipients) m_serviceAllowedRecipients.insert(canonicalName(name));
+		for (const auto& name : senders) m_serviceAllowedSenders.insert(canonicalName(name));
+
+		if (!persistServicePolicy())
+		{
+			m_serviceEnabled = previousEnabled;
+			m_serviceAllowedRecipients = previousRecipients;
+			m_serviceAllowedSenders = previousSenders;
+			return true;
+		}
+		if (server.featureWorkerManager().isWorkerRunning(m_studentConnectFeature.uid()) == false)
+		{
+			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+				FeatureMessage{m_studentConnectFeature.uid(), Command::Initialize});
+		}
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
+				.addArgument(Argument::Enabled, m_serviceEnabled)
+				.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
+				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
+		return true;
+	}
+
+	if (command == Command::DeliverMessage)
+	{
+		const auto sender = canonicalName(message.argument(Argument::Sender).toString());
+		const auto text = boundedMessage(message.argument(Argument::Text).toString());
+		const auto messageId = message.argument(Argument::MessageId).toUuid();
+		if (m_serviceEnabled == false || sender.isEmpty() ||
+			m_serviceAllowedSenders.contains(sender) == false || text.isEmpty() || messageId.isNull())
+		{
+			return true;
+		}
+		if (server.featureWorkerManager().isWorkerRunning(m_studentConnectFeature.uid()) == false)
+		{
+			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+				FeatureMessage{m_studentConnectFeature.uid(), Command::Initialize});
+			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+				FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
+					.addArgument(Argument::Enabled, m_serviceEnabled)
+					.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
+					.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
+		}
+		FeatureMessage safeMessage{m_studentConnectFeature.uid(), Command::DeliverMessage};
+		safeMessage.addArgument(Argument::Sender, message.argument(Argument::Sender).toString().left(255))
+			.addArgument(Argument::Text, text)
+			.addArgument(Argument::MessageId, messageId);
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(safeMessage);
+		return true;
+	}
+	return true;
+}
+
+bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
+																 const FeatureMessage& message)
+{
+	if (message.featureUid() != m_studentConnectFeature.uid())
+	{
+		return false;
+	}
+	if (message.command<Command>() != Command::StudentMessage)
+	{
+		return true;
+	}
+
+	const auto recipients = message.argument(Argument::Recipients).toStringList();
+	const auto text = boundedMessage(message.argument(Argument::Text).toString());
+	const auto messageId = message.argument(Argument::MessageId).toUuid();
+	if (m_serviceEnabled == false || text.isEmpty() || messageId.isNull() ||
+		recipients.isEmpty() || recipients.size() > MaximumRecipientsPerMessage ||
+		validNameList(recipients) == false || allowStudentMessage() == false)
+	{
+		return true;
+	}
+	for (const auto& recipient : recipients)
+	{
+		if (m_serviceAllowedRecipients.contains(canonicalName(recipient)) == false)
+		{
+			return true;
+		}
+	}
+
+	FeatureMessage safeMessage{m_studentConnectFeature.uid(), Command::StudentMessage};
+	safeMessage.addArgument(Argument::Recipients, recipients)
+		.addArgument(Argument::Text, text)
+		.addArgument(Argument::MessageId, messageId);
+
+	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+	{
+		if (it->ioDevice() == nullptr || it->connection() == nullptr ||
+			server.isMessageContextAuthorized(*it) == false)
+		{
+			it = m_masterContexts.erase(it);
+			continue;
+		}
+		server.sendFeatureMessageReply(*it, safeMessage);
+		++it;
+	}
+	return true;
+}
+
+void StudentConnectFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
+															const MessageContext& messageContext)
+{
+	if (messageContext.ioDevice() == nullptr ||
+		server.isMessageContextAuthorized(messageContext) == false)
+	{
+		return;
+	}
+	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+	{
+		if (it->ioDevice() == nullptr || it->connection() == nullptr ||
+			server.isMessageContextAuthorized(*it) == false)
+		{
+			it = m_masterContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	const auto alreadyKnown = std::any_of(m_masterContexts.cbegin(), m_masterContexts.cend(),
+										  [&messageContext](const MessageContext& context) {
+		return context.ioDevice() == messageContext.ioDevice() &&
+			context.connection() == messageContext.connection();
+	});
+	if (!alreadyKnown && m_masterContexts.size() < 32)
+	{
+		m_masterContexts.append(messageContext);
+	}
+}
+
+bool StudentConnectFeaturePlugin::isFeatureActive(VeyonServerInterface& server, Feature::Uid featureUid) const
+{
+	if (featureUid != m_studentConnectFeature.uid())
+	{
+		return false;
+	}
+
+	if (server.featureWorkerManager().isWorkerRunning(m_studentConnectFeature.uid()) == false)
+	{
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_studentConnectFeature.uid(), Command::Initialize});
+		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
+			FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
+				.addArgument(Argument::Enabled, m_serviceEnabled)
+				.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
+				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
+	}
+	return server.featureWorkerManager().isWorkerRunning(m_studentConnectFeature.uid());
+}
+
+bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message)
+{
+	if (message.featureUid() != m_studentConnectFeature.uid())
+	{
+		return false;
+	}
+
+	const auto command = message.command<Command>();
+	if (command == Command::Initialize)
+	{
+		m_worker = &worker;
+		showStudentDialog();
+		return true;
+	}
+	if (command == Command::ApplyPolicy)
+	{
+		m_studentEnabled = message.argument(Argument::Enabled).toBool();
+		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
+		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
+		m_studentAllowedRecipients.clear();
+		m_studentAllowedSenders.clear();
+		if (validNameList(recipients) && validNameList(senders))
+		{
+			for (const auto& name : recipients) m_studentAllowedRecipients.insert(canonicalName(name));
+			for (const auto& name : senders) m_studentAllowedSenders.insert(canonicalName(name));
+		}
+		else
+		{
+			m_studentEnabled = false;
+		}
+		refreshStudentControls();
+		return true;
+	}
+	if (command == Command::DeliverMessage)
+	{
+		const auto senderName = message.argument(Argument::Sender).toString().left(255);
+		const auto sender = canonicalName(senderName);
+		const auto text = boundedMessage(message.argument(Argument::Text).toString());
+		if (m_studentEnabled && m_studentAllowedSenders.contains(sender) &&
+			sender.isEmpty() == false && text.isEmpty() == false)
+		{
+			appendStudentText(senderName, text);
+			if (m_studentDialog)
+			{
+				m_studentDialog->showNormal();
+				m_studentDialog->raise();
+				m_studentDialog->activateWindow();
+			}
+		}
+		return true;
+	}
+	return true;
+}
+
+void StudentConnectFeaturePlugin::showStudentDialog()
+{
+	if (m_studentDialog)
+	{
+		refreshStudentControls();
+		return;
+	}
+
+	auto dialog = new StudentConnectDialog;
+	dialog->setWindowTitle(tr("Veyon Plus - Student Connect"));
+	dialog->setMinimumSize(460, 360);
+	dialog->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+
+	auto layout = new QVBoxLayout(dialog);
+	auto title = new QLabel(tr("Student Connect"), dialog);
+	auto titleFont = title->font();
+	titleFont.setBold(true);
+	titleFont.setPointSize(titleFont.pointSize() + 2);
+	title->setFont(titleFont);
+	title->setAlignment(Qt::AlignCenter);
+	layout->addWidget(title);
+
+	m_studentStatus = new QLabel(tr("In attesa delle autorizzazioni del docente."), dialog);
+	layout->addWidget(m_studentStatus);
+
+	m_studentRoster = new QListWidget(dialog);
+	m_studentRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
+	layout->addWidget(m_studentRoster, 1);
+
+	m_studentTranscript = new QTextEdit(dialog);
+	m_studentTranscript->setReadOnly(true);
+	layout->addWidget(m_studentTranscript, 2);
+
+	auto inputLayout = new QHBoxLayout;
+	m_studentInput = new QLineEdit(dialog);
+	m_studentInput->setMaxLength(MaximumMessageLength);
+	m_studentInput->setPlaceholderText(tr("Scrivi un messaggio..."));
+	m_studentSendButton = new QPushButton(tr("Invia"), dialog);
+	inputLayout->addWidget(m_studentInput, 1);
+	inputLayout->addWidget(m_studentSendButton);
+	layout->addLayout(inputLayout);
+
+	m_studentDialog = dialog;
+	connect(m_studentSendButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::sendStudentMessage);
+	connect(m_studentInput, &QLineEdit::returnPressed, this, &StudentConnectFeaturePlugin::sendStudentMessage);
+	connect(m_studentRoster, &QListWidget::itemSelectionChanged, this, &StudentConnectFeaturePlugin::refreshStudentControls);
+	connect(m_studentInput, &QLineEdit::textChanged, this, &StudentConnectFeaturePlugin::refreshStudentControls);
+
+	if (!m_studentTrayIcon)
+	{
+		auto trayIcon = new QSystemTrayIcon(this);
+		auto icon = QIcon(QStringLiteral(":/studentconnect/studentconnect.png"));
+		if (icon.isNull())
+		{
+			icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));
+		}
+		trayIcon->setIcon(icon);
+		trayIcon->setToolTip(tr("Veyon Plus - Student Connect"));
+		auto trayMenu = new QMenu(dialog);
+		auto openAction = trayMenu->addAction(tr("Apri Student Connect"));
+		auto hideAction = trayMenu->addAction(tr("Nascondi finestra"));
+		connect(openAction, &QAction::triggered, this, [this]() {
+			if (m_studentDialog)
+			{
+				m_studentDialog->showNormal();
+				m_studentDialog->raise();
+				m_studentDialog->activateWindow();
+			}
+		});
+		connect(hideAction, &QAction::triggered, this, [this]() {
+			if (m_studentDialog)
+			{
+				m_studentDialog->hide();
+			}
+		});
+		trayIcon->setContextMenu(trayMenu);
+		connect(trayIcon, &QSystemTrayIcon::activated, this,
+				[this](QSystemTrayIcon::ActivationReason reason) {
+					if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
+					{
+						if (m_studentDialog)
+						{
+							m_studentDialog->showNormal();
+							m_studentDialog->raise();
+							m_studentDialog->activateWindow();
+						}
+					}
+				});
+		m_studentTrayIcon = trayIcon;
+		trayIcon->show();
+	}
+
+	refreshStudentControls();
+	dialog->show();
+}
+
+void StudentConnectFeaturePlugin::refreshStudentControls()
+{
+	if (!m_studentRoster)
+	{
+		return;
+	}
+
+	QStringList previousSelection;
+	for (const auto* item : m_studentRoster->selectedItems())
+	{
+		previousSelection.append(item->data(Qt::UserRole).toString());
+	}
+
+	{
+		const QSignalBlocker blocker(m_studentRoster);
+		m_studentRoster->clear();
+		const auto recipients = sortedValues(m_studentAllowedRecipients);
+		for (const auto& recipient : recipients)
+		{
+			auto* item = new QListWidgetItem(recipient, m_studentRoster);
+			item->setData(Qt::UserRole, recipient);
+			if (previousSelection.contains(recipient))
+			{
+				item->setSelected(true);
+			}
+		}
+	}
+
+	if (m_studentTrayIcon)
+	{
+		m_studentTrayIcon->setToolTip(m_studentEnabled ? tr("Student Connect - attivo") : tr("Student Connect - disabilitato"));
+	}
+	if (m_studentStatus)
+	{
+		m_studentStatus->setText(m_studentEnabled
+									 ? tr("Chat abilitata. Puoi contattare solo gli studenti autorizzati.")
+									 : tr("Chat disabilitata dal docente."));
+	}
+	if (m_studentSendButton)
+	{
+		m_studentSendButton->setEnabled(m_studentEnabled && m_worker &&
+										m_studentRoster->selectedItems().isEmpty() == false &&
+										m_studentInput && m_studentInput->text().trimmed().isEmpty() == false);
+	}
+	if (m_studentInput)
+	{
+		m_studentInput->setEnabled(m_studentEnabled);
+	}
+}
+
+void StudentConnectFeaturePlugin::sendStudentMessage()
+{
+	if (!m_worker || !m_studentEnabled || !m_studentRoster || !m_studentInput)
+	{
+		return;
+	}
+	QStringList recipients;
+	for (const auto* item : m_studentRoster->selectedItems())
+	{
+		const auto name = canonicalName(item->data(Qt::UserRole).toString());
+		if (m_studentAllowedRecipients.contains(name))
+		{
+			recipients.append(name);
+		}
+	}
+	recipients.removeDuplicates();
+	const auto text = boundedMessage(m_studentInput->text());
+	if (recipients.isEmpty() || recipients.size() > MaximumRecipientsPerMessage || text.isEmpty())
+	{
+		return;
+	}
+
+	const auto messageId = QUuid::createUuid();
+	const bool sent = m_worker->sendFeatureMessageReply(
+		FeatureMessage{m_studentConnectFeature.uid(), Command::StudentMessage}
+			.addArgument(Argument::Recipients, recipients)
+			.addArgument(Argument::Text, text)
+			.addArgument(Argument::MessageId, messageId));
+	if (sent)
+	{
+		appendStudentText(tr("Tu"), tr("A %1: %2").arg(recipients.join(QStringLiteral(", ")), text));
+		m_studentInput->clear();
+	}
+	else
+	{
+		appendStudentText(tr("Sistema"), tr("Invio non riuscito. Riprova."));
+	}
+	refreshStudentControls();
+}
+
+void StudentConnectFeaturePlugin::appendStudentText(const QString& sender, const QString& text)
+{
+	if (!m_studentTranscript)
+	{
+		return;
+	}
+	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
+	m_studentTranscript->append(QStringLiteral("[%1] %2: %3")
+									 .arg(timestamp, sender.toHtmlEscaped(), text.toHtmlEscaped()));
+	m_studentTranscript->moveCursor(QTextCursor::End);
+}
+
+bool StudentConnectFeaturePlugin::allowStudentMessage()
+{
+	const auto now = QDateTime::currentMSecsSinceEpoch();
+	while (!m_studentMessageTimes.isEmpty() && now - m_studentMessageTimes.first() >= MessageRateWindowMs)
+	{
+		m_studentMessageTimes.removeFirst();
+	}
+	if (m_studentMessageTimes.size() >= MaximumMessagesPerWindow)
+	{
+		return false;
+	}
+	m_studentMessageTimes.append(now);
+	return true;
+}

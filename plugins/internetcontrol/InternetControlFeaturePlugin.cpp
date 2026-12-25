@@ -6,6 +6,8 @@
 #include "ComputerControlInterface.h"
 #include "InternetControlPolicy.h"
 #include "VeyonMasterInterface.h"
+#include "VeyonServerInterface.h"
+#include "FeatureWorkerManager.h"
 #include "VeyonWorkerInterface.h"
 
 InternetControlFeaturePlugin::InternetControlFeaturePlugin(QObject* parent) :
@@ -28,7 +30,7 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	if (featureUid != m_feature.uid() || operation == Operation::Initialize)
 		return false;
 	const auto command = operation == Operation::Start ? Command::BlockInternet : Command::AllowInternet;
-	const FeatureMessage message{m_feature.uid(), static_cast<int>(command)};
+	const FeatureMessage message{m_feature.uid(), command};
 	for (const auto& interface : interfaces)
 		interface->sendFeatureMessage(message);
 	return true;
@@ -52,13 +54,22 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	return true;
 }
 
+bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& server, const MessageContext& messageContext, const FeatureMessage& message)
+{
+	Q_UNUSED(messageContext)
+	if (message.featureUid() != m_feature.uid())
+		return false;
+	server.featureWorkerManager().sendMessageToManagedSystemWorker(message);
+	return true;
+}
+
 bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message)
 {
 	Q_UNUSED(worker)
 	if (message.featureUid() != m_feature.uid())
 		return false;
 #ifdef Q_OS_WIN
-	const auto command = static_cast<Command>(message.command());
+	const auto command = message.command<Command>();
 	if (command == Command::BlockInternet)
 		return InternetControlPolicy::setInternetBlocked(true);
 	if (command == Command::AllowInternet)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#ifdef Q_OS_WIN
+#ifdef _WIN32
 class InternetControlPolicy
 {
 public:

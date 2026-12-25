@@ -128,16 +128,16 @@ bool USBStoragePolicy::enforceOnPresentDevices()
 	}
 	SetupDiDestroyDeviceInfoList(deviceSet);
 
-	settings.setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+	settings->setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
 					  QString::fromLatin1(DisabledDevicesKey), ids);
-	settings.sync();
-	return success && settings.status() == QSettings::NoError;
+	settings->sync();
+	return success && settings->status() == QSettings::NoError;
 }
 
 bool USBStoragePolicy::restoreDevicesDisabledByPlugin()
 {
 	auto settings = policySettings();
-	auto ids = disabledInstanceIds(settings);
+	auto ids = disabledInstanceIds(*settings);
 	QStringList remaining;
 	bool success = true;
 

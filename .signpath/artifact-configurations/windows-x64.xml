@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="veyon-*-win64-setup.exe" max-matches="1"><authenticode-sign /></pe-file>
+    <directory path="plugins">
+      <pe-file path="webcam.dll"><authenticode-sign /></pe-file>
+      <pe-file path="classroomchat.dll"><authenticode-sign /></pe-file>
+      <pe-file path="demo.dll"><authenticode-sign /></pe-file>
+    </directory>
+  </zip-file>
+</artifact-configuration>

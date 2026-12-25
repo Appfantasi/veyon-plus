@@ -17,6 +17,10 @@ concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  actions: read
+  contents: read
+
 jobs:
   build-windows-x86_64:
     name: Build veyon_plus for Windows x64
@@ -166,6 +170,176 @@ jobs:
           "Microsoft Defender: PASSED" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
           "Files scanned: $($files.Count)" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
 
+      - name: Prepare official Windows x64 package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packageRoot = Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-windows-x64'
+          if (Test-Path $packageRoot) { Remove-Item -LiteralPath $packageRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path (Join-Path $packageRoot 'plugins') | Out-Null
+          $installer = Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*-win64-setup.exe' | Sort-Object Name | Select-Object -First 1
+          if (-not $installer) { throw 'Installer Windows x64 non trovato.' }
+          Copy-Item -LiteralPath $installer.FullName -Destination $packageRoot
+          foreach ($plugin in @('webcam.dll','classroomchat.dll','demo.dll')) {
+            $source = Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$plugin"
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Plugin mancante: $source" }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $packageRoot 'plugins')
+          }
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'security-scan-report.txt') -Destination $packageRoot
+          @'
+          Veyon Plus - Windows x64
+          ========================
+          Package contents:
+          - Windows x64 installer
+          - Standalone Webcam, Classroom Chat and native Demo plugins
+          - Microsoft Defender scan report
+          - SHA256SUMS.txt with hashes for every package file except the manifest itself
+
+          Extract this archive before using its contents. Run the installer to install
+          Veyon Plus. The standalone plugin DLLs are supplied for controlled maintenance
+          and troubleshooting; do not overwrite Veyon's native FileTransfer plugin.
+          '@ | Set-Content -LiteralPath (Join-Path $packageRoot 'README.txt') -Encoding UTF8
+          $manifest = Join-Path $packageRoot 'SHA256SUMS.txt'
+          $lines = Get-ChildItem -LiteralPath $packageRoot -File -Recurse | Where-Object { $_.FullName -ne $manifest } | Sort-Object FullName | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($packageRoot, $_.FullName).Replace('\','/')
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $relative"
+          }
+          $lines | Set-Content -LiteralPath $manifest -Encoding ASCII
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'Veyon-Plus-Windows-x64.zip'
+          if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
+          Compress-Archive -Path (Join-Path $packageRoot '*') -DestinationPath $zip -CompressionLevel Optimal
+          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$zipHash  Veyon-Plus-Windows-x64.zip" | Set-Content -LiteralPath "$zip.sha256" -Encoding ASCII
+
+      - name: Validate SignPath configuration
+        id: signing-config
+        shell: pwsh
+        env:
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $values = @($env:SIGNPATH_ORGANIZATION_ID,$env:SIGNPATH_PROJECT_SLUG,$env:SIGNPATH_SIGNING_POLICY_SLUG,$env:SIGNPATH_ARTIFACT_CONFIGURATION_SLUG)
+          $count = @($values | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count
+          if ($count -gt 0 -and ($count -ne 4 -or [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN))) {
+            throw 'Configurazione SignPath incompleta: impostare tutte e quattro le variabili SIGNPATH_* e il secret SIGNPATH_API_TOKEN.'
+          }
+          if ($count -eq 4) {
+            'enabled=true' | Add-Content -Path $env:GITHUB_OUTPUT
+            'SignPath configuration: complete; Authenticode signing is required.' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          } else {
+            'enabled=false' | Add-Content -Path $env:GITHUB_OUTPUT
+            'SignPath configuration: absent; only an explicitly UNSIGNED package will be produced.' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload package for SignPath signing
+        id: upload-signing-input
+        if: steps.signing-config.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: veyon-plus-signpath-signing-input
+          path: Veyon-Plus-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign installer and plugin DLLs with Authenticode via SignPath
+        id: signpath
+        if: steps.signing-config.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-signing-input.outputs.artifact-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          wait-for-completion: true
+          output-artifact-directory: signed-package
+
+      - name: Verify signed package, rescan signed binaries and refresh SHA-256 manifest
+        if: steps.signpath.outcome == 'success'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signedZip = Get-ChildItem -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'signed-package') -File -Filter 'Veyon-Plus-Windows-x64.zip' -Recurse | Select-Object -First 1
+          if (-not $signedZip) { throw 'SignPath non ha restituito Veyon-Plus-Windows-x64.zip.' }
+          $signedRoot = Join-Path $env:RUNNER_TEMP 'veyon-plus-signed-package'
+          if (Test-Path $signedRoot) { Remove-Item -LiteralPath $signedRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $signedRoot | Out-Null
+          Expand-Archive -LiteralPath $signedZip.FullName -DestinationPath $signedRoot -Force
+          $platformRoot = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'
+          $mpCmdRun = $null
+          if (Test-Path $platformRoot) {
+            $platform = Get-ChildItem -LiteralPath $platformRoot -Directory | Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
+            if ($platform) { $mpCmdRun = Join-Path $platform.FullName 'MpCmdRun.exe' }
+          }
+          if (-not $mpCmdRun -or -not (Test-Path $mpCmdRun)) { $mpCmdRun = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
+          if (-not (Test-Path $mpCmdRun)) { throw 'Microsoft Defender non disponibile per la scansione post-firma.' }
+          $report = Join-Path $signedRoot 'security-scan-report.txt'
+          'POST-SIGNING MICROSOFT DEFENDER SCAN' | Add-Content -LiteralPath $report
+          "UTC: $([DateTime]::UtcNow.ToString('o'))" | Add-Content -LiteralPath $report
+          $files = @(Get-ChildItem -LiteralPath $signedRoot -File -Recurse | Where-Object { $_.Extension -in @('.exe','.dll') })
+          if ($files.Count -lt 4) { throw 'Il pacchetto firmato non contiene installer e tre plugin da ricontrollare.' }
+          $failures = @()
+          foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            "SIGNED_FILE: $($file.FullName)" | Add-Content -LiteralPath $report
+            "SIGNED_SHA256: $hash" | Add-Content -LiteralPath $report
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            "AUTHENTICODE_STATUS: $($signature.Status)" | Add-Content -LiteralPath $report
+            if ($signature.Status -ne 'Valid') { $failures += "$($file.Name): firma Authenticode $($signature.Status)" }
+            & $mpCmdRun -Scan -ScanType 3 -File $file.FullName -DisableRemediation 2>&1 | Tee-Object -FilePath $report -Append
+            $scanExitCode = $LASTEXITCODE
+            "POST_SIGN_SCAN_EXIT_CODE: $scanExitCode" | Add-Content -LiteralPath $report
+            if ($scanExitCode -ne 0) { $failures += "$($file.Name): Defender exit code $scanExitCode" }
+          }
+          if ($failures.Count -gt 0) {
+            'POST_SIGNING_RESULT: FAILED - publication blocked' | Add-Content -LiteralPath $report
+            throw "Verifica post-firma non superata: $($failures -join '; ')"
+          }
+          'POST_SIGNING_RESULT: PASSED' | Add-Content -LiteralPath $report
+          $manifest = Join-Path $signedRoot 'SHA256SUMS.txt'
+          $lines = Get-ChildItem -LiteralPath $signedRoot -File -Recurse | Where-Object { $_.FullName -ne $manifest } | Sort-Object FullName | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($signedRoot, $_.FullName).Replace('\','/')
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $relative"
+          }
+          $lines | Set-Content -LiteralPath $manifest -Encoding ASCII
+          $finalZip = Join-Path $env:GITHUB_WORKSPACE 'Veyon-Plus-Windows-x64-SIGNED.zip'
+          if (Test-Path $finalZip) { Remove-Item -LiteralPath $finalZip -Force }
+          Compress-Archive -Path (Join-Path $signedRoot '*') -DestinationPath $finalZip -CompressionLevel Optimal
+          $finalHash = (Get-FileHash -LiteralPath $finalZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$finalHash  Veyon-Plus-Windows-x64-SIGNED.zip" | Set-Content -LiteralPath "$finalZip.sha256" -Encoding ASCII
+          "Signed package: Authenticode verified for $($files.Count) PE files." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          'Post-signing Defender: PASSED.' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload signed official Windows x64 package
+        if: steps.signpath.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Plus-Windows-x64-Package-SIGNED
+          path: |
+            Veyon-Plus-Windows-x64-SIGNED.zip
+            Veyon-Plus-Windows-x64-SIGNED.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unsigned official Windows x64 package
+        if: steps.signing-config.outputs.enabled != 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Plus-Windows-x64-Package-UNSIGNED
+          path: |
+            Veyon-Plus-Windows-x64.zip
+            Veyon-Plus-Windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload antivirus scan report
         if: always()
         uses: actions/upload-artifact@v6
@@ -173,31 +347,4 @@ jobs:
           name: veyon-plus-security-scan-report
           path: security-scan-report.txt
           if-no-files-found: warn
-
-      - name: Upload Windows x64 build
-        uses: actions/upload-artifact@v6
-        with:
-          name: veyon-plus-windows-x64
-          path: veyon-*win*
-          if-no-files-found: error
-
-      - name: Upload standalone Webcam plugin DLL
-        uses: actions/upload-artifact@v6
-        with:
-          name: Veyon-Plus-Webcam-Plugin-Windows-x64
-          path: veyon-plus-plugin-dlls/webcam.dll
-          if-no-files-found: error
-
-      - name: Upload standalone Classroom Chat plugin DLL
-        uses: actions/upload-artifact@v6
-        with:
-          name: Veyon-Plus-ClassroomChat-Plugin-Windows-x64
-          path: veyon-plus-plugin-dlls/classroomchat.dll
-          if-no-files-found: error
-
-      - name: Upload standalone native Demo plugin DLL
-        uses: actions/upload-artifact@v6
-        with:
-          name: Veyon-Plus-Demo-Plugin-Windows-x64
-          path: veyon-plus-plugin-dlls/demo.dll
-          if-no-files-found: error
+          retention-days: 90

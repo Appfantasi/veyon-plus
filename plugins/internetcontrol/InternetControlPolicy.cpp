@@ -72,17 +72,71 @@ GUID customFilterKey(bool ipv6, unsigned int index)
 	return key;
 }
 
-void removeOwnedFilters(HANDLE engine)
+bool deleteFilter(HANDLE engine, const GUID& key)
 {
+	const DWORD status = FwpmFilterDeleteByKey0(engine, &key);
+	return status == ERROR_SUCCESS || status == FWP_E_FILTER_NOT_FOUND;
+}
+
+bool removeOwnedFilters(HANDLE engine)
+{
+	bool success = true;
 	for (const auto& id : FilterIds)
-		FwpmFilterDeleteByKey0(engine, &id.key);
+		success = deleteFilter(engine, id.key) && success;
 	for (unsigned int i = 0; i < 32; ++i)
 	{
-		auto v4 = customFilterKey(false, i);
-		auto v6 = customFilterKey(true, i);
-		FwpmFilterDeleteByKey0(engine, &v4);
-		FwpmFilterDeleteByKey0(engine, &v6);
+		const auto v4 = customFilterKey(false, i);
+		const auto v6 = customFilterKey(true, i);
+		success = deleteFilter(engine, v4) && success;
+		success = deleteFilter(engine, v6) && success;
 	}
+	return success;
+}
+
+bool removeOwnedProviderAndSublayer(HANDLE engine)
+{
+	const DWORD sublayerStatus = FwpmSubLayerDeleteByKey0(engine, &SublayerKey);
+	if (sublayerStatus != ERROR_SUCCESS && sublayerStatus != FWP_E_SUBLAYER_NOT_FOUND)
+		return false;
+
+	const DWORD providerStatus = FwpmProviderDeleteByKey0(engine, &ProviderKey);
+	return providerStatus == ERROR_SUCCESS || providerStatus == FWP_E_PROVIDER_NOT_FOUND;
+}
+
+bool filterExists(HANDLE engine, const GUID& key, bool expected)
+{
+	FWPM_FILTER0* filter = nullptr;
+	const DWORD status = FwpmFilterGetByKey0(engine, &key, &filter);
+	if (filter)
+		FwpmFreeMemory0(reinterpret_cast<void**>(&filter));
+	return expected ? status == ERROR_SUCCESS : status == FWP_E_FILTER_NOT_FOUND;
+}
+
+bool verifyOwnedPolicy(HANDLE engine, bool blocked, int customCount)
+{
+	for (size_t i = 0; i < 10; ++i)
+	{
+		if (!filterExists(engine, FilterIds[i].key, blocked))
+			return false;
+	}
+	for (size_t i = 10; i < FilterIds.size(); ++i)
+	{
+		if (!filterExists(engine, FilterIds[i].key, false))
+			return false;
+	}
+	for (unsigned int i = 0; i < 32; ++i)
+	{
+		const auto v4 = customFilterKey(false, i);
+		const auto v6 = customFilterKey(true, i);
+		if (i < static_cast<unsigned int>(customCount))
+		{
+			if (blocked && !filterExists(engine, v4, true) && !filterExists(engine, v6, true))
+				return false;
+		}
+		else if (!filterExists(engine, v4, false) || !filterExists(engine, v6, false))
+			return false;
+	}
+	return true;
 }
 
 bool addCustomSubnet(HANDLE engine, const QString& cidr, unsigned int index)
@@ -249,8 +303,8 @@ bool InternetControlPolicy::setInternetBlocked(bool blocked, const QStringList& 
 	bool success = FwpmTransactionBegin0(engine, 0) == ERROR_SUCCESS;
 	if (success)
 	{
-		removeOwnedFilters(engine);
-		if (blocked)
+		success = removeOwnedFilters(engine);
+		if (success && blocked)
 		{
 			success = addProviderAndSublayer(engine)
 				&& addV4(engine, 0, "127.0.0.0", "255.0.0.0", false)
@@ -271,6 +325,10 @@ bool InternetControlPolicy::setInternetBlocked(bool blocked, const QStringList& 
 					success = addCustomSubnet(engine, trustedSubnets.at(i), static_cast<unsigned int>(i));
 			}
 		}
+		if (success && !blocked)
+			success = removeOwnedProviderAndSublayer(engine);
+		if (success)
+			success = verifyOwnedPolicy(engine, blocked, blocked ? trustedSubnets.size() : 0);
 		if (success)
 		{
 			if (FwpmTransactionCommit0(engine) != ERROR_SUCCESS)

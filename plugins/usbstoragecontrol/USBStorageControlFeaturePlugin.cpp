@@ -74,8 +74,10 @@ bool USBStorageControlFeaturePlugin::startFeature(VeyonMasterInterface& master, 
 	if (answer == QMessageBox::Cancel)
 		return false;
 	const auto command = answer == QMessageBox::Yes ? Command::BlockStorage : Command::AllowStorage;
+	auto targetInterfaces = interfaces;
+	targetInterfaces.removeLocalHostInterfaces();
 	const FeatureMessage message{m_feature.uid(), command};
-	for (const auto& interface : interfaces)
+	for (const auto& interface : targetInterfaces)
 		interface->sendFeatureMessage(message);
 	return true;
 }
@@ -108,7 +110,10 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& 
 	if (command == Command::AllowStorage)
 	{
 		m_enforcementTimer.stop();
-		return USBStoragePolicy::setBlocked(false);
+		const bool success = USBStoragePolicy::setBlocked(false);
+		if (!success)
+			m_enforcementTimer.start();
+		return success;
 	}
 #endif
 	return false;

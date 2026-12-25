@@ -11,6 +11,7 @@
 
 #include <QSettings>
 #include <QStringList>
+#include <memory>
 
 namespace
 {
@@ -18,15 +19,15 @@ constexpr auto SettingsGroup = "USBStorageControl";
 constexpr auto BlockedKey = "blocked";
 constexpr auto DisabledDevicesKey = "disabledDeviceInstanceIds";
 
-QSettings policySettings()
+std::unique_ptr<QSettings> policySettings()
 {
-	return QSettings(QSettings::NativeFormat, QSettings::SystemScope,
-					 QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus"));
+	return std::make_unique<QSettings>(QSettings::NativeFormat, QSettings::SystemScope,
+										 QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus"));
 }
 
 QStringList disabledInstanceIds(QSettings& settings)
 {
-	return settings.value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+	return settings->value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
 						  QString::fromLatin1(DisabledDevicesKey)).toStringList();
 }
 
@@ -93,9 +94,9 @@ bool USBStoragePolicy::setBlocked(bool blocked)
 	auto settings = policySettings();
 	const auto key = QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
 					 QString::fromLatin1(BlockedKey);
-	settings.setValue(key, blocked);
-	settings.sync();
-	if (settings.status() != QSettings::NoError)
+	settings->setValue(key, blocked);
+	settings->sync();
+	if (settings->status() != QSettings::NoError)
 		return false;
 	return blocked ? enforceOnPresentDevices() : restoreDevicesDisabledByPlugin();
 }
@@ -110,7 +111,7 @@ bool USBStoragePolicy::enforceOnPresentDevices()
 		return false;
 
 	auto settings = policySettings();
-	auto ids = disabledInstanceIds(settings);
+	auto ids = disabledInstanceIds(*settings);
 	bool success = true;
 	for (DWORD index = 0;; ++index)
 	{

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#ifdef Q_OS_WIN
+#ifdef _WIN32
 #include "InternetControlPolicy.h"
 
 #include <winsock2.h>

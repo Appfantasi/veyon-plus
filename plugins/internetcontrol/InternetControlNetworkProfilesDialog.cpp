@@ -39,7 +39,10 @@ InternetControlNetworkProfilesDialog::InternetControlNetworkProfilesDialog(QWidg
 QStringList InternetControlNetworkProfilesDialog::subnets() const { QStringList out; QString error; validateSubnets(&out, &error); return out; }
 void InternetControlNetworkProfilesDialog::loadProfile(){const auto n=m_profiles->currentText();if(n.isEmpty())return;QSettings s(QSettings::IniFormat,QSettings::UserScope,QStringLiteral("VeyonPlus"),QStringLiteral("InternetControl"));s.beginGroup(QStringLiteral("Profiles/%1").arg(n));m_profileName->setText(s.value(QStringLiteral("name"),n).toString());m_subnets->setPlainText(s.value(QStringLiteral("subnets")).toStringList().join(QLatin1Char('\n')));s.endGroup();}
 bool InternetControlNetworkProfilesDialog::validateSubnets(QStringList* out,QString* error)const{
- if(!out)return false;out->clear();const auto lines=m_subnets->toPlainText().split(QLatin1Char('\n'),Qt::SkipEmptyParts);
+ if (!out)
+  return false;
+ out->clear();
+ const auto lines = m_subnets->toPlainText().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
  for(const auto& raw:lines){const auto t=raw.trimmed();if(t.isEmpty())continue;const auto subnet=QHostAddress::parseSubnet(t);if(subnet.first.isNull()||subnet.second<=0){if(error)*error=tr("Subnet non valida: %1").arg(t);return false;}out->append(QStringLiteral("%1/%2").arg(subnet.first.toString()).arg(subnet.second));}
  out->removeDuplicates();if(out->size()>32){if(error)*error=tr("Puoi configurare al massimo 32 subnet per profilo.");return false;}if(error)error->clear();return true;
 }
@@ -48,7 +51,10 @@ void InternetControlNetworkProfilesDialog::saveProfile(){
  QStringList normalized;QString error;if(!validateSubnets(&normalized,&error)){QMessageBox::warning(this,tr("Subnet non valida"),error);return;}
  QSettings s(QSettings::IniFormat,QSettings::UserScope,QStringLiteral("VeyonPlus"),QStringLiteral("InternetControl"));s.beginGroup(QStringLiteral("Profiles/%1").arg(n));s.setValue(QStringLiteral("name"),n);s.setValue(QStringLiteral("subnets"),normalized);s.endGroup();s.sync();
  if(s.status()!=QSettings::NoError){QMessageBox::critical(this,tr("Profilo"),tr("Impossibile salvare il profilo."));return;}
- if(m_profiles->findText(n)<0)m_profiles->addItem(n);m_profiles->setCurrentText(n);m_subnets->setPlainText(normalized.join(QLatin1Char('\n')));
+ if (m_profiles->findText(n) < 0)
+  m_profiles->addItem(n);
+ m_profiles->setCurrentText(n);
+ m_subnets->setPlainText(normalized.join(QLatin1Char('\n')));
 }
 void InternetControlNetworkProfilesDialog::removeProfile(){
  const auto n=m_profiles->currentText();if(n.isEmpty())return;if(QMessageBox::question(this,tr("Elimina profilo"),tr("Eliminare il profilo %1?").arg(n))!=QMessageBox::Yes)return;

@@ -5,6 +5,21 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <fwpmu.h>
+#ifdef __MINGW32__
+#include <initguid.h>
+#ifndef FWPM_PROVIDER_FLAG_PERSISTENT
+#define FWPM_PROVIDER_FLAG_PERSISTENT 0x00000001
+#endif
+#ifndef FWPM_SUBLAYER_FLAG_PERSISTENT
+#define FWPM_SUBLAYER_FLAG_PERSISTENT 0x00000001
+#endif
+#ifndef FWPM_FILTER_FLAG_PERSISTENT
+#define FWPM_FILTER_FLAG_PERSISTENT 0x00000001
+#endif
+DEFINE_GUID(FWPM_LAYER_ALE_AUTH_CONNECT_V4, 0xc38d57d1, 0x05a7, 0x4c33, 0x90, 0x4f, 0x7f, 0xbc, 0xee, 0xe6, 0x0e, 0x82);
+DEFINE_GUID(FWPM_LAYER_ALE_AUTH_CONNECT_V6, 0x4a72393b, 0x319f, 0x44bc, 0x84, 0xc3, 0xba, 0x54, 0xdc, 0xb3, 0xb6, 0xb4);
+DEFINE_GUID(FWPM_CONDITION_IP_REMOTE_ADDRESS, 0xb235ae9a, 0x1d64, 0x49b8, 0xa4, 0x4c, 0x5f, 0xf3, 0xd9, 0x09, 0x50, 0x45);
+#endif
 #include <ws2tcpip.h>
 #include <QHostAddress>
 #include <QAbstractSocket>
@@ -49,7 +64,7 @@ bool addProviderAndSublayer(HANDLE engine)
 	provider.displayData.description = const_cast<wchar_t*>(L"Internet-only filtering policy managed by Veyon Plus");
 	provider.flags = FWPM_PROVIDER_FLAG_PERSISTENT;
 	DWORD status = FwpmProviderAdd0(engine, &provider, nullptr);
-	if (status != ERROR_SUCCESS && status != FWP_E_ALREADY_EXISTS)
+	if (status != ERROR_SUCCESS && status != static_cast<DWORD>(FWP_E_ALREADY_EXISTS))
 		return false;
 
 	FWPM_SUBLAYER0 sublayer{};
@@ -60,7 +75,7 @@ bool addProviderAndSublayer(HANDLE engine)
 	sublayer.providerKey = const_cast<GUID*>(&ProviderKey);
 	sublayer.weight = 0x7fff;
 	status = FwpmSubLayerAdd0(engine, &sublayer, nullptr);
-	return status == ERROR_SUCCESS || status == FWP_E_ALREADY_EXISTS;
+	return status == ERROR_SUCCESS || status == static_cast<DWORD>(FWP_E_ALREADY_EXISTS);
 }
 
 GUID customFilterKey(bool ipv6, unsigned int index)
@@ -75,7 +90,7 @@ GUID customFilterKey(bool ipv6, unsigned int index)
 bool deleteFilter(HANDLE engine, const GUID& key)
 {
 	const DWORD status = FwpmFilterDeleteByKey0(engine, &key);
-	return status == ERROR_SUCCESS || status == FWP_E_FILTER_NOT_FOUND;
+	return status == ERROR_SUCCESS || status == static_cast<DWORD>(FWP_E_FILTER_NOT_FOUND);
 }
 
 bool removeOwnedFilters(HANDLE engine)
@@ -96,11 +111,11 @@ bool removeOwnedFilters(HANDLE engine)
 bool removeOwnedProviderAndSublayer(HANDLE engine)
 {
 	const DWORD sublayerStatus = FwpmSubLayerDeleteByKey0(engine, &SublayerKey);
-	if (sublayerStatus != ERROR_SUCCESS && sublayerStatus != FWP_E_SUBLAYER_NOT_FOUND)
+	if (sublayerStatus != ERROR_SUCCESS && sublayerStatus != static_cast<DWORD>(FWP_E_SUBLAYER_NOT_FOUND))
 		return false;
 
 	const DWORD providerStatus = FwpmProviderDeleteByKey0(engine, &ProviderKey);
-	return providerStatus == ERROR_SUCCESS || providerStatus == FWP_E_PROVIDER_NOT_FOUND;
+	return providerStatus == ERROR_SUCCESS || providerStatus == static_cast<DWORD>(FWP_E_PROVIDER_NOT_FOUND);
 }
 
 bool filterExists(HANDLE engine, const GUID& key, bool expected)
@@ -109,7 +124,7 @@ bool filterExists(HANDLE engine, const GUID& key, bool expected)
 	const DWORD status = FwpmFilterGetByKey0(engine, &key, &filter);
 	if (filter)
 		FwpmFreeMemory0(reinterpret_cast<void**>(&filter));
-	return expected ? status == ERROR_SUCCESS : status == FWP_E_FILTER_NOT_FOUND;
+	return expected ? status == ERROR_SUCCESS : status == static_cast<DWORD>(FWP_E_FILTER_NOT_FOUND);
 }
 
 bool verifyOwnedPolicy(HANDLE engine, bool blocked, int customCount)

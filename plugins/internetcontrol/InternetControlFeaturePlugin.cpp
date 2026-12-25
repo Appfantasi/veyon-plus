@@ -36,8 +36,8 @@ QMessageBox::StandardButton askInternetControl(QWidget* parent, QStringList* tru
 		QMessageBox box(QMessageBox::Question, QObject::tr("Internet Control"),
 			QObject::tr("Sì: blocca Internet sui computer selezionati.\nNo: ripristina l'accesso a Internet."),
 			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, parent);
-		auto* calculator = box.addButton(QObject::tr("Calcola subnet"), QMessageBox::ActionRole);
-		auto* networks = box.addButton(QObject::tr("Configura reti"), QMessageBox::ActionRole);
+		QAbstractButton* calculator = box.addButton(QObject::tr("Calcola subnet"), QMessageBox::ActionRole);
+		QAbstractButton* networks = box.addButton(QObject::tr("Configura reti"), QMessageBox::ActionRole);
 		box.exec();
 		if (box.clickedButton() == networks)
 		{
@@ -113,10 +113,10 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	message.addArgument(1, requestId);
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
-	for (const auto& interface : targetInterfaces)
+	for (const auto& computerInterface : targetInterfaces)
 	{
-		markMasterRequestPending(requestId, interface->computerName());
-		interface->sendFeatureMessage(message);
+		markMasterRequestPending(requestId, computerInterface->computerName());
+		computerInterface->sendFeatureMessage(message);
 	}
 	return true;
 }
@@ -139,10 +139,10 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	message.addArgument(1, requestId);
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
-	for (const auto& interface : targetInterfaces)
+	for (const auto& computerInterface : targetInterfaces)
 	{
-		markMasterRequestPending(requestId, interface->computerName());
-		interface->sendFeatureMessage(message);
+		markMasterRequestPending(requestId, computerInterface->computerName());
+		computerInterface->sendFeatureMessage(message);
 	}
 	return true;
 }
@@ -221,18 +221,18 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(ComputerControlInterface
 		return true;
 
 	const auto computerName = computerControlInterface->computerName();
-	const auto requestId = message.argument<QString>(1);
+	const auto requestId = message.argument(1).toString();
 	// Ignore late replies belonging to an older command for the same computer.
 	if (m_latestRequestByComputer.value(computerName) != requestId)
 		return true;
 	m_latestRequestByComputer.remove(computerName);
 
 	const bool applied = command == Command::PolicyApplied;
-	const bool blocked = message.argument<bool>(0);
+	const bool blocked = message.argument(0).toBool();
 	const auto status = applied
 		? (blocked ? tr("Internet bloccato") : tr("Internet ripristinato"))
 		: tr("Operazione non riuscita");
-	const auto details = message.argument<QString>(2);
+	const auto details = message.argument(2).toString();
 	updateMasterStatus(computerName, status,
 					   details.isEmpty() ? tr("Conferma ricevuta dal Worker.") : details);
 	return true;
@@ -248,7 +248,7 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& se
 	const auto command = message.command<Command>();
 	if (command != Command::BlockInternet && command != Command::AllowInternet)
 		return true;
-	const auto requestId = QUuid(message.argument<QString>(1));
+	const auto requestId = QUuid(message.argument(1).toString());
 	if (requestId.isNull())
 	{
 		qWarning() << "Internet Control: rejecting request without a valid request ID.";
@@ -256,7 +256,7 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& se
 	}
 	if (command == Command::BlockInternet)
 	{
-		const auto subnets = message.argument<QStringList>(0);
+		const auto subnets = message.argument(0).toStringList();
 		if (subnets.size() > 32)
 		{
 			server.sendFeatureMessageReply(messageContext,
@@ -308,19 +308,19 @@ bool InternetControlFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInt
 	if (command != Command::PolicyApplied && command != Command::PolicyFailed)
 		return false;
 
-	const auto requestId = QUuid(message.argument<QString>(1));
+	const auto requestId = QUuid(message.argument(1).toString());
 	if (requestId.isNull())
 		return true;
 
 	QSettings settings(QSettings::SystemScope, QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-InternetControl"));
 	settings.setValue(QStringLiteral("lastRequestId"), requestId.toString(QUuid::WithoutBraces));
 	settings.setValue(QStringLiteral("lastResult"), command == Command::PolicyApplied ? QStringLiteral("applied") : QStringLiteral("failed"));
-	settings.setValue(QStringLiteral("lastError"), message.argument<QString>(2));
+	settings.setValue(QStringLiteral("lastError"), message.argument(2).toString());
 	settings.setValue(QStringLiteral("lastUpdatedUtc"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
 	if (command == Command::PolicyApplied)
 	{
-		settings.setValue(QStringLiteral("blocked"), message.argument<bool>(0));
-		settings.setValue(QStringLiteral("trustedSubnets"), message.argument<QStringList>(3));
+		settings.setValue(QStringLiteral("blocked"), message.argument(0).toBool());
+		settings.setValue(QStringLiteral("trustedSubnets"), message.argument(3).toStringList());
 	}
 	settings.sync();
 	if (settings.status() != QSettings::NoError)
@@ -349,8 +349,8 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wo
 	const auto command = message.command<Command>();
 	if (command != Command::BlockInternet && command != Command::AllowInternet)
 		return false;
-	const auto requestId = message.argument<QString>(1);
-	const auto trustedSubnets = command == Command::BlockInternet ? message.argument<QStringList>(0) : QStringList{};
+	const auto requestId = message.argument(1).toString();
+	const auto trustedSubnets = command == Command::BlockInternet ? message.argument(0).toStringList() : QStringList{};
 	const bool blocked = command == Command::BlockInternet;
 	const bool applied = InternetControlPolicy::setInternetBlocked(blocked, trustedSubnets);
 	if (applied)

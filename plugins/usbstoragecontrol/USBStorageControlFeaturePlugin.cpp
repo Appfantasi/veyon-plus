@@ -78,10 +78,10 @@ bool USBStorageControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Ope
 	const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 	FeatureMessage message{m_feature.uid(), command};
 	message.addArgument(0, requestId);
-	for (const auto& interface : targetInterfaces)
+	for (const auto& computerInterface : targetInterfaces)
 	{
-		markMasterRequestPending(requestId, interface->computerName());
-		interface->sendFeatureMessage(message);
+		markMasterRequestPending(requestId, computerInterface->computerName());
+		computerInterface->sendFeatureMessage(message);
 	}
 	return true;
 }
@@ -103,10 +103,10 @@ bool USBStorageControlFeaturePlugin::startFeature(VeyonMasterInterface& master, 
 	const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 	FeatureMessage message{m_feature.uid(), command};
 	message.addArgument(0, requestId);
-	for (const auto& interface : targetInterfaces)
+	for (const auto& computerInterface : targetInterfaces)
 	{
-		markMasterRequestPending(requestId, interface->computerName());
-		interface->sendFeatureMessage(message);
+		markMasterRequestPending(requestId, computerInterface->computerName());
+		computerInterface->sendFeatureMessage(message);
 	}
 	return true;
 }

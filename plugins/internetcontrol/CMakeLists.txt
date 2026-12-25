@@ -8,6 +8,10 @@ if(WIN32)
 		InternetControlFeaturePlugin.h
 		InternetControlPolicy.cpp
 		InternetControlPolicy.h
+		InternetControlSubnetCalculator.cpp
+		InternetControlSubnetCalculator.h
+		InternetControlSubnetCalculatorDialog.cpp
+		InternetControlSubnetCalculatorDialog.h
 	)
 	target_link_libraries(internetcontrol PRIVATE fwpuclnt ws2_32)
 endif()

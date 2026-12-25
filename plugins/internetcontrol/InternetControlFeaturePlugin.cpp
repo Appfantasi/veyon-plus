@@ -2,6 +2,9 @@
 #include "InternetControlFeaturePlugin.h"
 
 #include <QMessageBox>
+#include <QAbstractButton>
+
+#include "InternetControlSubnetCalculatorDialog.h"
 
 #include "ComputerControlInterface.h"
 #include "InternetControlPolicy.h"
@@ -9,6 +12,33 @@
 #include "VeyonServerInterface.h"
 #include "FeatureWorkerManager.h"
 #include "VeyonWorkerInterface.h"
+
+
+namespace
+{
+QMessageBox::StandardButton askInternetControl(QWidget* parent)
+{
+	for (;;)
+	{
+		QMessageBox box(QMessageBox::Question, QObject::tr("Internet Control"),
+			QObject::tr("Sì: blocca Internet sui computer selezionati.\\nNo: ripristina l'accesso a Internet."),
+			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, parent);
+		auto* calculator = box.addButton(QObject::tr("Calcola subnet"), QMessageBox::ActionRole);
+		box.exec();
+		if (box.clickedButton() == calculator)
+		{
+			InternetControlSubnetCalculatorDialog dialog(parent);
+			dialog.exec();
+			continue;
+		}
+		if (box.clickedButton() == box.button(QMessageBox::Yes))
+			return QMessageBox::Yes;
+		if (box.clickedButton() == box.button(QMessageBox::No))
+			return QMessageBox::No;
+		return QMessageBox::Cancel;
+	}
+}
+}
 
 InternetControlFeaturePlugin::InternetControlFeaturePlugin(QObject* parent) :
 	QObject(parent),

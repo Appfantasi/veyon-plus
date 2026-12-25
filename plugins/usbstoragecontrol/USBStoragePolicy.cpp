@@ -43,7 +43,7 @@ bool hasUsbStorageAncestor(DEVINST deviceNode)
 		ULONG idLength = 0;
 		if (CM_Get_Device_ID_Size(&idLength, current, 0) == CR_SUCCESS && idLength > 0)
 		{
-			std::wstring id(static_cast<size_t>(idLength) + 1, L'\\0');
+			std::wstring id(static_cast<size_t>(idLength) + 1, L'\0');
 			if (CM_Get_Device_IDW(current, id.data(), idLength + 1, 0) == CR_SUCCESS)
 			{
 				const auto instance = QString::fromWCharArray(id.c_str());

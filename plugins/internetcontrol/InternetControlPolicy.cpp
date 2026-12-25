@@ -272,7 +272,13 @@ bool InternetControlPolicy::setInternetBlocked(bool blocked, const QStringList& 
 			}
 		}
 		if (success)
-			success = FwpmTransactionCommit0(engine) == ERROR_SUCCESS;
+		{
+			if (FwpmTransactionCommit0(engine) != ERROR_SUCCESS)
+			{
+				FwpmTransactionAbort0(engine);
+				success = false;
+			}
+		}
 		else
 			FwpmTransactionAbort0(engine);
 	}

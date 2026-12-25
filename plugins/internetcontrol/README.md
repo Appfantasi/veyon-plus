@@ -61,7 +61,7 @@ The teacher confirmation dialog now includes a **Calcola subnet** action. The IP
 
 ## Network profile editor milestone
 
-The teacher action dialog includes a named laboratory profile editor. It supports manually entered IPv4/IPv6 CIDR ranges, validation, saving and deleting profiles, plus discovery of active interface prefixes using Qt Network. Detected networks are presented for review and are not trusted automatically because VPNs or unrelated interfaces may appear. Profiles are stored in the teacher user's QSettings profile. When the teacher confirms a block action, the edited CIDR list is sent with the feature message to each selected student worker. The worker installs additional provider-owned WFP permit filters for those ranges (maximum 32 custom ranges per command), alongside the standard private/link-local allow rules.
+The teacher action dialog includes a named laboratory profile editor. It supports manually entered IPv4/IPv6 CIDR ranges, validation, saving and deleting profiles, plus discovery of active interface prefixes using Qt Network. Detected networks are presented for review and are not trusted automatically because VPNs or unrelated interfaces may appear. Profiles are stored in the teacher user's QSettings profile. When the teacher confirms a block action, the edited CIDR list is sent with the feature message to each selected student worker. The worker installs additional provider-owned WFP permit filters for those ranges (maximum 32 custom ranges per command; catch-all `/0` ranges are rejected), alongside the standard private/link-local allow rules.
 
 ## Current milestone
 

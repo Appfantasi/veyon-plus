@@ -36,6 +36,7 @@ InternetControlNetworkProfilesDialog::InternetControlNetworkProfilesDialog(QWidg
  QSettings s(QSettings::IniFormat,QSettings::UserScope,QStringLiteral("VeyonPlus"),QStringLiteral("InternetControl")); for(const auto& n:names(s))m_profiles->addItem(n);
  if(m_profiles->count()==0){m_profiles->addItem(tr("Laboratorio predefinito"));m_profileName->setText(tr("Laboratorio predefinito"));} else loadProfile();
 }
+QStringList InternetControlNetworkProfilesDialog::subnets() const { QStringList out; QString error; validateSubnets(&out, &error); return out; }
 void InternetControlNetworkProfilesDialog::loadProfile(){const auto n=m_profiles->currentText();if(n.isEmpty())return;QSettings s(QSettings::IniFormat,QSettings::UserScope,QStringLiteral("VeyonPlus"),QStringLiteral("InternetControl"));s.beginGroup(QStringLiteral("Profiles/%1").arg(n));m_profileName->setText(s.value(QStringLiteral("name"),n).toString());m_subnets->setPlainText(s.value(QStringLiteral("subnets")).toStringList().join(QLatin1Char('\n')));s.endGroup();}
 bool InternetControlNetworkProfilesDialog::validateSubnets(QStringList* out,QString* error)const{
  if(!out)return false;out->clear();const auto lines=m_subnets->toPlainText().split(QLatin1Char('\n'),Qt::SkipEmptyParts);

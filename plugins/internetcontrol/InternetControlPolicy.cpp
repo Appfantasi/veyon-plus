@@ -6,6 +6,8 @@
 #include <windows.h>
 #include <fwpmu.h>
 #include <ws2tcpip.h>
+#include <QHostAddress>
+#include <QStringList>
 
 #include <array>
 #include <cstring>
@@ -60,10 +62,91 @@ bool addProviderAndSublayer(HANDLE engine)
 	return status == ERROR_SUCCESS || status == FWP_E_ALREADY_EXISTS;
 }
 
+GUID customFilterKey(bool ipv6, unsigned int index)
+{
+	GUID key{0x6a9c5e40,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x01,0x00}};
+	key.Data4[5] = ipv6 ? 1 : 0;
+	key.Data4[6] = static_cast<BYTE>((index >> 8) & 0xff);
+	key.Data4[7] = static_cast<BYTE>(index & 0xff);
+	return key;
+}
+
 void removeOwnedFilters(HANDLE engine)
 {
 	for (const auto& id : FilterIds)
 		FwpmFilterDeleteByKey0(engine, &id.key);
+	for (unsigned int i = 0; i < 32; ++i)
+	{
+		auto v4 = customFilterKey(false, i);
+		auto v6 = customFilterKey(true, i);
+		FwpmFilterDeleteByKey0(engine, &v4);
+		FwpmFilterDeleteByKey0(engine, &v6);
+	}
+}
+
+bool addCustomSubnet(HANDLE engine, const QString& cidr, unsigned int index)
+{
+	const auto parsed = QHostAddress::parseSubnet(cidr);
+	if (parsed.first.isNull() || parsed.second < 0)
+		return false;
+
+	FWPM_FILTER0 filter{};
+	filter.flags = FWPM_FILTER_FLAG_PERSISTENT;
+	filter.providerKey = const_cast<GUID*>(&ProviderKey);
+	filter.subLayerKey = SublayerKey;
+	filter.weight.type = FWP_UINT8;
+	filter.weight.uint8 = 15;
+	filter.action.type = FWP_ACTION_PERMIT;
+	filter.displayData.name = const_cast<wchar_t*>(L"Veyon Plus trusted laboratory subnet");
+
+	if (parsed.first.protocol() == QAbstractSocket::IPv4Protocol)
+	{
+		if (parsed.second > 32)
+			return false;
+		bool ok = false;
+		const quint32 address = parsed.first.toIPv4Address(&ok);
+		if (!ok)
+			return false;
+		FWP_V4_ADDR_AND_MASK subnet{};
+		subnet.addr = htonl(address);
+		const quint32 mask = parsed.second == 0 ? 0u : (0xffffffffu << (32 - parsed.second));
+		subnet.mask = htonl(mask);
+		FWP_CONDITION_VALUE0 value{};
+		value.type = FWP_V4_ADDR_MASK;
+		value.v4AddrMask = &subnet;
+		FWPM_FILTER_CONDITION0 condition{};
+		condition.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+		condition.matchType = FWP_MATCH_EQUAL;
+		condition.conditionValue = value;
+		filter.filterKey = customFilterKey(false, index);
+		filter.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+		filter.numFilterConditions = 1;
+		filter.filterCondition = &condition;
+	}
+	else if (parsed.first.protocol() == QAbstractSocket::IPv6Protocol)
+	{
+		if (parsed.second > 128)
+			return false;
+		FWP_V6_ADDR_AND_MASK subnet{};
+		const auto address = parsed.first.toIPv6Address();
+		memcpy(subnet.addr, address.c, sizeof(subnet.addr));
+		subnet.prefixLength = static_cast<UINT8>(parsed.second);
+		FWP_CONDITION_VALUE0 value{};
+		value.type = FWP_V6_ADDR_MASK;
+		value.v6AddrMask = &subnet;
+		FWPM_FILTER_CONDITION0 condition{};
+		condition.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+		condition.matchType = FWP_MATCH_EQUAL;
+		condition.conditionValue = value;
+		filter.filterKey = customFilterKey(true, index);
+		filter.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V6;
+		filter.numFilterConditions = 1;
+		filter.filterCondition = &condition;
+	}
+	else
+		return false;
+
+	return FwpmFilterAdd0(engine, &filter, nullptr, nullptr) == ERROR_SUCCESS;
 }
 
 bool addV4(HANDLE engine, size_t index, const char* address, const char* mask, bool block)
@@ -143,7 +226,7 @@ bool addBlockAll(HANDLE engine, size_t index, const GUID& layer)
 }
 }
 
-bool InternetControlPolicy::setInternetBlocked(bool blocked)
+bool InternetControlPolicy::setInternetBlocked(bool blocked, const QStringList& trustedSubnets)
 {
 	HANDLE engine = nullptr;
 	if (FwpmEngineOpen0(nullptr, RPC_C_AUTHN_WINNT, nullptr, nullptr, &engine) != ERROR_SUCCESS)
@@ -166,6 +249,13 @@ bool InternetControlPolicy::setInternetBlocked(bool blocked)
 				&& addV6(engine, 7, L"fc00::", 7, false)
 				&& addV6(engine, 8, L"fe80::", 10, false)
 				&& addBlockAll(engine, 9, FWPM_LAYER_ALE_AUTH_CONNECT_V6);
+			if (success)
+			{
+				if (trustedSubnets.size() > 32)
+					success = false;
+				for (int i = 0; success && i < trustedSubnets.size(); ++i)
+					success = addCustomSubnet(engine, trustedSubnets.at(i), static_cast<unsigned int>(i));
+			}
 		}
 		if (success)
 			success = FwpmTransactionCommit0(engine) == ERROR_SUCCESS;

@@ -3,6 +3,7 @@
 
 #include <QMessageBox>
 #include <QAbstractButton>
+#include <QStringList>
 
 #include "InternetControlSubnetCalculatorDialog.h"
 #include "InternetControlNetworkProfilesDialog.h"
@@ -17,7 +18,7 @@
 
 namespace
 {
-QMessageBox::StandardButton askInternetControl(QWidget* parent)
+QMessageBox::StandardButton askInternetControl(QWidget* parent, QStringList* trustedSubnets)
 {
 	for (;;)
 	{
@@ -30,7 +31,8 @@ QMessageBox::StandardButton askInternetControl(QWidget* parent)
 		if (box.clickedButton() == networks)
 		{
 			InternetControlNetworkProfilesDialog dialog(parent);
-			dialog.exec();
+			if (dialog.exec() == QDialog::Accepted && trustedSubnets)
+				*trustedSubnets = dialog.subnets();
 			continue;
 		}
 		if (box.clickedButton() == calculator)
@@ -72,14 +74,17 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 		command = Command::AllowInternet;
 	else
 	{
-		const auto answer = askInternetControl(nullptr);
+		QStringList trustedSubnets;
+		const auto answer = askInternetControl(nullptr, &trustedSubnets);
 		if (answer == QMessageBox::Cancel)
 			return false;
 		command = answer == QMessageBox::Yes ? Command::BlockInternet : Command::AllowInternet;
 	}
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
-	const FeatureMessage message{m_feature.uid(), command};
+	FeatureMessage message{m_feature.uid(), command};
+	if (command == Command::BlockInternet)
+		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
 		interface->sendFeatureMessage(message);
 	return true;
@@ -91,13 +96,16 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	Q_UNUSED(master)
 	if (feature.uid() != m_feature.uid())
 		return false;
-	const auto answer = askInternetControl(nullptr);
+	QStringList trustedSubnets;
+	const auto answer = askInternetControl(nullptr, &trustedSubnets);
 	if (answer == QMessageBox::Cancel)
 		return false;
 	const auto command = answer == QMessageBox::Yes ? Command::BlockInternet : Command::AllowInternet;
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
-	const FeatureMessage message{m_feature.uid(), command};
+	FeatureMessage message{m_feature.uid(), command};
+	if (command == Command::BlockInternet)
+		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
 		interface->sendFeatureMessage(message);
 	return true;
@@ -120,7 +128,7 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wo
 #ifdef Q_OS_WIN
 	const auto command = message.command<Command>();
 	if (command == Command::BlockInternet)
-		return InternetControlPolicy::setInternetBlocked(true);
+		return InternetControlPolicy::setInternetBlocked(true, message.argument<QStringList>(0));
 	if (command == Command::AllowInternet)
 		return InternetControlPolicy::setInternetBlocked(false);
 #endif

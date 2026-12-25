@@ -59,7 +59,7 @@ bool USBStorageControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Ope
 	else
 	{
 		const auto answer = QMessageBox::question(nullptr, tr("USB Storage Control"),
-			tr("Sì: blocca i dispositivi di archiviazione USB sui computer selezionati.\\nNo: ripristina i dispositivi bloccati."),
+			tr("Sì: blocca i dispositivi di archiviazione USB sui computer selezionati.\nNo: ripristina i dispositivi bloccati."),
 			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
 		if (answer == QMessageBox::Cancel)
 			return false;

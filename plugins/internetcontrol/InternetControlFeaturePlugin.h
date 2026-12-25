@@ -3,6 +3,9 @@
 
 #include "FeatureProviderInterface.h"
 
+#include <QHash>
+#include <QUuid>
+
 class InternetControlFeaturePlugin final : public QObject, FeatureProviderInterface, PluginInterface
 {
 	Q_OBJECT
@@ -37,4 +40,5 @@ public:
 private:
 	const Feature m_feature;
 	const FeatureList m_features;
+	QHash<QUuid, MessageContext> m_pendingMasterContexts;
 };

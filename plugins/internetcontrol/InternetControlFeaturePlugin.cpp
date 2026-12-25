@@ -144,13 +144,38 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& se
 			return true;
 		}
 	}
+
+	// Discard contexts whose Master connection has gone away before adding another request.
+	for (auto it = m_pendingMasterContexts.begin(); it != m_pendingMasterContexts.end();)
+	{
+		if (it.value().connection() == nullptr || it.value().ioDevice() == nullptr ||
+			server.isMessageContextAuthorized(it.value()) == false)
+		{
+			it = m_pendingMasterContexts.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+	if (m_pendingMasterContexts.contains(requestId) || m_pendingMasterContexts.size() >= 256)
+	{
+		server.sendFeatureMessageReply(messageContext,
+			FeatureMessage{m_feature.uid(), Command::PolicyFailed}
+				.addArgument(1, requestId.toString(QUuid::WithoutBraces))
+				.addArgument(2, QStringLiteral("too-many-pending-requests-or-duplicate-id")));
+		return true;
+	}
+
+	// Keep the originating authenticated Master context so the Worker result can be
+	// routed back to the exact computer tile that initiated this operation.
+	m_pendingMasterContexts.insert(requestId, messageContext);
 	server.featureWorkerManager().sendMessageToManagedSystemWorker(message);
 	return true;
 }
 
 bool InternetControlFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message)
 {
-	Q_UNUSED(server)
 	if (message.featureUid() != m_feature.uid())
 		return false;
 	const auto command = message.command<Command>();
@@ -174,6 +199,19 @@ bool InternetControlFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInt
 	settings.sync();
 	if (settings.status() != QSettings::NoError)
 		qWarning() << "Internet Control: unable to persist worker policy acknowledgement.";
+
+	// Route the application-level result back to the Master that requested this change.
+	auto context = m_pendingMasterContexts.find(requestId);
+	if (context != m_pendingMasterContexts.end())
+	{
+		if (server.isMessageContextAuthorized(context.value()))
+		{
+			const bool delivered = server.sendFeatureMessageReply(context.value(), message);
+			if (delivered == false)
+				qWarning() << "Internet Control: unable to deliver policy acknowledgement to Master.";
+		}
+		m_pendingMasterContexts.erase(context);
+	}
 	return true;
 }
 

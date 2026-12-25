@@ -27,7 +27,7 @@ std::unique_ptr<QSettings> policySettings()
 
 QStringList disabledInstanceIds(QSettings& settings)
 {
-	return settings->value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+	return settings.value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
 						  QString::fromLatin1(DisabledDevicesKey)).toStringList();
 }
 
@@ -85,7 +85,7 @@ bool disableOneUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo,
 bool USBStoragePolicy::isBlocked()
 {
 	auto settings = policySettings();
-	return settings.value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+	return settings->value(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
 						  QString::fromLatin1(BlockedKey), false).toBool();
 }
 
@@ -170,9 +170,9 @@ bool USBStoragePolicy::restoreDevicesDisabledByPlugin()
 		}
 	}
 
-	settings.setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+	settings->setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
 					  QString::fromLatin1(DisabledDevicesKey), remaining);
 	settings.sync();
-	return success && settings.status() == QSettings::NoError;
+	return success && settings->status() == QSettings::NoError;
 }
 #endif

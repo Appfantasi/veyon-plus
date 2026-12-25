@@ -70,11 +70,11 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	if (featureUid != m_feature.uid() || operation == Operation::Initialize)
 		return false;
 	Command command = Command::BlockInternet;
+	QStringList trustedSubnets;
 	if (operation == Operation::Stop)
 		command = Command::AllowInternet;
 	else
 	{
-		QStringList trustedSubnets;
 		const auto answer = askInternetControl(nullptr, &trustedSubnets);
 		if (answer == QMessageBox::Cancel)
 			return false;

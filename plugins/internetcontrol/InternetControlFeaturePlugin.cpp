@@ -21,7 +21,7 @@ QMessageBox::StandardButton askInternetControl(QWidget* parent)
 	for (;;)
 	{
 		QMessageBox box(QMessageBox::Question, QObject::tr("Internet Control"),
-			QObject::tr("Sì: blocca Internet sui computer selezionati.\\nNo: ripristina l'accesso a Internet."),
+			QObject::tr("Sì: blocca Internet sui computer selezionati.\nNo: ripristina l'accesso a Internet."),
 			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, parent);
 		auto* calculator = box.addButton(QObject::tr("Calcola subnet"), QMessageBox::ActionRole);
 		box.exec();
@@ -64,9 +64,7 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 		command = Command::AllowInternet;
 	else
 	{
-		const auto answer = QMessageBox::question(nullptr, tr("Internet Control"),
-			tr("Sì: blocca Internet sui computer selezionati.\nNo: ripristina l'accesso a Internet."),
-			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+		const auto answer = askInternetControl(nullptr);
 		if (answer == QMessageBox::Cancel)
 			return false;
 		command = answer == QMessageBox::Yes ? Command::BlockInternet : Command::AllowInternet;
@@ -85,9 +83,7 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	Q_UNUSED(master)
 	if (feature.uid() != m_feature.uid())
 		return false;
-	const auto answer = QMessageBox::question(nullptr, tr("Internet Control"),
-		tr("Sì: blocca Internet sui computer selezionati.\nNo: ripristina l'accesso a Internet."),
-		QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
+	const auto answer = askInternetControl(nullptr);
 	if (answer == QMessageBox::Cancel)
 		return false;
 	const auto command = answer == QMessageBox::Yes ? Command::BlockInternet : Command::AllowInternet;

@@ -129,9 +129,7 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& se
 	const auto requestId = QUuid(message.argument<QString>(1));
 	if (requestId.isNull())
 	{
-		server.sendFeatureMessageReply(messageContext,
-			FeatureMessage{m_feature.uid(), Command::PolicyFailed}
-				.addArgument(1, QStringLiteral("invalid-request-id")));
+		qWarning() << "Internet Control: rejecting request without a valid request ID.";
 		return true;
 	}
 	if (command == Command::BlockInternet)

@@ -30,8 +30,10 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	if (featureUid != m_feature.uid() || operation == Operation::Initialize)
 		return false;
 	const auto command = operation == Operation::Start ? Command::BlockInternet : Command::AllowInternet;
+	auto targetInterfaces = interfaces;
+	targetInterfaces.removeLocalHostInterfaces();
 	const FeatureMessage message{m_feature.uid(), command};
-	for (const auto& interface : interfaces)
+	for (const auto& interface : targetInterfaces)
 		interface->sendFeatureMessage(message);
 	return true;
 }
@@ -48,8 +50,10 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	if (answer == QMessageBox::Cancel)
 		return false;
 	const auto command = answer == QMessageBox::Yes ? Command::BlockInternet : Command::AllowInternet;
-	const FeatureMessage message{m_feature.uid(), static_cast<int>(command)};
-	for (const auto& interface : interfaces)
+	auto targetInterfaces = interfaces;
+	targetInterfaces.removeLocalHostInterfaces();
+	const FeatureMessage message{m_feature.uid(), command};
+	for (const auto& interface : targetInterfaces)
 		interface->sendFeatureMessage(message);
 	return true;
 }

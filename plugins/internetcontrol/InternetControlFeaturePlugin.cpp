@@ -35,7 +35,7 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	else
 	{
 		const auto answer = QMessageBox::question(nullptr, tr("Internet Control"),
-			tr("Sì: blocca Internet sui computer selezionati.\\nNo: ripristina l'accesso a Internet."),
+			tr("Sì: blocca Internet sui computer selezionati.\nNo: ripristina l'accesso a Internet."),
 			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::Yes);
 		if (answer == QMessageBox::Cancel)
 			return false;

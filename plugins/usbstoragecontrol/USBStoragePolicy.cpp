@@ -55,8 +55,16 @@ QString instanceId(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
 	return QString::fromWCharArray(buffer.c_str());
 }
 
+bool persistDisabledIds(QSettings& settings, const QStringList& ids)
+{
+	settings.setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
+					  QString::fromLatin1(DisabledDevicesKey), ids);
+	settings.sync();
+	return settings.status() == QSettings::NoError;
+}
+
 bool disableOneUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo,
-								QStringList& disabledIds)
+								QStringList& disabledIds, QSettings& settings)
 {
 	if (!isUsbStorageDevice(deviceSet, deviceInfo))
 		return true;
@@ -73,13 +81,37 @@ bool disableOneUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo,
 	if (id.isEmpty())
 		return false;
 
-	const CONFIGRET result = CM_Disable_DevNode(deviceInfo.DevInst, CM_DISABLE_UI_NOT_OK);
-	if (result != CR_SUCCESS)
-		return false;
-
-	if (!disabledIds.contains(id))
+	// Record ownership before disabling the devnode. If the process crashes
+	// immediately after CM_Disable_DevNode(), unblock can still restore it.
+	const bool newlyOwned = !disabledIds.contains(id);
+	if (newlyOwned)
+	{
 		disabledIds.append(id);
-	return true;
+		if (!persistDisabledIds(settings, disabledIds))
+		{
+			disabledIds.removeAll(id);
+			return false;
+		}
+	}
+
+	const CONFIGRET result = CM_Disable_DevNode(deviceInfo.DevInst, CM_DISABLE_UI_NOT_OK);
+	if (result == CR_SUCCESS)
+		return true;
+
+	// A failed call may still have changed the devnode; retain ownership only
+	// if Windows now reports it as stopped.
+	ULONG afterStatus = 0;
+	ULONG afterProblem = 0;
+	if (CM_Get_DevNode_Status(&afterStatus, &afterProblem, deviceInfo.DevInst, 0) == CR_SUCCESS &&
+		(afterStatus & DN_STARTED) == 0)
+		return true;
+
+	if (newlyOwned)
+	{
+		disabledIds.removeAll(id);
+		persistDisabledIds(settings, disabledIds);
+	}
+	return false;
 }
 }
 
@@ -124,15 +156,13 @@ bool USBStoragePolicy::enforceOnPresentDevices()
 				success = false;
 			break;
 		}
-		if (!disableOneUsbStorageDevice(deviceSet, deviceInfo, ids))
+		if (!disableOneUsbStorageDevice(deviceSet, deviceInfo, ids, *settings))
 			success = false;
 	}
 	SetupDiDestroyDeviceInfoList(deviceSet);
 
-	settings->setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
-					  QString::fromLatin1(DisabledDevicesKey), ids);
-	settings->sync();
-	return success && settings->status() == QSettings::NoError;
+	const bool persisted = persistDisabledIds(*settings, ids);
+	return success && persisted;
 }
 
 bool USBStoragePolicy::restoreDevicesDisabledByPlugin()

@@ -7,6 +7,7 @@
 #include <fwpmu.h>
 #include <ws2tcpip.h>
 #include <QHostAddress>
+#include <QAbstractSocket>
 #include <QStringList>
 
 #include <array>

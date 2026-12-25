@@ -4,7 +4,11 @@
 #include "FeatureProviderInterface.h"
 
 #include <QHash>
+#include <QPointer>
 #include <QUuid>
+
+class QDialog;
+class QTableWidget;
 
 class InternetControlFeaturePlugin final : public QObject, FeatureProviderInterface, PluginInterface
 {
@@ -36,9 +40,14 @@ public:
 	bool handleFeatureMessage(VeyonServerInterface& server, const MessageContext& messageContext, const FeatureMessage& message) override;
 	bool handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message) override;
 	bool handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message) override;
+	bool handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface, const FeatureMessage& message) override;
 
 private:
+	void updateMasterStatus(const QString& computerName, const QString& status, const QString& details);
+
 	const Feature m_feature;
 	const FeatureList m_features;
 	QHash<QUuid, MessageContext> m_pendingMasterContexts;
+	QPointer<QDialog> m_statusDialog;
+	QPointer<QTableWidget> m_statusTable;
 };

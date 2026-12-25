@@ -7,6 +7,12 @@
 #include <QDateTime>
 #include <QSettings>
 #include <QUuid>
+#include <QDialog>
+#include <QHeaderView>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QVBoxLayout>
+#include <QAbstractItemView>
 
 #include "InternetControlSubnetCalculatorDialog.h"
 #include "InternetControlNetworkProfilesDialog.h"
@@ -90,7 +96,10 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
+	{
+		updateMasterStatus(interface->computerName(), tr("In attesa"), tr("Richiesta inviata al PC studente."));
 		interface->sendFeatureMessage(message);
+	}
 	return true;
 }
 
@@ -112,7 +121,81 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
+	{
+		updateMasterStatus(interface->computerName(), tr("In attesa"), tr("Richiesta inviata al PC studente."));
 		interface->sendFeatureMessage(message);
+	}
+	return true;
+}
+
+void InternetControlFeaturePlugin::updateMasterStatus(const QString& computerName, const QString& status, const QString& details)
+{
+	if (m_statusDialog.isNull())
+	{
+		auto* dialog = new QDialog;
+		dialog->setAttribute(Qt::WA_DeleteOnClose);
+		dialog->setWindowTitle(tr("Internet Control - Stato computer"));
+		dialog->resize(620, 280);
+		auto* layout = new QVBoxLayout(dialog);
+		auto* table = new QTableWidget(dialog);
+		table->setColumnCount(3);
+		table->setHorizontalHeaderLabels({tr("Computer"), tr("Stato"), tr("Dettagli")});
+		table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		table->setSelectionBehavior(QAbstractItemView::SelectRows);
+		table->horizontalHeader()->setStretchLastSection(true);
+		layout->addWidget(table);
+		m_statusDialog = dialog;
+		m_statusTable = table;
+		connect(dialog, &QObject::destroyed, this, [this]() {
+			m_statusDialog = nullptr;
+			m_statusTable = nullptr;
+		});
+	}
+	if (m_statusTable.isNull())
+		return;
+
+	int row = -1;
+	for (int i = 0; i < m_statusTable->rowCount(); ++i)
+	{
+		const auto* item = m_statusTable->item(i, 0);
+		if (item && item->text() == computerName)
+		{
+			row = i;
+			break;
+		}
+	}
+	if (row < 0)
+	{
+		row = m_statusTable->rowCount();
+		m_statusTable->insertRow(row);
+	}
+	m_statusTable->setItem(row, 0, new QTableWidgetItem(computerName));
+	m_statusTable->setItem(row, 1, new QTableWidgetItem(status));
+	m_statusTable->setItem(row, 2, new QTableWidgetItem(details));
+	m_statusTable->resizeColumnsToContents();
+	m_statusDialog->show();
+	m_statusDialog->raise();
+}
+
+bool InternetControlFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+													const FeatureMessage& message)
+{
+	if (message.featureUid() != m_feature.uid())
+		return false;
+	const auto command = message.command<Command>();
+	if (command != Command::PolicyApplied && command != Command::PolicyFailed)
+		return false;
+	if (computerControlInterface.isNull())
+		return true;
+
+	const bool applied = command == Command::PolicyApplied;
+	const bool blocked = message.argument<bool>(0);
+	const auto status = applied
+		? (blocked ? tr("Internet bloccato") : tr("Internet ripristinato"))
+		: tr("Operazione non riuscita");
+	const auto details = message.argument<QString>(2);
+	updateMasterStatus(computerControlInterface->computerName(), status,
+					   details.isEmpty() ? tr("Conferma ricevuta dal Worker.") : details);
 	return true;
 }
 

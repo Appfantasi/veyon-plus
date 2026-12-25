@@ -2,7 +2,13 @@
 #pragma once
 
 #include <QTimer>
+#include <QHash>
+#include <QPointer>
+#include <QUuid>
 #include "FeatureProviderInterface.h"
+
+class QDialog;
+class QTableWidget;
 
 class USBStorageControlFeaturePlugin final : public QObject, FeatureProviderInterface, PluginInterface
 {
@@ -11,7 +17,7 @@ class USBStorageControlFeaturePlugin final : public QObject, FeatureProviderInte
 	Q_INTERFACES(PluginInterface FeatureProviderInterface)
 
 public:
-	enum class Command { BlockStorage = 1, AllowStorage = 2 };
+	enum class Command { BlockStorage = 1, AllowStorage = 2, PolicyApplied = 3, PolicyFailed = 4 };
 	Q_ENUM(Command)
 
 	explicit USBStorageControlFeaturePlugin(QObject* parent = nullptr);
@@ -34,11 +40,19 @@ public:
 	bool handleFeatureMessage(VeyonServerInterface& server, const MessageContext& messageContext,
 							  const FeatureMessage& message) override;
 	bool handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message) override;
+	bool handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface, const FeatureMessage& message) override;
+	bool handleFeatureMessageFromWorker(VeyonServerInterface& server, const FeatureMessage& message) override;
 
 private:
 	void enforceWhileBlocked();
+	void markMasterRequestPending(const QString& requestId, const QString& computerName);
+	void updateMasterStatus(const QString& computerName, const QString& status, const QString& details);
 
 	const Feature m_feature;
 	const FeatureList m_features;
 	QTimer m_enforcementTimer;
+	QHash<QUuid, MessageContext> m_pendingMasterContexts;
+	QHash<QString, QString> m_latestRequestByComputer;
+	QPointer<QDialog> m_statusDialog;
+	QPointer<QTableWidget> m_statusTable;
 };

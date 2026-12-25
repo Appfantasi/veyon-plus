@@ -2,6 +2,14 @@
 #include "USBStorageControlFeaturePlugin.h"
 
 #include <QMessageBox>
+#include <QDialog>
+#include <QHeaderView>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QVBoxLayout>
+#include <QAbstractItemView>
+#include <QTimer>
+#include <QUuid>
 
 #include "ComputerControlInterface.h"
 #include "FeatureWorkerManager.h"
@@ -67,9 +75,14 @@ bool USBStorageControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Ope
 	}
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
-	const FeatureMessage message{m_feature.uid(), command};
+	const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	FeatureMessage message{m_feature.uid(), command};
+	message.addArgument(0, requestId);
 	for (const auto& interface : targetInterfaces)
+	{
+		markMasterRequestPending(requestId, interface->computerName());
 		interface->sendFeatureMessage(message);
+	}
 	return true;
 }
 
@@ -87,9 +100,122 @@ bool USBStorageControlFeaturePlugin::startFeature(VeyonMasterInterface& master, 
 	const auto command = answer == QMessageBox::Yes ? Command::BlockStorage : Command::AllowStorage;
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
-	const FeatureMessage message{m_feature.uid(), command};
+	const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	FeatureMessage message{m_feature.uid(), command};
+	message.addArgument(0, requestId);
 	for (const auto& interface : targetInterfaces)
+	{
+		markMasterRequestPending(requestId, interface->computerName());
 		interface->sendFeatureMessage(message);
+	}
+	return true;
+}
+
+void USBStorageControlFeaturePlugin::markMasterRequestPending(const QString& requestId, const QString& computerName)
+{
+	m_latestRequestByComputer.insert(computerName, requestId);
+	updateMasterStatus(computerName, tr("In attesa"), tr("Richiesta inviata al PC studente. Attendo conferma per 30 secondi."));
+	QTimer::singleShot(30000, this, [this, requestId, computerName]() {
+		if (m_latestRequestByComputer.value(computerName) != requestId)
+			return;
+		m_latestRequestByComputer.remove(computerName);
+		updateMasterStatus(computerName, tr("Nessuna risposta"),
+						  tr("Nessuna conferma entro 30 secondi. Verifica che il PC sia acceso e che i servizi Veyon siano attivi."));
+	});
+}
+
+void USBStorageControlFeaturePlugin::updateMasterStatus(const QString& computerName, const QString& status, const QString& details)
+{
+	if (m_statusDialog.isNull())
+	{
+		auto* dialog = new QDialog;
+		dialog->setAttribute(Qt::WA_DeleteOnClose);
+		dialog->setWindowTitle(tr("USB Storage Control - Stato computer"));
+		dialog->resize(620, 280);
+		auto* layout = new QVBoxLayout(dialog);
+		auto* table = new QTableWidget(dialog);
+		table->setColumnCount(3);
+		table->setHorizontalHeaderLabels({tr("Computer"), tr("Stato"), tr("Dettagli")});
+		table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		table->setSelectionBehavior(QAbstractItemView::SelectRows);
+		table->horizontalHeader()->setStretchLastSection(true);
+		layout->addWidget(table);
+		m_statusDialog = dialog;
+		m_statusTable = table;
+		connect(dialog, &QObject::destroyed, this, [this]() {
+			m_statusDialog = nullptr;
+			m_statusTable = nullptr;
+		});
+	}
+	if (m_statusTable.isNull())
+		return;
+	int row = -1;
+	for (int i = 0; i < m_statusTable->rowCount(); ++i)
+	{
+		const auto* item = m_statusTable->item(i, 0);
+		if (item && item->text() == computerName)
+		{
+			row = i;
+			break;
+		}
+	}
+	if (row < 0)
+	{
+		row = m_statusTable->rowCount();
+		m_statusTable->insertRow(row);
+	}
+	m_statusTable->setItem(row, 0, new QTableWidgetItem(computerName));
+	m_statusTable->setItem(row, 1, new QTableWidgetItem(status));
+	m_statusTable->setItem(row, 2, new QTableWidgetItem(details));
+	m_statusTable->resizeColumnsToContents();
+	m_statusDialog->show();
+	m_statusDialog->raise();
+}
+
+bool USBStorageControlFeaturePlugin::handleFeatureMessage(ComputerControlInterface::Pointer computerControlInterface,
+													const FeatureMessage& message)
+{
+	if (message.featureUid() != m_feature.uid())
+		return false;
+	const auto command = message.command<Command>();
+	if (command != Command::PolicyApplied && command != Command::PolicyFailed)
+		return false;
+	if (computerControlInterface.isNull())
+		return true;
+	const auto computerName = computerControlInterface->computerName();
+	const auto requestId = message.argument<QString>(1);
+	if (m_latestRequestByComputer.value(computerName) != requestId)
+		return true;
+	m_latestRequestByComputer.remove(computerName);
+	const bool applied = command == Command::PolicyApplied;
+	const bool blocked = message.argument<bool>(0);
+	const auto status = applied
+		? (blocked ? tr("Archiviazione USB bloccata") : tr("Archiviazione USB ripristinata"))
+		: tr("Operazione non riuscita");
+	const auto details = message.argument<QString>(2);
+	updateMasterStatus(computerName, status,
+					   details.isEmpty() ? tr("Conferma ricevuta dal Worker.") : details);
+	return true;
+}
+
+bool USBStorageControlFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInterface& server,
+														 const FeatureMessage& message)
+{
+	if (message.featureUid() != m_feature.uid())
+		return false;
+	const auto command = message.command<Command>();
+	if (command != Command::PolicyApplied && command != Command::PolicyFailed)
+		return false;
+	const auto requestId = QUuid(message.argument<QString>(1));
+	if (requestId.isNull())
+		return true;
+	auto context = m_pendingMasterContexts.find(requestId);
+	if (context != m_pendingMasterContexts.end())
+	{
+		if (server.isMessageContextAuthorized(context.value()))
+			server.sendFeatureMessageReply(context.value(), message);
+		m_pendingMasterContexts.erase(context);
+	}
 	return true;
 }
 
@@ -97,9 +223,28 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& 
 														   const MessageContext& messageContext,
 														   const FeatureMessage& message)
 {
-	Q_UNUSED(messageContext)
 	if (message.featureUid() != m_feature.uid())
 		return false;
+	if (!server.isMessageContextAuthorized(messageContext))
+		return true;
+
+	const auto requestId = QUuid(message.argument<QString>(0));
+	if (requestId.isNull())
+		return true;
+	if (m_pendingMasterContexts.contains(requestId) || m_pendingMasterContexts.size() >= 256)
+	{
+		server.sendFeatureMessageReply(messageContext,
+			FeatureMessage{m_feature.uid(), Command::PolicyFailed}
+				.addArgument(0, false)
+				.addArgument(1, requestId.toString(QUuid::WithoutBraces))
+				.addArgument(2, QStringLiteral("duplicate-or-too-many-pending-requests")));
+		return true;
+	}
+
+	m_pendingMasterContexts.insert(requestId, messageContext);
+	QTimer::singleShot(30000, this, [this, requestId]() {
+		m_pendingMasterContexts.remove(requestId);
+	});
 	server.featureWorkerManager().sendMessageToManagedSystemWorker(message);
 	return true;
 }
@@ -112,20 +257,21 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& 
 		return false;
 #ifdef _WIN32
 	const auto command = message.command<Command>();
-	if (command == Command::BlockStorage)
-	{
-		const bool success = USBStoragePolicy::setBlocked(true);
+	if (command != Command::BlockStorage && command != Command::AllowStorage)
+		return false;
+	const bool blocked = command == Command::BlockStorage;
+	const bool success = USBStoragePolicy::setBlocked(blocked);
+	if (blocked || !success)
 		m_enforcementTimer.start();
-		return success;
-	}
-	if (command == Command::AllowStorage)
-	{
+	else
 		m_enforcementTimer.stop();
-		const bool success = USBStoragePolicy::setBlocked(false);
-		if (!success)
-			m_enforcementTimer.start();
-		return success;
-	}
+
+	FeatureMessage reply{m_feature.uid(), success ? Command::PolicyApplied : Command::PolicyFailed};
+	reply.addArgument(0, blocked)
+		.addArgument(1, message.argument<QString>(0))
+		.addArgument(2, success ? QString() : QStringLiteral("windows-devnode-policy-failed"));
+	worker.sendFeatureMessageReply(reply);
+	return success;
 #endif
 	return false;
 }

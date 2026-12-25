@@ -12,6 +12,7 @@
 #include <QSettings>
 #include <QStringList>
 #include <memory>
+#include <string>
 
 namespace
 {
@@ -172,7 +173,7 @@ bool USBStoragePolicy::restoreDevicesDisabledByPlugin()
 
 	settings->setValue(QString::fromLatin1(SettingsGroup) + QLatin1Char('/') +
 					  QString::fromLatin1(DisabledDevicesKey), remaining);
-	settings.sync();
+	settings->sync();
 	return success && settings->status() == QSettings::NoError;
 }
 #endif

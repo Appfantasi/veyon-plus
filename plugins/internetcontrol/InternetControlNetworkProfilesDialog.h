@@ -7,6 +7,7 @@ class InternetControlNetworkProfilesDialog final : public QDialog
 {
 public:
  explicit InternetControlNetworkProfilesDialog(QWidget* parent = nullptr);
+ QStringList subnets() const;
 private:
  void loadProfile(); void saveProfile(); void removeProfile(); void detectLocalNetworks();
  bool validateSubnets(QStringList* normalized, QString* error) const;

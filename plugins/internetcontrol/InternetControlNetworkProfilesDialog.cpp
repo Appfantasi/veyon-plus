@@ -41,10 +41,10 @@ void InternetControlNetworkProfilesDialog::loadProfile(){const auto n=m_profiles
 bool InternetControlNetworkProfilesDialog::validateSubnets(QStringList* out,QString* error)const{
  if(!out)return false;out->clear();const auto lines=m_subnets->toPlainText().split(QLatin1Char('\n'),Qt::SkipEmptyParts);
  for(const auto& raw:lines){const auto t=raw.trimmed();if(t.isEmpty())continue;const auto subnet=QHostAddress::parseSubnet(t);if(subnet.first.isNull()||subnet.second<0){if(error)*error=tr("Subnet non valida: %1").arg(t);return false;}out->append(QStringLiteral("%1/%2").arg(subnet.first.toString()).arg(subnet.second));}
- out->removeDuplicates();if(error)error->clear();return true;
+ out->removeDuplicates();if(out->size()>32){if(error)*error=tr("Puoi configurare al massimo 32 subnet per profilo.");return false;}if(error)error->clear();return true;
 }
 void InternetControlNetworkProfilesDialog::saveProfile(){
- const auto n=m_profileName->text().trimmed();if(n.isEmpty()){QMessageBox::warning(this,tr("Profilo"),tr("Inserisci il nome del laboratorio."));return;}
+ const auto n=m_profileName->text().trimmed();if(n.isEmpty() || n.contains(QStringLiteral("/")) || n.contains(QStringLiteral("\\\\"))){QMessageBox::warning(this,tr("Profilo"),tr("Inserisci un nome valido per il laboratorio."));return;}
  QStringList normalized;QString error;if(!validateSubnets(&normalized,&error)){QMessageBox::warning(this,tr("Subnet non valida"),error);return;}
  QSettings s(QSettings::IniFormat,QSettings::UserScope,QStringLiteral("VeyonPlus"),QStringLiteral("InternetControl"));s.beginGroup(QStringLiteral("Profiles/%1").arg(n));s.setValue(QStringLiteral("name"),n);s.setValue(QStringLiteral("subnets"),normalized);s.endGroup();s.sync();
  if(s.status()!=QSettings::NoError){QMessageBox::critical(this,tr("Profilo"),tr("Impossibile salvare il profilo."));return;}

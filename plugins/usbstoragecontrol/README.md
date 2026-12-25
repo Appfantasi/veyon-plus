@@ -55,5 +55,4 @@ and verify read/write access is actually denied after applying the policy.
 
 ## Current milestone
 
-Design and safety requirements only. No enforcement code or installable DLL is claimed
-until policy handling, Windows x64 build, Defender scan and lab tests are complete.
+Initial Windows implementation is present on this branch: the agent enumerates disk-drive devnodes, filters by USB bus type, disables only matching storage devnodes, records device instance IDs, and retries discovery while blocked. Unblock attempts to re-enable only the devices this plugin disabled. This is still a prototype: 500 ms polling is not an instantaneous insertion barrier; device-property detection and restoration behavior must be validated on real USBSTOR and UASP devices; domain-policy conflicts, build, Defender scan and lab tests remain pending. Do not deploy in production yet.

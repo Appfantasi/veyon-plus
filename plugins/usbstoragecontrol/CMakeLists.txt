@@ -9,5 +9,5 @@ if(WIN32)
 		USBStoragePolicy.cpp
 		USBStoragePolicy.h
 	)
-	target_link_libraries(usbstoragecontrol PRIVATE setupapi cfgmgr32)
+	target_link_libraries(usbstoragecontrol PRIVATE setupapi cfgmgr32 uuid)
 endif()

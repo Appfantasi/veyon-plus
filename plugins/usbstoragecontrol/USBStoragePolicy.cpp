@@ -32,15 +32,47 @@ QStringList disabledInstanceIds(QSettings& settings)
 						  QString::fromLatin1(DisabledDevicesKey)).toStringList();
 }
 
+bool hasUsbStorageAncestor(DEVINST deviceNode)
+{
+	// UASP disks can expose a SCSI disk devnode whose own bus-type property
+	// does not identify USB. Walk the PnP parent chain to find the physical
+	// USB device, but only for devnodes already enumerated in DiskDrive class.
+	DEVINST current = deviceNode;
+	for (unsigned int depth = 0; depth < 16; ++depth)
+	{
+		ULONG idLength = 0;
+		if (CM_Get_Device_ID_Size(&idLength, current, 0) == CR_SUCCESS && idLength > 0)
+		{
+			std::wstring id(static_cast<size_t>(idLength) + 1, L'\\0');
+			if (CM_Get_Device_IDW(current, id.data(), idLength + 1, 0) == CR_SUCCESS)
+			{
+				const auto instance = QString::fromWCharArray(id.c_str());
+				if (instance.startsWith(QStringLiteral("USBSTOR\\"), Qt::CaseInsensitive) ||
+					instance.startsWith(QStringLiteral("USB\\VID_"), Qt::CaseInsensitive))
+					return true;
+			}
+		}
+
+		DEVINST parent = 0;
+		if (CM_Get_Parent(&parent, current, 0) != CR_SUCCESS || parent == current)
+			break;
+		current = parent;
+	}
+	return false;
+}
+
 bool isUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
 {
 	DEVPROPTYPE propertyType = 0;
 	GUID busType{};
-	if (!SetupDiGetDevicePropertyW(deviceSet, &deviceInfo, &DEVPKEY_Device_BusTypeGuid,
-								   &propertyType, reinterpret_cast<PBYTE>(&busType),
-								   sizeof(busType), nullptr, 0))
-		return false;
-	return propertyType == DEVPROP_TYPE_GUID && IsEqualGUID(busType, GUID_BUS_TYPE_USB);
+	if (SetupDiGetDevicePropertyW(deviceSet, &deviceInfo, &DEVPKEY_Device_BusTypeGuid,
+								  &propertyType, reinterpret_cast<PBYTE>(&busType),
+								  sizeof(busType), nullptr, 0) &&
+		propertyType == DEVPROP_TYPE_GUID && IsEqualGUID(busType, GUID_BUS_TYPE_USB))
+		return true;
+
+	// Fallback for USBSTOR and UASP (USB-attached SCSI) parent chains.
+	return hasUsbStorageAncestor(deviceInfo.DevInst);
 }
 
 QString instanceId(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)

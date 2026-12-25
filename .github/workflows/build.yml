@@ -12,6 +12,8 @@ on:
       - feature/webcam-plugin-4.11.7.7
       - feature/webcam-windowcapture-wgc
       - feature/demo-native-system-audio
+      - feature/usb-storage-control
+      - feature/internet-control
 
 concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}
@@ -109,6 +111,7 @@ jobs:
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
+          VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
         run: .ci/windows/build.sh x86_64
 
       - name: Scan release files with Microsoft Defender
@@ -133,14 +136,22 @@ jobs:
           if (-not (Test-Path $mpCmdRun)) { throw 'Microsoft Defender MpCmdRun.exe non trovato: scansione obbligatoria non eseguibile.' }
 
           $installerFiles = @(Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*win*')
-          $pluginFiles = @(
+          $pluginPaths = @(
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\webcam.dll'),
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\classroomchat.dll'),
             (Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-plugin-dlls\demo.dll')
-          ) | ForEach-Object {
+          )
+          $extraPluginNames = @()
+          if (-not [string]::IsNullOrWhiteSpace($env:VEYON_PLUS_EXTRA_PLUGINS)) {
+            $extraPluginNames = @($env:VEYON_PLUS_EXTRA_PLUGINS -split '[,\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+          }
+          foreach ($pluginName in $extraPluginNames) {
+            $pluginPaths += Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$pluginName.dll"
+          }
+          $pluginFiles = @($pluginPaths | ForEach-Object {
             if (-not (Test-Path $_ -PathType Leaf)) { throw "Artefatto richiesto non trovato: $_" }
             Get-Item -LiteralPath $_
-          }
+          })
           $files = @($installerFiles) + @($pluginFiles)
           if ($files.Count -lt 4) { throw 'Non sono stati individuati installer e tutti i plugin DLL da analizzare.' }
 
@@ -180,7 +191,12 @@ jobs:
           $installer = Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*-win64-setup.exe' | Sort-Object Name | Select-Object -First 1
           if (-not $installer) { throw 'Installer Windows x64 non trovato.' }
           Copy-Item -LiteralPath $installer.FullName -Destination $packageRoot
-          foreach ($plugin in @('webcam.dll','classroomchat.dll','demo.dll')) {
+          $packagePlugins = @('webcam.dll','classroomchat.dll','demo.dll')
+          if (-not [string]::IsNullOrWhiteSpace($env:VEYON_PLUS_EXTRA_PLUGINS)) {
+            $extraPluginNames = @($env:VEYON_PLUS_EXTRA_PLUGINS -split '[,\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            foreach ($pluginName in $extraPluginNames) { $packagePlugins += "$pluginName.dll" }
+          }
+          foreach ($plugin in $packagePlugins) {
             $source = Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$plugin"
             if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Plugin mancante: $source" }
             Copy-Item -LiteralPath $source -Destination (Join-Path $packageRoot 'plugins')
@@ -192,6 +208,7 @@ jobs:
           Package contents:
           - Windows x64 installer
           - Standalone Webcam, Classroom Chat and native Demo plugins
+          - Branch-specific standalone plugin (USB Storage Control or Internet Control)
           - Microsoft Defender scan report
           - SHA256SUMS.txt with hashes for every package file except the manifest itself
 

@@ -15,5 +15,5 @@ if(WIN32)
 		InternetControlNetworkProfilesDialog.cpp
 		InternetControlNetworkProfilesDialog.h
 	)
-	target_link_libraries(internetcontrol PRIVATE fwpuclnt ws2_32 Qt::Network)
+	target_link_libraries(internetcontrol PRIVATE fwpuclnt ws2_32 Qt${QT_MAJOR_VERSION}::Network)
 endif()

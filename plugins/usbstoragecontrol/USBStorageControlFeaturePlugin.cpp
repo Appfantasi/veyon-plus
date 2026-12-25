@@ -24,17 +24,25 @@ USBStorageControlFeaturePlugin::USBStorageControlFeaturePlugin(QObject* parent) 
 	connect(&m_enforcementTimer, &QTimer::timeout, this,
 			&USBStorageControlFeaturePlugin::enforceWhileBlocked);
 	m_enforcementTimer.setInterval(500);
-	if (VeyonCore::component() == VeyonCore::Component::Service && USBStoragePolicy::isBlocked())
+	if (VeyonCore::component() == VeyonCore::Component::Worker)
 	{
-		USBStoragePolicy::enforceOnPresentDevices();
-		m_enforcementTimer.start();
+		if (USBStoragePolicy::isBlocked())
+		{
+			USBStoragePolicy::enforceOnPresentDevices();
+			m_enforcementTimer.start();
+		}
+		else if (!USBStoragePolicy::restoreDevicesDisabledByPlugin())
+			m_enforcementTimer.start();
 	}
 }
 
 void USBStorageControlFeaturePlugin::enforceWhileBlocked()
 {
 #ifdef _WIN32
-	USBStoragePolicy::enforceOnPresentDevices();
+	if (USBStoragePolicy::isBlocked())
+		USBStoragePolicy::enforceOnPresentDevices();
+	else if (USBStoragePolicy::restoreDevicesDisabledByPlugin())
+		m_enforcementTimer.stop();
 #endif
 }
 
@@ -46,8 +54,10 @@ bool USBStorageControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Ope
 	if (featureUid != m_feature.uid() || operation == Operation::Initialize)
 		return false;
 	const auto command = operation == Operation::Start ? Command::BlockStorage : Command::AllowStorage;
+	auto targetInterfaces = interfaces;
+	targetInterfaces.removeLocalHostInterfaces();
 	const FeatureMessage message{m_feature.uid(), command};
-	for (const auto& interface : interfaces)
+	for (const auto& interface : targetInterfaces)
 		interface->sendFeatureMessage(message);
 	return true;
 }

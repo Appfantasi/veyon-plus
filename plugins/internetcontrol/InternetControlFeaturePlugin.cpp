@@ -276,6 +276,10 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& se
 	// Keep the originating authenticated Master context so the Worker result can be
 	// routed back to the exact computer tile that initiated this operation.
 	m_pendingMasterContexts.insert(requestId, messageContext);
+	// Bound retained Master contexts even if the Worker never returns a reply.
+	QTimer::singleShot(30000, this, [this, requestId]() {
+		m_pendingMasterContexts.remove(requestId);
+	});
 	server.featureWorkerManager().sendMessageToManagedSystemWorker(message);
 	return true;
 }

@@ -41,7 +41,7 @@ or its state cannot be verified, leave networking unchanged and report an error.
 - Teacher panel: global and per-computer allow/block controls, trusted subnet settings,
   current state, last operation result.
 - Agent applies the request in its privileged service context; the server rejects unauthenticated senders and malformed request IDs/subnet counts.
-- The worker sends an applied/failed reply after the WFP transaction; the server records the last acknowledged state in system-scope settings (HKLM on Windows). This is an agent-side record, not yet a per-PC status display in Master.
+- The worker sends an applied/failed reply after the WFP transaction; the server records the last acknowledged state in system-scope settings (HKLM on Windows) and forwards the reply to the originating Master session. The Master shows per-computer status and changes a request to **Nessuna risposta** after 30 seconds without an acknowledgement. Pending server contexts are also expired after 30 seconds.
 - Default deny is not appropriate here: initial policy must remain Internet allowed.
 - Reconnect/restart must re-send the teacher's current desired state to connected agents.
 
@@ -65,4 +65,4 @@ The teacher action dialog includes a named laboratory profile editor. It support
 
 ## Current milestone
 
-Initial Windows WFP policy engine, service-worker command path, subnet calculator, local network discovery and named profile editor are present. The WFP policy allows loopback, RFC1918 IPv4, IPv4 link-local, IPv6 loopback, IPv6 unique-local, IPv6 link-local and up to 32 explicitly configured CIDR ranges. **Do not deploy or enable this prototype yet**: worker-to-server acknowledgement and system-scope result recording are now implemented, but Master-side per-PC acknowledgement display, restart-state reconciliation, recovery tooling, compile/build, Defender scan and real lab tests remain pending. The detected interface list must be reviewed manually before use; it can include VPN or unrelated networks.
+Initial Windows WFP policy engine, service-worker command path, subnet calculator, local network discovery and named profile editor are present. The WFP policy allows loopback, RFC1918 IPv4, IPv4 link-local, IPv6 loopback, IPv6 unique-local, IPv6 link-local and up to 32 explicitly configured CIDR ranges. Worker acknowledgements are recorded by the server and forwarded to the originating Master; the Master displays each computer's result and reports **Nessuna risposta** after 30 seconds. Late replies for superseded requests are ignored, and server-side pending contexts expire after 30 seconds. **Do not deploy or enable this prototype yet**: restart-state reconciliation, recovery tooling, compile/build, Defender scan and real lab tests remain pending. The detected interface list must be reviewed manually before use; it can include VPN or unrelated networks.

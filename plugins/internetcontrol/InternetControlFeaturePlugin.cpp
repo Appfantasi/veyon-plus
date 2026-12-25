@@ -13,6 +13,7 @@
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 #include <QAbstractItemView>
+#include <QTimer>
 
 #include "InternetControlSubnetCalculatorDialog.h"
 #include "InternetControlNetworkProfilesDialog.h"
@@ -92,12 +93,13 @@ bool InternetControlFeaturePlugin::controlFeature(Feature::Uid featureUid, Opera
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
 	FeatureMessage message{m_feature.uid(), command};
-	message.addArgument(1, QUuid::createUuid().toString(QUuid::WithoutBraces));
+	const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	message.addArgument(1, requestId);
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
 	{
-		updateMasterStatus(interface->computerName(), tr("In attesa"), tr("Richiesta inviata al PC studente."));
+		markMasterRequestPending(requestId, interface->computerName());
 		interface->sendFeatureMessage(message);
 	}
 	return true;
@@ -117,15 +119,29 @@ bool InternetControlFeaturePlugin::startFeature(VeyonMasterInterface& master, co
 	auto targetInterfaces = interfaces;
 	targetInterfaces.removeLocalHostInterfaces();
 	FeatureMessage message{m_feature.uid(), command};
-	message.addArgument(1, QUuid::createUuid().toString(QUuid::WithoutBraces));
+	const auto requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	message.addArgument(1, requestId);
 	if (command == Command::BlockInternet)
 		message.addArgument(0, trustedSubnets);
 	for (const auto& interface : targetInterfaces)
 	{
-		updateMasterStatus(interface->computerName(), tr("In attesa"), tr("Richiesta inviata al PC studente."));
+		markMasterRequestPending(requestId, interface->computerName());
 		interface->sendFeatureMessage(message);
 	}
 	return true;
+}
+
+void InternetControlFeaturePlugin::markMasterRequestPending(const QString& requestId, const QString& computerName)
+{
+	m_latestRequestByComputer.insert(computerName, requestId);
+	updateMasterStatus(computerName, tr("In attesa"), tr("Richiesta inviata al PC studente. Attendo conferma per 30 secondi."));
+	QTimer::singleShot(30000, this, [this, requestId, computerName]() {
+		if (m_latestRequestByComputer.value(computerName) != requestId)
+			return;
+		m_latestRequestByComputer.remove(computerName);
+		updateMasterStatus(computerName, tr("Nessuna risposta"),
+						  tr("Nessuna conferma entro 30 secondi. Verifica che il PC sia acceso e che i servizi Veyon siano attivi."));
+	});
 }
 
 void InternetControlFeaturePlugin::updateMasterStatus(const QString& computerName, const QString& status, const QString& details)
@@ -188,13 +204,20 @@ bool InternetControlFeaturePlugin::handleFeatureMessage(ComputerControlInterface
 	if (computerControlInterface.isNull())
 		return true;
 
+	const auto computerName = computerControlInterface->computerName();
+	const auto requestId = message.argument<QString>(1);
+	// Ignore late replies belonging to an older command for the same computer.
+	if (m_latestRequestByComputer.value(computerName) != requestId)
+		return true;
+	m_latestRequestByComputer.remove(computerName);
+
 	const bool applied = command == Command::PolicyApplied;
 	const bool blocked = message.argument<bool>(0);
 	const auto status = applied
 		? (blocked ? tr("Internet bloccato") : tr("Internet ripristinato"))
 		: tr("Operazione non riuscita");
 	const auto details = message.argument<QString>(2);
-	updateMasterStatus(computerControlInterface->computerName(), status,
+	updateMasterStatus(computerName, status,
 					   details.isEmpty() ? tr("Conferma ricevuta dal Worker.") : details);
 	return true;
 }

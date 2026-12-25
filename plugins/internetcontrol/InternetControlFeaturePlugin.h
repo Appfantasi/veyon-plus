@@ -44,10 +44,12 @@ public:
 
 private:
 	void updateMasterStatus(const QString& computerName, const QString& status, const QString& details);
+	void markMasterRequestPending(const QString& requestId, const QString& computerName);
 
 	const Feature m_feature;
 	const FeatureList m_features;
 	QHash<QUuid, MessageContext> m_pendingMasterContexts;
+	QHash<QString, QString> m_latestRequestByComputer;
 	QPointer<QDialog> m_statusDialog;
 	QPointer<QTableWidget> m_statusTable;
 };

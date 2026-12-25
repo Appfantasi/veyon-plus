@@ -41,7 +41,8 @@ and verify read/write access is actually denied after applying the policy.
 - Teacher panel: global and per-computer allow/block controls, per-PC state,
   last operation result, and domain-policy conflict warnings.
 - Agent applies the request in its privileged service context; validate sender and
-  message arguments and acknowledge the effective state.
+  message arguments and acknowledge the effective state. Master shows each PC result,
+  with a 30-second timeout for missing replies; server-side pending contexts also expire.
 - Reconnect/restart must re-send the teacher's current desired state to connected agents.
 
 ## Acceptance tests
@@ -55,4 +56,4 @@ and verify read/write access is actually denied after applying the policy.
 
 ## Current milestone
 
-Initial Windows implementation is present on this branch: the agent enumerates disk-drive devnodes, filters by USB bus type, disables only matching storage devnodes, records each device instance ID in system-scope settings before attempting to disable it, and retries discovery while blocked. If the disable call fails, it checks the resulting devnode state and removes an unneeded ownership record. Unblock attempts to re-enable only the devices this plugin disabled. This is still a prototype: 500 ms polling is not an instantaneous insertion barrier; device-property detection and restoration behavior must be validated on real USBSTOR and UASP devices; domain-policy conflicts, build, Defender scan and lab tests remain pending. Do not deploy in production yet.
+Initial Windows implementation is present on this branch: the agent enumerates disk-drive devnodes, filters by USB bus type, disables only matching storage devnodes, records each device instance ID in system-scope settings before attempting to disable it, and retries discovery while blocked. If the disable call fails, it checks the resulting devnode state and removes an unneeded ownership record. Unblock attempts to re-enable only the devices this plugin disabled. Teacher-side per-computer status and Worker acknowledgements are now implemented, including a 30-second no-response state. This is still a prototype: 500 ms polling is not an instantaneous insertion barrier; device-property detection and restoration behavior must be validated on real USBSTOR and UASP devices; domain-policy conflicts, build, Defender scan and lab tests remain pending. Do not deploy in production yet.

@@ -227,6 +227,9 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& 
 		return false;
 	if (!server.isMessageContextAuthorized(messageContext))
 		return true;
+	const auto requestedCommand = message.command<Command>();
+	if (requestedCommand != Command::BlockStorage && requestedCommand != Command::AllowStorage)
+		return true;
 
 	const auto requestId = QUuid(message.argument<QString>(0));
 	if (requestId.isNull())
@@ -269,7 +272,7 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& 
 	FeatureMessage reply{m_feature.uid(), success ? Command::PolicyApplied : Command::PolicyFailed};
 	reply.addArgument(0, blocked)
 		.addArgument(1, message.argument<QString>(0))
-		.addArgument(2, success ? QString() : QStringLiteral("windows-devnode-policy-failed"));
+		.addArgument(2, success ? QString() : QStringLiteral("windows-devnode-policy-failed; agent-will-retry"));
 	worker.sendFeatureMessageReply(reply);
 	return success;
 #endif

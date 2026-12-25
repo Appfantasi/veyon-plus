@@ -1,0 +1,61 @@
+# Internet Control (Veyon Plus)
+
+## Scope
+
+Standalone Windows x64 Veyon feature plugin: `internetcontrol.dll`.
+This plugin is developed only on `feature/internet-control` and must not modify
+Classroom Chat, Student Connect, Webcam, Demo, or Veyon's native file-transfer plugin.
+
+## Required behavior
+
+- Teacher can block/unblock all selected student computers or individual computers.
+- The teacher/master computer is never a target by default.
+- Preserve local-network communication required by Veyon, Classroom Chat and Student Connect.
+- Preserve access to explicitly configured school LAN networks and shared folders.
+- Persist the policy on the student PC and re-apply it after service/worker restart.
+- Default state is **Internet allowed**; no network changes on install or plugin load.
+- Show per-computer state and report failures; do not display success unless the agent confirms.
+- Provide a reliable emergency recovery path and automatic rollback if policy application fails.
+
+## Network policy design
+
+Do not implement this as a blanket outbound firewall block or by disabling the network
+adapter, DNS client, default gateway, or TCP/IP. Those approaches can break LAN access
+and remote management.
+
+The implementation must use a narrowly scoped Windows Filtering Platform (WFP)
+policy, or another Windows-supported filtering mechanism proven to distinguish
+Internet destinations from trusted LAN destinations. Trusted networks must be
+configurable as IPv4/IPv6 CIDRs; loopback, link-local, configured school subnets,
+and Veyon control traffic must remain reachable.
+
+Before enabling the feature, inspect the existing Windows Firewall/WFP configuration.
+Use uniquely named provider/filter identifiers, never delete or rewrite unrelated
+rules, and remove only rules owned by this plugin when unblocking/uninstalling.
+Policy changes must be transactional and reversible. If the filter cannot be applied
+or its state cannot be verified, leave networking unchanged and report an error.
+
+## Protocol and UI
+
+- Separate plugin UID and feature UID (do not reuse any existing UID).
+- Teacher panel: global and per-computer allow/block controls, trusted subnet settings,
+  current state, last operation result.
+- Agent applies the request in its privileged service context; validate sender and
+  message arguments and acknowledge the effective state.
+- Default deny is not appropriate here: initial policy must remain Internet allowed.
+- Reconnect/restart must re-send the teacher's current desired state to connected agents.
+
+## Acceptance tests
+
+1. Block public IPv4 and IPv6 destinations while retaining configured LAN, shares,
+   Veyon, Classroom Chat and Student Connect.
+2. Unblock restores Internet without changing unrelated firewall policy.
+3. Test selected computers, all computers, offline/reconnecting agents and service restart.
+4. Verify rollback/recovery after simulated WFP/API failure.
+5. Verify the teacher PC is never blocked accidentally.
+6. Verify existing firewall rules and native Veyon functionality are unchanged.
+
+## Current milestone
+
+Design and safety requirements only. No enforcement code or installable DLL is claimed
+until the WFP implementation, Windows x64 build, Defender scan and lab tests are complete.

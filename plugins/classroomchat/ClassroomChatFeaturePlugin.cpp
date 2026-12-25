@@ -4,7 +4,6 @@
 #include <utility>
 
 #include <QCoreApplication>
-#include <QDesktopServices>
 #include <QDateTime>
 #include <QDate>
 #include <QTimer>
@@ -12,7 +11,6 @@
 #include <QDebug>
 #include <QSysInfo>
 #include <QFile>
-#include <QFileInfo>
 #include <QFileDialog>
 #include <QApplication>
 #include <QAbstractItemView>
@@ -39,8 +37,6 @@
 #include <QPushButton>
 #include <QTextCursor>
 #include <QVBoxLayout>
-#include <QUrl>
-#include <QStandardPaths>
 
 #include "ClassroomChatFeaturePlugin.h"
 #include "FeatureWorkerManager.h"
@@ -170,6 +166,19 @@ void refreshClassroomChatRoster(QListWidget* roster,
 }
 
 
+void appendPlainText(QTextEdit* view, const QString& entry)
+{
+	if (view == nullptr)
+	{
+		return;
+	}
+
+	auto cursor = view->textCursor();
+	cursor.movePosition(QTextCursor::End);
+	cursor.insertText(entry + QLatin1Char('\n'));
+	view->setTextCursor(cursor);
+	view->ensureCursorVisible();
+}
 
 QString boundedMessage(const QString& text)
 {
@@ -253,9 +262,6 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 	for (auto it = savedHistories.cbegin(); it != savedHistories.cend(); ++it)
 	{
 		auto history = it.value().toStringList();
-		history.erase(std::remove_if(history.begin(), history.end(), [](const QString& line) {
-			return line.contains(QStringLiteral("RICHIESTA DI AIUTO"), Qt::CaseInsensitive);
-		}), history.end());
 		while (history.size() > 500)
 		{
 			history.removeFirst();
@@ -264,16 +270,11 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 	}
 
 	// Restore the teacher's help-request queue and its administrative statuses.
-	m_serverChatGloballyDisabled = false;
-	settings.remove(QStringLiteral("classroomChat/serverGlobalDisabled"));
-	m_serverStudentChatDisabled = false;
-	settings.remove(QStringLiteral("classroomChat/serverStudentChatDisabled"));
-	m_serverStudentWritingBlocked = false;
-	settings.remove(QStringLiteral("classroomChat/serverStudentWritingBlocked"));
-	m_serverStudentRepliesBlocked = false;
-	settings.remove(QStringLiteral("classroomChat/serverStudentRepliesBlocked"));
-	m_serverTeacherMessagesBlocked = false;
-	settings.remove(QStringLiteral("classroomChat/serverTeacherMessagesBlocked"));
+	m_serverChatGloballyDisabled = settings.value(QStringLiteral("classroomChat/serverGlobalDisabled"), false).toBool();
+	m_serverStudentChatDisabled = settings.value(QStringLiteral("classroomChat/serverStudentChatDisabled"), false).toBool();
+	m_serverStudentWritingBlocked = settings.value(QStringLiteral("classroomChat/serverStudentWritingBlocked"), false).toBool();
+	m_serverStudentRepliesBlocked = settings.value(QStringLiteral("classroomChat/serverStudentRepliesBlocked"), false).toBool();
+	m_serverTeacherMessagesBlocked = settings.value(QStringLiteral("classroomChat/serverTeacherMessagesBlocked"), false).toBool();
 	const auto savedHelpRequests = settings.value(QStringLiteral("classroomChat/masterHelpRequests")).toMap();
 	for (auto it = savedHelpRequests.cbegin(); it != savedHelpRequests.cend(); ++it)
 	{
@@ -342,18 +343,6 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 			m_serverHelpRequestStatuses.insert(requestId, status);
 		}
 	}
-	m_masterHelpRequestDetails.clear();
-	m_masterHelpRequestStatuses.clear();
-	m_pendingHelpRequests.clear();
-	m_pendingHelpRequestIds.clear();
-	m_serverHelpRequestStatuses.clear();
-	m_studentHelpRequestIds.clear();
-	settings.remove(QStringLiteral("classroomChat/masterHelpRequests"));
-	settings.remove(QStringLiteral("classroomChat/serverPendingHelpQueue"));
-	settings.remove(QStringLiteral("classroomChat/serverActiveHelpRequestIds"));
-	settings.remove(QStringLiteral("classroomChat/serverHelpRequestStatuses"));
-	settings.remove(studentHelpRequestIdsSettingsKey());
-	settings.sync();
 }
 
 
@@ -410,21 +399,19 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterClosedComputers.clear();
 	m_masterComputerInterfaces = computerControlInterfaces;
 	QSettings masterSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	m_masterChatGloballyDisabled = false;
-	m_masterStudentChatDisabled.clear();
-	m_masterStudentWritingBlocked.clear();
-	m_masterStudentRepliesBlocked.clear();
-	m_masterTeacherMessagesBlocked.clear();
-	masterSettings.remove(QStringLiteral("classroomChat/masterGlobalDisabled"));
-	masterSettings.remove(QStringLiteral("classroomChat/masterStudentChatDisabled"));
-	masterSettings.remove(QStringLiteral("classroomChat/masterStudentWritingBlocked"));
-	masterSettings.remove(QStringLiteral("classroomChat/masterStudentRepliesBlocked"));
-	masterSettings.remove(QStringLiteral("classroomChat/masterTeacherMessagesBlocked"));
-	m_masterSuspendedComputers.clear();
-	m_masterClosedComputers.clear();
-	masterSettings.remove(QStringLiteral("classroomChat/masterSuspendedComputers"));
-	masterSettings.remove(QStringLiteral("classroomChat/masterClosedComputers"));
-	masterSettings.sync();
+	m_masterChatGloballyDisabled = masterSettings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), false).toBool();
+	const auto disabledStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentChatDisabled")).toStringList();
+	const auto blockedStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentWritingBlocked")).toStringList();
+	const auto blockedReplyStudents = masterSettings.value(QStringLiteral("classroomChat/masterStudentRepliesBlocked")).toStringList();
+	const auto blockedTeacherMessageStudents = masterSettings.value(QStringLiteral("classroomChat/masterTeacherMessagesBlocked")).toStringList();
+	m_masterStudentChatDisabled = QSet<QString>(disabledStudents.cbegin(), disabledStudents.cend());
+	m_masterStudentWritingBlocked = QSet<QString>(blockedStudents.cbegin(), blockedStudents.cend());
+	m_masterStudentRepliesBlocked = QSet<QString>(blockedReplyStudents.cbegin(), blockedReplyStudents.cend());
+	m_masterTeacherMessagesBlocked = QSet<QString>(blockedTeacherMessageStudents.cbegin(), blockedTeacherMessageStudents.cend());
+	const auto suspendedStudents = masterSettings.value(QStringLiteral("classroomChat/masterSuspendedComputers")).toStringList();
+	const auto closedStudents = masterSettings.value(QStringLiteral("classroomChat/masterClosedComputers")).toStringList();
+	m_masterSuspendedComputers = QSet<QString>(suspendedStudents.cbegin(), suspendedStudents.cend());
+	m_masterClosedComputers = QSet<QString>(closedStudents.cbegin(), closedStudents.cend());
 	auto dialog = new TeacherChatDialog(master.mainWindow());
 	dialog->setWindowTitle(tr("Veyon Plus - Classroom Chat"));
 	dialog->setMinimumSize(520, 360);
@@ -467,8 +454,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto resetStudentPermissionsButton = new QPushButton(tr("Ripristina autorizzazioni selezionati"), dialog);
 	auto closeSelectedButton = new QPushButton(tr("Chiudi selezionati"), dialog);
 	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
-	pauseSelectedButton->hide(); resumeSelectedButton->hide();
-	closeSelectedButton->hide(); reopenSelectedButton->hide();
 	rosterControls->addWidget(pauseSelectedButton);
 	rosterControls->addWidget(resumeSelectedButton);
 	rosterControls->addWidget(closeSelectedButton);
@@ -486,11 +471,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	studentReplyControls->addWidget(blockTeacherMessagesButton);
 	studentReplyControls->addWidget(unblockTeacherMessagesButton);
 	studentReplyControls->addWidget(resetStudentPermissionsButton);
-	disableStudentChatButton->hide(); enableStudentChatButton->hide();
-	blockStudentWritingButton->hide(); unblockStudentWritingButton->hide();
-	blockStudentRepliesButton->hide(); unblockStudentRepliesButton->hide();
-	blockTeacherMessagesButton->hide(); unblockTeacherMessagesButton->hide();
-	resetStudentPermissionsButton->hide();
 	layout->addLayout(studentReplyControls);
 	layout->addLayout(studentAdminControls);
 
@@ -521,7 +501,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	globalChatControls->addWidget(disableClassChatButton);
 	globalChatControls->addWidget(enableClassChatButton);
 	globalChatControls->addStretch(1);
-	disableClassChatButton->hide(); enableClassChatButton->hide();
 	layout->addLayout(globalChatControls);
 
 	auto historyFilterLayout = new QHBoxLayout;
@@ -538,32 +517,16 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	historyFilterLayout->addWidget(clearHistoryFiltersButton);
 	layout->addLayout(historyFilterLayout);
 
-	auto transcriptControls = new QHBoxLayout;
-	auto clearTranscriptButton = new QPushButton(tr("Pulisci finestra"), dialog);
-	clearTranscriptButton->setToolTip(tr("Nasconde i messaggi visualizzati senza eliminare la cronologia salvata."));
-	auto showHistoryButton = new QPushButton(tr("Cronologia per questa chat"), dialog);
-	showHistoryButton->setToolTip(tr("Mostra di nuovo tutta la cronologia salvata dello studente selezionato."));
-	transcriptControls->addWidget(clearTranscriptButton);
-	transcriptControls->addWidget(showHistoryButton);
-	transcriptControls->addStretch(1);
-	layout->addLayout(transcriptControls);
-
 	auto conversationLayout = new QHBoxLayout;
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
 	conversationLayout->addWidget(transcript, 1);
 
 	auto helpLayout = new QVBoxLayout;
-	auto helpTitle = new QLabel(tr("Richieste di aiuto"), dialog);
-	helpLayout->addWidget(helpTitle);
+	helpLayout->addWidget(new QLabel(tr("Richieste di aiuto"), dialog));
 	auto helpQueue = new QListWidget(dialog);
 	helpQueue->setMinimumWidth(190);
 	helpLayout->addWidget(helpQueue, 1);
-	helpLayout->addWidget(new QLabel(tr("Trasferimenti file"), dialog));
-	auto attachmentMonitor = new QListWidget(dialog);
-	attachmentMonitor->setMinimumWidth(210);
-	attachmentMonitor->setMinimumHeight(100);
-	helpLayout->addWidget(attachmentMonitor, 1);
 	auto takeHelpButton = new QPushButton(tr("Prendi in carico"), dialog);
 	auto resolveHelpButton = new QPushButton(tr("Segna risolta"), dialog);
 	auto reopenHelpButton = new QPushButton(tr("Rimetti in attesa"), dialog);
@@ -572,9 +535,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	helpLayout->addWidget(resolveHelpButton);
 	helpLayout->addWidget(reopenHelpButton);
 	helpLayout->addWidget(removeHelpButton);
-	helpTitle->hide(); helpQueue->hide();
-	takeHelpButton->hide(); resolveHelpButton->hide();
-	reopenHelpButton->hide(); removeHelpButton->hide();
 	conversationLayout->addLayout(helpLayout);
 	layout->addLayout(conversationLayout, 1);
 
@@ -583,14 +543,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	input->setMaxLength(MaximumMessageLength);
 	input->setPlaceholderText(tr("Scrivi un messaggio..."));
 	auto sendButton = new QPushButton(tr("Invia"), dialog);
-	auto attachmentButton = new QPushButton(tr("Allega"), dialog);
-	attachmentButton->setToolTip(tr("Invia un file al PC studente o ai PC selezionati"));
-	auto openAttachmentFolderButton = new QPushButton(tr("Apri cartella file"), dialog);
-	openAttachmentFolderButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirOpenIcon));
-	openAttachmentFolderButton->setEnabled(true);
 	inputLayout->addWidget(input, 1);
-	inputLayout->addWidget(attachmentButton);
-	inputLayout->addWidget(openAttachmentFolderButton);
 	inputLayout->addWidget(sendButton);
 	layout->addLayout(inputLayout);
 
@@ -599,8 +552,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto resumeButton = new QPushButton(tr("Riprendi chat"), dialog);
 	auto closeButton = new QPushButton(tr("Chiudi chat"), dialog);
 	auto reopenButton = new QPushButton(tr("Riapri chat"), dialog);
-	pauseButton->hide(); resumeButton->hide();
-	closeButton->hide(); reopenButton->hide();
 	conversationControls->addWidget(pauseButton);
 	conversationControls->addWidget(resumeButton);
 	conversationControls->addWidget(closeButton);
@@ -616,13 +567,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterTranscript = transcript;
 	m_masterHistorySearch = historySearch;
 	m_masterHistoryDate = historyDate;
-	m_masterClearTranscriptButton = clearTranscriptButton;
-	m_masterShowHistoryButton = showHistoryButton;
 	m_masterHelpQueue = helpQueue;
-	m_masterAttachmentMonitor = attachmentMonitor;
 	m_masterInput = input;
 	m_masterSendButton = sendButton;
-	m_masterOpenAttachmentFolderButton = openAttachmentFolderButton;
 	m_masterPauseButton = pauseButton;
 	m_masterResumeButton = resumeButton;
 	m_masterCloseButton = closeButton;
@@ -632,11 +579,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterEnableClassChatButton = enableClassChatButton;
 	m_masterEnableClassChatButton->setEnabled(m_masterChatGloballyDisabled);
 	m_masterDisableClassChatButton->setEnabled(m_masterChatGloballyDisabled == false);
-	auto attachmentMonitorTimer = new QTimer(this);
-	connect(attachmentMonitorTimer, &QTimer::timeout, this, &ClassroomChatFeaturePlugin::refreshAttachmentMonitor);
-	attachmentMonitorTimer->start(1000);
-	m_masterAttachmentMonitorTimer = attachmentMonitorTimer;
-	refreshAttachmentMonitor();
 
 	connect(disableClassChatButton, &QPushButton::clicked, this, [this]() {
 		if (QMessageBox::question(m_masterDialog, tr("Disattiva chat per la classe"),
@@ -836,19 +778,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	});
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
-	connect(attachmentButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherAttachment);
-	connect(openAttachmentFolderButton, &QPushButton::clicked, this, [this]() {
-		auto directory = m_masterLastReceivedAttachmentDirectory;
-		if (!QFileInfo(directory).isDir())
-		{
-			const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-			directory = QDir(documents).filePath(QStringLiteral("Veyon Plus/Classroom Chat/Student submissions"));
-		}
-		if (!directory.isEmpty() && QDir().mkpath(directory))
-		{
-			QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
-		}
-	});
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);
 	connect(pauseButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(true); });
 	connect(resumeButton, &QPushButton::clicked, this, [this]() { setMasterConversationSuspended(false); });
@@ -908,59 +837,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		}
 		QMessageBox::information(m_masterDialog, tr("Esportazione completata"),
 			tr("Esportate %1 conversazioni e %2 messaggi.").arg(conversations.size()).arg(totalMessages));
-	});
-	connect(clearTranscriptButton, &QPushButton::clicked, this, [this, historySearch, historyDate]() {
-		if (m_masterStudentSelector == nullptr || m_masterTranscript == nullptr)
-		{
-			return;
-		}
-		const auto computerName = m_masterStudentSelector->currentData().toString();
-		if (computerName == QStringLiteral("__all_selected__"))
-		{
-			// Clear the aggregate class view, including startup/system notices, without deleting saved history.
-			m_masterLiveTranscriptsAfterClear.insert(QStringLiteral("__system__"), QStringList{});
-			for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
-			{
-				if (it.key() != QStringLiteral("__system__"))
-				{
-					m_masterLiveTranscriptsAfterClear.insert(it.key(), QStringList{});
-				}
-			}
-		}
-		else if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
-		{
-			return;
-		}
-		else
-		{
-			// This is a view-only operation: do not touch QSettings or the saved transcript.
-			m_masterLiveTranscriptsAfterClear.insert(computerName, QStringList{});
-		}
-		historySearch->clear();
-		historyDate->clear();
-		refreshMasterTranscript();
-	});
-	connect(showHistoryButton, &QPushButton::clicked, this, [this, historySearch, historyDate]() {
-		if (m_masterStudentSelector == nullptr)
-		{
-			return;
-		}
-		const auto computerName = m_masterStudentSelector->currentData().toString();
-		if (computerName == QStringLiteral("__all_selected__"))
-		{
-			m_masterLiveTranscriptsAfterClear.clear();
-		}
-		else if (computerName.isEmpty() || computerName.startsWith(QStringLiteral("__")))
-		{
-			return;
-		}
-		else
-		{
-			m_masterLiveTranscriptsAfterClear.remove(computerName);
-		}
-		historySearch->clear();
-		historyDate->clear();
-		refreshMasterTranscript();
 	});
 	connect(studentSelector, qOverload<int>(&QComboBox::currentIndexChanged),
 			this, [this](int) { refreshMasterTranscript(); });
@@ -1069,14 +945,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			}
 			if (controlInterface && !conversationId.isNull())
 			{
-				auto actionMessage = FeatureMessage{m_chatFeature.uid(), command};
-				actionMessage.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::Sender, QStringLiteral("Docente"));
-				if (command == Command::PauseConversation)
-				{
-					actionMessage.addArgument(Argument::Status, QStringLiteral("MANUAL"));
-				}
-				controlInterface->sendFeatureMessage(actionMessage);
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
+					.addArgument(Argument::ConversationId, conversationId)
+					.addArgument(Argument::Sender, QStringLiteral("Docente")));
 			}
 
 			if (command == Command::CloseConversation)
@@ -1506,8 +1377,18 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		item->setToolTip(request.second);
 	}
 	connect(dialog, &QDialog::finished, this, [this](int) {
-		// Closing the teacher window must not terminate student conversations.
-		// Only the explicit "Chiudi selezionati" action sends CloseConversation.
+		for (auto it = m_masterConversationIds.cbegin(); it != m_masterConversationIds.cend(); ++it)
+		{
+			for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			{
+				if (controlInterface && controlInterface->computerName() == it.key())
+				{
+					controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+																	.addArgument(Argument::ConversationId, it.value()));
+					break;
+				}
+			}
+		}
 		m_masterDialog = nullptr;
 		m_masterTranscript = nullptr;
 		m_masterInput = nullptr;
@@ -1558,7 +1439,32 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::OpenConversation}
 				.addArgument(Argument::ConversationId, conversationId)
 				.addArgument(Argument::Sender, QStringLiteral("Docente")));
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterStudentChatDisabled.contains(computerName) ? Command::DisableStudentChat : Command::EnableStudentChat}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterStudentWritingBlocked.contains(computerName) ? Command::BlockStudentWriting : Command::UnblockStudentWriting}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterStudentRepliesBlocked.contains(computerName) ? Command::BlockStudentReplies : Command::UnblockStudentReplies}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
+		controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
+			m_masterTeacherMessagesBlocked.contains(computerName) ? Command::BlockTeacherMessages : Command::UnblockTeacherMessages}
+			.addArgument(Argument::Status, QStringLiteral("REQUEST")));
 
+			if (m_masterClosedComputers.contains(computerName))
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::CloseConversation}
+					.addArgument(Argument::ConversationId, conversationId));
+			}
+			else if (m_masterSuspendedComputers.contains(computerName))
+			{
+				controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::PauseConversation}
+					.addArgument(Argument::ConversationId, conversationId));
+			}
 		};
 
 		connect(controlInterface.data(), &ComputerControlInterface::stateChanged, dialog, synchronizeStudent);
@@ -1588,208 +1494,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	return true;
 }
 
-
-void ClassroomChatFeaturePlugin::sendTeacherAttachment()
-{
-	if (m_masterChatGloballyDisabled || m_masterStudentSelector == nullptr || m_masterDialog == nullptr)
-	{
-		return;
-	}
-	const auto path = QFileDialog::getOpenFileName(m_masterDialog, tr("Seleziona allegato da inviare"), QString(), tr("File grafica e Adobe (*.psd *.psb *.ai *.ait *.eps *.indd *.indt *.idml *.prproj *.aep *.aepx *.pdf *.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp *.svg *.raw *.dng);;Tutti i file (*.*)"));
-	if (path.isEmpty())
-	{
-		return;
-	}
-
-	QStringList targets;
-	const auto selection = m_masterStudentSelector->currentData().toString();
-	if (selection == QStringLiteral("__roster_selected__"))
-	{
-		if (m_masterRoster == nullptr) return;
-		for (const auto* item : m_masterRoster->selectedItems())
-		{
-			if (item) targets.append(item->data(Qt::UserRole).toString());
-		}
-	}
-	else if (selection == QStringLiteral("__all_selected__"))
-	{
-		targets = m_masterConversationIds.keys();
-	}
-	else if (!selection.isEmpty())
-	{
-		targets.append(selection);
-	}
-
-	targets.removeDuplicates();
-	QStringList eligible;
-	for (const auto& computerName : std::as_const(targets))
-	{
-		const auto conversationId = m_masterConversationIds.value(computerName);
-		const bool connected = std::any_of(m_masterComputerInterfaces.cbegin(),
-			m_masterComputerInterfaces.cend(), [&computerName](const auto& ci) {
-				return ci && ci->computerName() == computerName;
-			});
-		if (connected && !conversationId.isNull() &&
-			!m_masterStudentChatDisabled.contains(computerName) &&
-			!m_masterTeacherMessagesBlocked.contains(computerName) &&
-			!m_masterSuspendedComputers.contains(computerName) &&
-			!m_masterClosedComputers.contains(computerName))
-		{
-			eligible.append(computerName);
-		}
-	}
-	if (eligible.isEmpty())
-	{
-		QMessageBox::information(m_masterDialog, tr("Invio allegato"),
-			tr("Nessun PC selezionato ha una chat attiva e autorizzata a ricevere file."));
-		return;
-	}
-	if (eligible.size() > 1 &&
-		QMessageBox::question(m_masterDialog, tr("Conferma invio allegato"),
-			tr("Inviare il file selezionato a %1 PC?").arg(eligible.size()),
-			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
-	{
-		return;
-	}
-
-	int started = 0;
-	for (const auto& computerName : std::as_const(eligible))
-	{
-		auto sender = std::make_shared<ClassroomChatAttachmentSender>();
-		if (!sender->open(path))
-		{
-			QMessageBox::warning(m_masterDialog, tr("Allegato non valido"), sender->errorString());
-			break;
-		}
-		const auto transferId = QUuid::createUuid();
-		const auto conversationId = m_masterConversationIds.value(computerName);
-		m_masterAttachmentSenders.insert(transferId, sender);
-		m_masterAttachmentComputers.insert(transferId, computerName);
-		m_masterAttachmentConversations.insert(transferId, conversationId);
-		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
-		m_masterAttachmentLastChunkSent.remove(transferId);
-
-		FeatureMessage offer{m_chatFeature.uid(), Command::TeacherAttachmentOffer};
-		offer.addArgument(Argument::ConversationId, conversationId)
-			.addArgument(Argument::TransferId, transferId)
-			.addArgument(Argument::FileName, sender->fileName())
-			.addArgument(Argument::FileSize, sender->fileSize())
-			.addArgument(Argument::Sha256, sender->sha256());
-		for (const auto& ci : std::as_const(m_masterComputerInterfaces))
-		{
-			if (ci && ci->computerName() == computerName)
-			{
-				ci->sendFeatureMessage(offer);
-				appendMasterMessage(computerName, tr("Allegato"),
-					tr("Offerta inviata: %1 (%2 byte). In attesa di accettazione.")
-						.arg(sender->fileName()).arg(sender->fileSize()));
-				++started;
-				break;
-			}
-		}
-		QTimer::singleShot(120000, this, [this, transferId, computerName]() {
-			if (m_masterAttachmentSenders.contains(transferId) && !m_masterAcceptedAttachmentTransfers.contains(transferId))
-			{
-				for (const auto& ci : std::as_const(m_masterComputerInterfaces))
-				{
-					if (ci && ci->computerName() == computerName)
-					{
-						ci->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentCancel}
-							.addArgument(Argument::ConversationId, m_masterAttachmentConversations.value(transferId))
-							.addArgument(Argument::TransferId, transferId));
-						break;
-					}
-				}
-				m_masterAcceptedAttachmentTransfers.remove(transferId);
-				m_masterAttachmentSenders.remove(transferId);
-				m_masterAttachmentComputers.remove(transferId);
-				m_masterAttachmentConversations.remove(transferId);
-				appendMasterMessage(computerName, tr("Allegato"), tr("Trasferimento scaduto."));
-			}
-		});
-	}
-	if (started == 0)
-	{
-		QMessageBox::warning(m_masterDialog, tr("Invio allegato"), tr("Non è stato possibile avviare alcun trasferimento."));
-	}
-}
-
-void ClassroomChatFeaturePlugin::sendNextTeacherAttachmentChunk(const QUuid& transferId)
-{
-	const auto sender = m_masterAttachmentSenders.value(transferId);
-	const auto computerName = m_masterAttachmentComputers.value(transferId);
-	const auto conversationId = m_masterAttachmentConversations.value(transferId);
-	if (!sender || computerName.isEmpty() || conversationId.isNull())
-	{
-		return;
-	}
-	ComputerControlInterface::Pointer target;
-	for (const auto& ci : std::as_const(m_masterComputerInterfaces))
-	{
-		if (ci && ci->computerName() == computerName) { target = ci; break; }
-	}
-	if (!target)
-	{
-		m_masterAcceptedAttachmentTransfers.remove(transferId);
-		m_masterAttachmentSenders.remove(transferId);
-		m_masterAttachmentComputers.remove(transferId);
-		m_masterAttachmentConversations.remove(transferId);
-		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
-		m_masterAttachmentLastChunkSent.remove(transferId);
-		appendMasterMessage(computerName, tr("Allegato"), tr("PC non più connesso: trasferimento interrotto."));
-		return;
-	}
-	QByteArray data;
-	quint32 chunkIndex = 0;
-	bool lastChunk = false;
-	if (!sender->readNextChunk(&data, &chunkIndex, &lastChunk))
-	{
-		target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentCancel}
-			.addArgument(Argument::ConversationId, conversationId)
-			.addArgument(Argument::TransferId, transferId));
-		appendMasterMessage(computerName, tr("Allegato"),
-			tr("Errore durante la lettura del file: %1").arg(sender->errorString()));
-		m_masterAcceptedAttachmentTransfers.remove(transferId);
-		m_masterAttachmentSenders.remove(transferId);
-		m_masterAttachmentComputers.remove(transferId);
-		m_masterAttachmentConversations.remove(transferId);
-		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
-		m_masterAttachmentLastChunkSent.remove(transferId);
-		return;
-	}
-	m_masterAttachmentAwaitingChunkAcks.insert(transferId, chunkIndex);
-	if (lastChunk) m_masterAttachmentLastChunkSent.insert(transferId);
-	target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentChunk}
-		.addArgument(Argument::ConversationId, conversationId)
-		.addArgument(Argument::TransferId, transferId)
-		.addArgument(Argument::ChunkIndex, static_cast<int>(chunkIndex))
-		.addArgument(Argument::Data, data));
-	QTimer::singleShot(30000, this, [this, transferId, chunkIndex, computerName, conversationId]() {
-		if (!m_masterAttachmentAwaitingChunkAcks.contains(transferId) ||
-			m_masterAttachmentAwaitingChunkAcks.value(transferId) != chunkIndex)
-		{
-			return;
-		}
-		for (const auto& ci : std::as_const(m_masterComputerInterfaces))
-		{
-			if (ci && ci->computerName() == computerName)
-			{
-				ci->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentCancel}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::TransferId, transferId));
-				break;
-			}
-		}
-		m_masterAcceptedAttachmentTransfers.remove(transferId);
-		m_masterAttachmentSenders.remove(transferId);
-		m_masterAttachmentComputers.remove(transferId);
-		m_masterAttachmentConversations.remove(transferId);
-		m_masterAttachmentAwaitingChunkAcks.remove(transferId);
-		m_masterAttachmentLastChunkSent.remove(transferId);
-		m_acceptedTeacherAttachmentTransfers.remove(transferId);
-		appendMasterMessage(computerName, tr("Allegato"), tr("Trasferimento interrotto: nessuna conferma ricevuta entro 30 secondi."));
-	});
-}
 
 void ClassroomChatFeaturePlugin::sendTeacherMessage()
 {
@@ -1950,12 +1654,13 @@ void ClassroomChatFeaturePlugin::sendTeacherMessageToComputer(const QString& com
 
 		controlInterface->sendFeatureMessage(message);
 		m_pendingDeliveryReceipts.insert(messageId, computerName);
-		appendMasterMessage(computerName, tr("Docente"), text, messageId, QStringLiteral("S"));
+		appendMasterMessage(computerName, tr("Docente"), text);
+		appendMasterMessage(computerName, tr("Consegna"), tr("Inviato"));
 		QTimer::singleShot(15000, this, [this, messageId, computerName]() {
 			if (m_pendingDeliveryReceipts.value(messageId) == computerName)
 			{
 				m_pendingDeliveryReceipts.remove(messageId);
-				updateMasterMessageDeliveryStatus(computerName, messageId, QStringLiteral("F"));
+				appendMasterMessage(computerName, tr("Consegna"), tr("Non consegnato (nessuna conferma)"));
 			}
 		});
 		break;
@@ -1979,9 +1684,27 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 
 	if (m_studentConversationId.isNull())
 	{
-		// A normal chat message must never be silently converted into a help request.
-		// Help requests are sent only by the dedicated help button.
-		appendStudentMessage(tr("Sistema"), tr("La chat si sta collegando al docente. Riprova tra poco."));
+		const auto requestId = QUuid::createUuid();
+		FeatureMessage helpRequest{m_chatFeature.uid(), Command::StudentHelpRequest};
+		helpRequest.addArgument(Argument::Text, text)
+			.addArgument(Argument::Sender, QStringLiteral("Studente"))
+			.addArgument(Argument::RequestId, requestId);
+		m_studentHelpRequestIds.insert(requestId);
+		if (persistStudentHelpRequestIds() == false)
+		{
+			m_studentHelpRequestIds.remove(requestId);
+			return;
+		}
+		if (m_worker->sendFeatureMessageReply(helpRequest))
+		{
+			appendStudentMessage(tr("Richiesta di aiuto inviata"), text);
+			m_studentInput->clear();
+		}
+		else
+		{
+			removeStudentHelpRequestId(requestId);
+			appendStudentMessage(tr("Sistema"), tr("Impossibile inviare la richiesta di aiuto. Riprova."));
+		}
 		return;
 	}
 
@@ -1997,191 +1720,21 @@ void ClassroomChatFeaturePlugin::sendStudentMessage()
 		.addArgument(Argument::Text, text)
 		.addArgument(Argument::Sender, QStringLiteral("Studente"));
 
-	const bool queuedForDelivery = m_worker->sendFeatureMessageReply(reply);
-	qWarning() << "ClassroomChat STUDENT_TEXT_SEND" << m_studentConversationId << messageId << queuedForDelivery;
-	if (!queuedForDelivery)
-	{
-		appendStudentMessage(tr("Consegna"), tr("Non consegnato: il servizio chat non ha accettato il messaggio."));
-		return;
-	}
-
+	if (m_worker->sendFeatureMessageReply(reply))
 	{
 		m_pendingStudentDeliveryReceipts.insert(messageId);
-		appendStudentMessage(tr("Tu"), text, messageId, QStringLiteral("S"));
+		appendStudentMessage(tr("Tu"), text);
+		appendStudentMessage(tr("Consegna"), tr("Inviato"));
 		m_studentInput->clear();
 		QTimer::singleShot(15000, this, [this, messageId]() {
 			if (m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
-				updateStudentMessageDeliveryStatus(messageId, QStringLiteral("F"));
+			{
+				appendStudentMessage(tr("Consegna"), tr("Non consegnato (nessuna conferma)"));
+			}
 		});
 	}
 }
 
-
-
-void ClassroomChatFeaturePlugin::sendStudentAttachment()
-{
-	if (m_worker == nullptr || m_studentConversationId.isNull() || m_studentConversationSuspended ||
-		m_studentChatGloballyDisabled || m_studentChatIndividuallyDisabled || m_studentWritingBlocked || m_studentRepliesBlocked) return;
-	const auto path = QFileDialog::getOpenFileName(m_studentDialog, tr("Invia allegato al docente"), QString(), tr("File grafica e Adobe (*.psd *.psb *.ai *.ait *.eps *.indd *.indt *.idml *.prproj *.aep *.aepx *.pdf *.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp *.svg *.raw *.dng);;Tutti i file (*.*)"));
-	if (path.isEmpty()) return;
-	auto sender = std::make_shared<ClassroomChatAttachmentSender>();
-	if (!sender->open(path))
-	{
-		QMessageBox::warning(m_studentDialog, tr("Allegato non valido"), sender->errorString());
-		return;
-	}
-	if (m_studentAttachmentSenders.size() >= MaximumActiveAttachmentTransfers)
-	{
-		QMessageBox::information(m_studentDialog, tr("Invio allegato"), tr("Sono già attivi due trasferimenti. Attendi il completamento."));
-		return;
-	}
-	const auto transferId = QUuid::createUuid();
-	m_studentAttachmentSenders.insert(transferId, sender);
-	FeatureMessage offer{m_chatFeature.uid(), Command::StudentAttachmentOffer};
-	offer.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId)
-		.addArgument(Argument::FileName, sender->fileName()).addArgument(Argument::FileSize, sender->fileSize())
-		.addArgument(Argument::Sha256, sender->sha256());
-	if (!m_worker->sendFeatureMessageReply(offer))
-	{
-		m_studentAcceptedAttachmentTransfers.remove(transferId);
-		m_studentAttachmentSenders.remove(transferId);
-		appendStudentMessage(tr("Allegato"), tr("Impossibile inviare la richiesta al docente."));
-		return;
-	}
-	appendStudentMessage(tr("Allegato"), tr("Richiesta inviata al docente: %1 (%2 byte). Resta in attesa finché non viene accettata.").arg(sender->fileName()).arg(sender->fileSize()));
-	QTimer::singleShot(4 * 60 * 60 * 1000, this, [this, transferId]() {
-		if (m_studentAttachmentSenders.contains(transferId) && !m_studentAcceptedAttachmentTransfers.contains(transferId))
-		{
-			if (m_worker) m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentCancel}
-				.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId));
-			m_studentAcceptedAttachmentTransfers.remove(transferId);
-			m_studentAttachmentSenders.remove(transferId);
-			m_studentAttachmentAwaitingChunkAcks.remove(transferId);
-			m_studentAttachmentLastChunkSent.remove(transferId);
-			appendStudentMessage(tr("Allegato"), tr("Richiesta scaduta: il docente non ha potuto avviare la ricezione entro quattro ore."));
-		}
-	});
-}
-
-void ClassroomChatFeaturePlugin::startNextQueuedStudentAttachment()
-{
-	while (m_masterStudentAttachmentComputers.size() < MaximumActiveAttachmentTransfers &&
-		m_masterStudentAttachmentQueue.isEmpty() == false)
-	{
-		const auto transferId = m_masterStudentAttachmentQueue.takeFirst();
-		const auto offerIt = m_masterQueuedStudentAttachmentOffers.find(transferId);
-		if (offerIt == m_masterQueuedStudentAttachmentOffers.end())
-		{
-			continue;
-		}
-		const auto offer = FeatureMessage(offerIt.value());
-		m_masterQueuedStudentAttachmentOffers.erase(offerIt);
-		const auto computerName = m_masterQueuedStudentAttachmentComputers.take(transferId);
-		const auto conversationId = offer.argument(Argument::ConversationId).toUuid();
-
-		ComputerControlInterface::Pointer target;
-		for (const auto& ci : std::as_const(m_masterComputerInterfaces))
-		{
-			if (ci && ci->computerName() == computerName)
-			{
-				target = ci;
-				break;
-			}
-		}
-		const bool allowed = target && !conversationId.isNull() &&
-			m_masterConversationIds.value(computerName) == conversationId &&
-			!m_masterChatGloballyDisabled &&
-			!m_masterStudentChatDisabled.contains(computerName) &&
-			!m_masterStudentWritingBlocked.contains(computerName) &&
-			!m_masterStudentRepliesBlocked.contains(computerName) &&
-			!m_masterSuspendedComputers.contains(computerName) &&
-			!m_masterClosedComputers.contains(computerName);
-		if (!allowed)
-		{
-			if (target)
-			{
-				target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::TransferId, transferId)
-					.addArgument(Argument::Status, QStringLiteral("UNAVAILABLE")));
-			}
-			appendMasterMessage(computerName, tr("Allegato studente"),
-				tr("Richiesta in coda rimossa: PC non disponibile o autorizzazioni revocate."));
-			continue;
-		}
-
-		const auto result = m_masterAttachmentReceiver.begin(transferId,
-			offer.argument(Argument::FileName).toString(),
-			offer.argument(Argument::FileSize).toLongLong(),
-			offer.argument(Argument::Sha256).toByteArray(),
-			ClassroomChatAttachmentReceiver::Destination::StudentSubmissions, computerName);
-		if (result != ClassroomChatAttachmentReceiver::Result::Success)
-		{
-			target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
-				.addArgument(Argument::ConversationId, conversationId)
-				.addArgument(Argument::TransferId, transferId)
-				.addArgument(Argument::Status, QStringLiteral("RECEIVE_ERROR")));
-			appendMasterMessage(computerName, tr("Allegato studente"),
-				tr("Richiesta rifiutata: impossibile preparare la ricezione."));
-			continue;
-		}
-
-		m_masterStudentAttachmentComputers.insert(transferId, computerName);
-		target->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentAccept}
-			.addArgument(Argument::ConversationId, conversationId)
-			.addArgument(Argument::TransferId, transferId)
-			.addArgument(Argument::Status, QStringLiteral("ACCEPTED")));
-		appendMasterMessage(computerName, tr("Allegato studente"),
-			tr("Ricezione avviata: %1 (%2 byte).")
-				.arg(offer.argument(Argument::FileName).toString())
-				.arg(offer.argument(Argument::FileSize).toLongLong()));
-	}
-}
-
-
-void ClassroomChatFeaturePlugin::sendNextStudentAttachmentChunk(const QUuid& transferId)
-{
-	const auto sender = m_studentAttachmentSenders.value(transferId);
-	if (!sender || !m_worker || m_studentConversationId.isNull() || m_studentConversationSuspended ||
-		m_studentChatGloballyDisabled || m_studentChatIndividuallyDisabled || m_studentWritingBlocked || m_studentRepliesBlocked) return;
-	QByteArray data;
-	quint32 chunkIndex = 0;
-	bool lastChunk = false;
-	if (!sender->readNextChunk(&data, &chunkIndex, &lastChunk))
-	{
-		m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentCancel}
-			.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId));
-		m_studentAcceptedAttachmentTransfers.remove(transferId);
-		m_studentAttachmentSenders.remove(transferId);
-		m_studentAttachmentAwaitingChunkAcks.remove(transferId);
-		m_studentAttachmentLastChunkSent.remove(transferId);
-		appendStudentMessage(tr("Allegato"), tr("Errore di lettura: %1").arg(sender->errorString()));
-		return;
-	}
-	m_studentAttachmentAwaitingChunkAcks.insert(transferId, chunkIndex);
-	if (lastChunk) m_studentAttachmentLastChunkSent.insert(transferId);
-	m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentChunk}
-		.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId)
-		.addArgument(Argument::ChunkIndex, static_cast<int>(chunkIndex)).addArgument(Argument::Data, data));
-	QTimer::singleShot(30000, this, [this, transferId, chunkIndex]() {
-		if (!m_studentAttachmentAwaitingChunkAcks.contains(transferId) ||
-			m_studentAttachmentAwaitingChunkAcks.value(transferId) != chunkIndex)
-		{
-			return;
-		}
-		if (m_worker)
-		{
-			m_worker->sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentCancel}
-				.addArgument(Argument::ConversationId, m_studentConversationId)
-				.addArgument(Argument::TransferId, transferId));
-		}
-		m_studentAcceptedAttachmentTransfers.remove(transferId);
-		m_studentAttachmentSenders.remove(transferId);
-		m_studentAttachmentAwaitingChunkAcks.remove(transferId);
-		m_studentAttachmentLastChunkSent.remove(transferId);
-		appendStudentMessage(tr("Allegato"), tr("Trasferimento interrotto: nessuna conferma ricevuta entro 30 secondi."));
-	});
-}
 
 void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 {
@@ -2221,153 +1774,14 @@ void ClassroomChatFeaturePlugin::sendStudentHelpRequest()
 }
 
 
-void ClassroomChatFeaturePlugin::refreshAttachmentMonitor()
-{
-	if (m_masterAttachmentMonitor == nullptr)
-	{
-		return;
-	}
-
-	const auto now = QDateTime::currentMSecsSinceEpoch();
-	QSet<QUuid> visibleTransfers;
-	m_masterAttachmentMonitor->clear();
-
-	const auto formatBytes = [](qint64 bytes) {
-		const double value = static_cast<double>(qMax<qint64>(0, bytes));
-		if (value >= 1024.0 * 1024.0 * 1024.0)
-			return QStringLiteral("%1 GB").arg(value / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
-		if (value >= 1024.0 * 1024.0)
-			return QStringLiteral("%1 MB").arg(value / (1024.0 * 1024.0), 0, 'f', 1);
-		if (value >= 1024.0)
-			return QStringLiteral("%1 KB").arg(value / 1024.0, 0, 'f', 0);
-		return QStringLiteral("%1 B").arg(static_cast<qint64>(value));
-	};
-	const auto formatDuration = [](qint64 seconds) {
-		seconds = qMax<qint64>(0, seconds);
-		const auto hours = seconds / 3600;
-		const auto minutes = (seconds % 3600) / 60;
-		const auto remainder = seconds % 60;
-		return hours > 0
-			? QStringLiteral("%1:%2:%3").arg(hours, 2, 10, QLatin1Char('0')).arg(minutes, 2, 10, QLatin1Char('0')).arg(remainder, 2, 10, QLatin1Char('0'))
-			: QStringLiteral("%1:%2").arg(minutes, 2, 10, QLatin1Char('0')).arg(remainder, 2, 10, QLatin1Char('0'));
-	};
-	const auto addActiveRow = [this, now, &visibleTransfers, &formatBytes, &formatDuration]
-		(const QUuid& transferId, const QString& computerName, const QString& fileName, qint64 bytes, qint64 total) {
-		if (transferId.isNull() || total <= 0 || bytes < 0)
-		{
-			return;
-		}
-		visibleTransfers.insert(transferId);
-		auto sample = m_masterAttachmentProgressSamples.value(transferId);
-		if (sample.timestampMs > 0 && now > sample.timestampMs && bytes >= sample.bytes)
-		{
-			const auto elapsedMs = now - sample.timestampMs;
-			sample.bytesPerSecond = static_cast<double>(bytes - sample.bytes) * 1000.0 / static_cast<double>(elapsedMs);
-		}
-		else if (sample.timestampMs == 0)
-		{
-			sample.bytesPerSecond = 0.0;
-		}
-		sample.bytes = bytes;
-		sample.timestampMs = now;
-		m_masterAttachmentProgressSamples.insert(transferId, sample);
-
-		const auto percent = qBound(0, static_cast<int>((static_cast<double>(bytes) * 100.0) / static_cast<double>(total)), 100);
-		const auto speed = sample.bytesPerSecond;
-		const auto speedText = speed >= 1024.0 * 1024.0
-			? QStringLiteral("%1 MB/s").arg(speed / (1024.0 * 1024.0), 0, 'f', 2)
-			: QStringLiteral("%1 KB/s").arg(speed / 1024.0, 0, 'f', 0);
-		const auto etaText = speed > 1.0
-			? formatDuration(static_cast<qint64>((total - bytes) / speed))
-			: QStringLiteral("—");
-		const auto displayName = fileName.isEmpty() ? tr("allegato") : fileName;
-		m_masterAttachmentMonitor->addItem(
-			QStringLiteral("%1 · %2\n%3% · %4 / %5\n%6 · ETA %7")
-				.arg(computerName, displayName)
-				.arg(percent)
-				.arg(formatBytes(bytes), formatBytes(total))
-				.arg(speedText, etaText));
-	};
-
-	for (auto it = m_masterAttachmentSenders.cbegin(); it != m_masterAttachmentSenders.cend(); ++it)
-	{
-		const auto sender = it.value();
-		if (sender)
-		{
-			addActiveRow(it.key(), tr("Invio → %1").arg(m_masterAttachmentComputers.value(it.key())),
-				sender->fileName(), sender->bytesRead(), sender->fileSize());
-		}
-	}
-	for (auto it = m_masterStudentAttachmentComputers.cbegin(); it != m_masterStudentAttachmentComputers.cend(); ++it)
-	{
-		const auto transferId = it.key();
-		addActiveRow(transferId, tr("Ricezione ← %1").arg(it.value()), QString(),
-			m_masterAttachmentReceiver.receivedSize(transferId),
-			m_masterAttachmentReceiver.expectedSize(transferId));
-	}
-
-	for (int index = 0; index < m_masterStudentAttachmentQueue.size(); ++index)
-	{
-		const auto transferId = m_masterStudentAttachmentQueue.at(index);
-		const auto offerIt = m_masterQueuedStudentAttachmentOffers.constFind(transferId);
-		if (offerIt == m_masterQueuedStudentAttachmentOffers.cend())
-		{
-			continue;
-		}
-		visibleTransfers.insert(transferId);
-		const auto computerName = m_masterQueuedStudentAttachmentComputers.value(transferId);
-		const auto fileName = offerIt.value().argument(Argument::FileName).toString();
-		const auto total = offerIt.value().argument(Argument::FileSize).toLongLong();
-		m_masterAttachmentMonitor->addItem(
-			tr("IN CODA #%1 · %2\n%3 · %4")
-				.arg(index + 1).arg(computerName, fileName, formatBytes(total)));
-	}
-
-	for (auto it = m_masterAttachmentProgressSamples.begin(); it != m_masterAttachmentProgressSamples.end();)
-	{
-		if (!visibleTransfers.contains(it.key()))
-			it = m_masterAttachmentProgressSamples.erase(it);
-		else
-			++it;
-	}
-
-	if (m_masterAttachmentMonitor->count() == 0)
-	{
-		m_masterAttachmentMonitor->addItem(tr("Nessun trasferimento attivo o in coda."));
-	}
-}
-
-
-void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender,
-													 const QString& text, const QUuid& deliveryMessageId,
-													 const QString& deliveryStatus)
+void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName, const QString& sender, const QString& text)
 {
 	auto& history = m_masterStudentTranscripts[computerName];
 	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-	auto line = QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text);
-	if (!deliveryMessageId.isNull() &&
-		(deliveryStatus == QStringLiteral("S") || deliveryStatus == QStringLiteral("R") ||
-		 deliveryStatus == QStringLiteral("F")))
-	{
-		line += QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:%2")
-			.arg(deliveryMessageId.toString(QUuid::WithoutBraces), deliveryStatus);
-	}
-	history.append(line);
+	history.append(QStringLiteral("[%1] [%2] %3").arg(timestamp, sender, text));
 	while (history.size() > 500)
 	{
 		history.removeFirst();
-	}
-
-	// Once the teacher clears a chat window, keep only subsequent live entries
-	// visible there. The complete transcript above remains persisted unchanged.
-	if (m_masterLiveTranscriptsAfterClear.contains(computerName))
-	{
-		auto& visibleMessages = m_masterLiveTranscriptsAfterClear[computerName];
-		visibleMessages.append(history.last());
-		while (visibleMessages.size() > 500)
-		{
-			visibleMessages.removeFirst();
-		}
 	}
 
 	// Persist each computer's transcript independently; never store connection
@@ -2388,57 +1802,6 @@ void ClassroomChatFeaturePlugin::appendMasterMessage(const QString& computerName
 }
 
 
-void ClassroomChatFeaturePlugin::updateMasterMessageDeliveryStatus(const QString& computerName,
-																	const QUuid& messageId,
-																	const QString& deliveryStatus)
-{
-	if (computerName.isEmpty() || messageId.isNull() ||
-		(deliveryStatus != QStringLiteral("R") && deliveryStatus != QStringLiteral("F")))
-	{
-		return;
-	}
-
-	const auto marker = QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:")
-		.arg(messageId.toString(QUuid::WithoutBraces));
-	bool changed = false;
-	auto updateLines = [&marker, &deliveryStatus, &changed](QStringList& lines) {
-		for (auto& line : lines)
-		{
-			const auto markerPosition = line.indexOf(marker);
-			if (markerPosition >= 0)
-			{
-				line = line.left(markerPosition) + marker + deliveryStatus;
-				changed = true;
-			}
-		}
-	};
-
-	updateLines(m_masterStudentTranscripts[computerName]);
-	if (m_masterLiveTranscriptsAfterClear.contains(computerName))
-	{
-		updateLines(m_masterLiveTranscriptsAfterClear[computerName]);
-	}
-	if (!changed)
-	{
-		return;
-	}
-
-	QVariantMap savedHistories;
-	for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
-	{
-		savedHistories.insert(it.key(), it.value());
-	}
-	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	settings.setValue(QStringLiteral("classroomChat/masterHistory"), savedHistories);
-	settings.sync();
-	if (settings.status() != QSettings::NoError)
-	{
-		qWarning() << "Classroom Chat: unable to persist delivery indicator state.";
-	}
-	refreshMasterTranscript();
-}
-
-
 void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 {
 	if (m_masterTranscript == nullptr)
@@ -2451,51 +1814,21 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	QStringList lines;
 	if (selectedComputer == QStringLiteral("__all_selected__") || selectedComputer.isEmpty())
 	{
-		// The class view is a single chronological stream. Keep each student's
-		// messages tagged with the originating computer so no conversation is
-		// hidden inside a separate block at the bottom of the transcript.
-		lines.append(m_masterLiveTranscriptsAfterClear.contains(QStringLiteral("__system__"))
-			? m_masterLiveTranscriptsAfterClear.value(QStringLiteral("__system__"))
-			: m_masterStudentTranscripts.value(QStringLiteral("__system__")));
-		QList<QPair<QString, QString>> aggregateEntries;
+		const auto systemHistory = m_masterStudentTranscripts.value(QStringLiteral("__system__"));
+		lines.append(systemHistory);
 		for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
 		{
 			if (it.key() == QStringLiteral("__system__") || it.value().isEmpty())
 			{
 				continue;
 			}
-			const auto visibleEntries = m_masterLiveTranscriptsAfterClear.contains(it.key())
-				? m_masterLiveTranscriptsAfterClear.value(it.key()) : it.value();
-			for (const auto& entry : visibleEntries)
-			{
-				if (entry.startsWith(QLatin1Char('[')) && entry.size() >= 21)
-				{
-					const auto timestamp = entry.mid(1, 19);
-					aggregateEntries.append(qMakePair(timestamp,
-						QStringLiteral("%1 [%2]%3").arg(entry.left(21), it.key(), entry.mid(21))));
-				}
-				else
-				{
-					aggregateEntries.append(qMakePair(QString(), QStringLiteral("[%1] %2").arg(it.key(), entry)));
-				}
-			}
-		}
-		std::stable_sort(aggregateEntries.begin(), aggregateEntries.end(),
-			[](const QPair<QString, QString>& left, const QPair<QString, QString>& right) {
-				if (left.first.isEmpty()) return false;
-				if (right.first.isEmpty()) return true;
-				return left.first < right.first;
-			});
-		for (const auto& entry : std::as_const(aggregateEntries))
-		{
-			lines.append(entry.second);
+			lines.append(QStringLiteral("===== %1 =====").arg(it.key()));
+			lines.append(it.value());
 		}
 	}
 	else
 	{
-		lines = m_masterLiveTranscriptsAfterClear.contains(selectedComputer)
-			? m_masterLiveTranscriptsAfterClear.value(selectedComputer)
-			: m_masterStudentTranscripts.value(selectedComputer);
+		lines = m_masterStudentTranscripts.value(selectedComputer);
 	}
 	const auto searchText = m_masterHistorySearch ? m_masterHistorySearch->text().trimmed() : QString();
 	const auto dateText = m_masterHistoryDate ? m_masterHistoryDate->text().trimmed() : QString();
@@ -2573,49 +1906,7 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 		}
 		lines = filteredLines;
 	}
-	QStringList htmlLines;
-	const QString deliveryMarkerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
-	for (const auto& line : std::as_const(lines))
-	{
-		// Hide the old standalone delivery rows from transcripts saved by earlier builds.
-		if (line.contains(QStringLiteral("RICHIESTA DI AIUTO"), Qt::CaseInsensitive) ||
-			line.contains(QStringLiteral("] [Consegna] Inviato")) ||
-			line.contains(QStringLiteral("] [Consegna] Ricevuto")))
-		{
-			continue;
-		}
-
-		const auto markerPosition = line.indexOf(deliveryMarkerPrefix);
-		const auto visibleText = markerPosition >= 0 ? line.left(markerPosition) : line;
-		auto htmlLine = visibleText.toHtmlEscaped();
-		if (markerPosition >= 0)
-		{
-			const auto markerData = line.mid(markerPosition + deliveryMarkerPrefix.size());
-			const auto status = markerData.section(QLatin1Char(':'), 1, 1);
-			if (status == QStringLiteral("S"))
-			{
-				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>")
-					.arg(tr("Inviato"));
-			}
-			else if (status == QStringLiteral("R"))
-			{
-				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>")
-					.arg(tr("Inviato"));
-				htmlLine += QStringLiteral("<span title='%1' style='color:#2EAD62;font-size:10pt;'>●</span>")
-					.arg(tr("Ricevuto"));
-			}
-			else if (status == QStringLiteral("F"))
-			{
-				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>")
-					.arg(tr("Inviato"));
-				htmlLine += QStringLiteral("<span title='%1' style='color:#D64545;font-size:10pt;'>●</span>")
-					.arg(tr("Non consegnato"));
-			}
-		}
-		htmlLines.append(htmlLine);
-	}
-	m_masterTranscript->setHtml(htmlLines.join(QStringLiteral("<br/>")));
-	m_masterTranscript->setToolTip(tr("Pallino blu: messaggio inviato. Pallino verde: messaggio ricevuto dallo studente."));
+	m_masterTranscript->setPlainText(lines.join(QLatin1Char('\n')));
 	m_masterTranscript->moveCursor(QTextCursor::End);
 
 	const bool broadcastSelected = selectedComputer == QStringLiteral("__all_selected__");
@@ -2690,34 +1981,6 @@ void ClassroomChatFeaturePlugin::refreshMasterTranscript()
 	{
 		m_masterExportButton->setEnabled(singleStudentSelected && m_masterStudentTranscripts.value(selectedComputer).isEmpty() == false);
 	}
-	if (m_masterClearTranscriptButton)
-	{
-		m_masterClearTranscriptButton->setEnabled(singleStudentSelected || broadcastSelected);
-	}
-	if (m_masterShowHistoryButton)
-	{
-		bool hasClearedHistory = false;
-		bool hasSavedHistory = false;
-		if (broadcastSelected)
-		{
-			hasClearedHistory = !m_masterLiveTranscriptsAfterClear.isEmpty();
-			for (auto it = m_masterStudentTranscripts.cbegin(); it != m_masterStudentTranscripts.cend(); ++it)
-			{
-				if (it.key() != QStringLiteral("__system__") && !it.value().isEmpty())
-				{
-					hasSavedHistory = true;
-					break;
-				}
-			}
-		}
-		else if (singleStudentSelected)
-		{
-			hasClearedHistory = m_masterLiveTranscriptsAfterClear.contains(selectedComputer);
-			hasSavedHistory = !m_masterStudentTranscripts.value(selectedComputer).isEmpty();
-		}
-		m_masterShowHistoryButton->setEnabled((singleStudentSelected || broadcastSelected) &&
-			(hasClearedHistory || hasSavedHistory));
-	}
 }
 
 
@@ -2768,17 +2031,7 @@ void ClassroomChatFeaturePlugin::exportMasterTranscript()
 		tr("Esportata il: %1").arg(exportedAt),
 		QString()
 	};
-	auto exportedHistory = history;
-	const auto deliveryMarkerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
-	for (auto& line : exportedHistory)
-	{
-		const auto markerPosition = line.indexOf(deliveryMarkerPrefix);
-		if (markerPosition >= 0)
-		{
-			line.truncate(markerPosition);
-		}
-	}
-	document.append(exportedHistory);
+	document.append(history);
 	if (file.write(document.join(QLatin1Char('\n')).toUtf8()) < 0)
 	{
 		QMessageBox::warning(m_masterDialog, tr("Esportazione non riuscita"),
@@ -2847,8 +2100,7 @@ void ClassroomChatFeaturePlugin::setMasterConversationSuspended(bool suspended)
 		{
 			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(),
 				suspended ? Command::PauseConversation : Command::ResumeConversation}
-				.addArgument(Argument::ConversationId, conversationId)
-				.addArgument(Argument::Status, QStringLiteral("MANUAL")));
+				.addArgument(Argument::ConversationId, conversationId));
 			break;
 		}
 	}
@@ -2958,6 +2210,7 @@ bool ClassroomChatFeaturePlugin::addMasterHelpRequest(const QString& computerNam
 		item->setData(Qt::UserRole + 2, tr("IN ATTESA"));
 		item->setToolTip(text);
 	}
+	appendMasterMessage(computerName, tr("RICHIESTA DI AIUTO"), text);
 	m_masterHelpRequestStatuses.insert(requestId, tr("IN ATTESA"));
 	return persistMasterHelpRequests();
 }
@@ -3074,87 +2327,24 @@ bool ClassroomChatFeaturePlugin::persistStudentHelpRequestIds()
 }
 
 
-void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, const QString& text,
-													 const QUuid& deliveryMessageId, const QString& deliveryStatus)
+void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, const QString& text)
 {
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 	auto history = settings.value(studentHistorySettingsKey()).toStringList();
 	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-	auto entry = formatChatHistoryEntry(timestamp, sender, text);
-	if (!deliveryMessageId.isNull() && (deliveryStatus == QStringLiteral("S") ||
-		deliveryStatus == QStringLiteral("R") || deliveryStatus == QStringLiteral("F")))
-		entry += QChar(0x1e) + QStringLiteral("CCDELIVERY:%1:%2").arg(deliveryMessageId.toString(QUuid::WithoutBraces), deliveryStatus);
+	const auto entry = formatChatHistoryEntry(timestamp, sender, text);
 	history.append(entry);
 	while (history.size() > 500)
 	{
 		history.removeFirst();
-		if (m_studentTranscriptHiddenHistoryEntries > 0)
-		{
-			--m_studentTranscriptHiddenHistoryEntries;
-		}
 	}
 	settings.setValue(studentHistorySettingsKey(), history);
 	settings.sync();
-	if (settings.status() != QSettings::NoError) qWarning() << "Classroom Chat: unable to persist student transcript settings.";
-	refreshStudentTranscript();
-}
-
-
-void ClassroomChatFeaturePlugin::refreshStudentTranscript()
-{
-	if (m_studentTranscript == nullptr) return;
-	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	const auto history = settings.value(studentHistorySettingsKey()).toStringList();
-	const QString markerPrefix = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:");
-	QStringList htmlLines;
-	const int firstVisibleEntry = qBound(0, m_studentTranscriptHiddenHistoryEntries, history.size());
-	for (int historyIndex = firstVisibleEntry; historyIndex < history.size(); ++historyIndex)
+	if (settings.status() != QSettings::NoError)
 	{
-		const auto& line = history.at(historyIndex);
-		if (line.contains(QStringLiteral("Richiesta di aiuto inviata"), Qt::CaseInsensitive) ||
-			line.contains(QStringLiteral("] [Consegna] Inviato")) ||
-			line.contains(QStringLiteral("] [Consegna] Ricevuto dal docente")) ||
-			line.contains(QStringLiteral("] [Consegna] Non consegnato"))) continue;
-		const auto markerPosition = line.indexOf(markerPrefix);
-		const auto visibleText = markerPosition >= 0 ? line.left(markerPosition) : line;
-		auto htmlLine = visibleText.toHtmlEscaped();
-		if (markerPosition >= 0)
-		{
-			const auto markerData = line.mid(markerPosition + markerPrefix.size());
-			const auto status = markerData.section(QLatin1Char(':'), 1, 1);
-			if (status == QStringLiteral("S") || status == QStringLiteral("R") || status == QStringLiteral("F"))
-				htmlLine += QStringLiteral(" <span title='%1' style='color:#1E88E5;font-size:10pt;'>●</span>").arg(tr("Inviato"));
-			if (status == QStringLiteral("R"))
-				htmlLine += QStringLiteral("<span title='%1' style='color:#2EAD62;font-size:10pt;'>●</span>").arg(tr("Ricevuto dal docente"));
-			else if (status == QStringLiteral("F"))
-				htmlLine += QStringLiteral("<span title='%1' style='color:#D64545;font-size:10pt;'>●</span>").arg(tr("Non consegnato"));
-		}
-		htmlLines.append(htmlLine);
+		qWarning() << "Classroom Chat: unable to persist student transcript settings.";
 	}
-	m_studentTranscript->setHtml(htmlLines.join(QStringLiteral("<br/>")));
-	m_studentTranscript->setToolTip(tr("Pallino blu: messaggio inviato. Pallino verde: messaggio ricevuto."));
-	m_studentTranscript->moveCursor(QTextCursor::End);
-}
-
-
-void ClassroomChatFeaturePlugin::updateStudentMessageDeliveryStatus(const QUuid& messageId, const QString& deliveryStatus)
-{
-	if (messageId.isNull() || (deliveryStatus != QStringLiteral("R") && deliveryStatus != QStringLiteral("F"))) return;
-	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	auto history = settings.value(studentHistorySettingsKey()).toStringList();
-	const QString marker = QString(QChar(0x1e)) + QStringLiteral("CCDELIVERY:%1:").arg(messageId.toString(QUuid::WithoutBraces));
-	bool changed = false;
-	for (auto& line : history)
-	{
-		const auto position = line.indexOf(marker);
-		if (position >= 0) { line = line.left(position) + marker + deliveryStatus; changed = true; }
-	}
-	if (changed)
-	{
-		settings.setValue(studentHistorySettingsKey(), history);
-		settings.sync();
-		refreshStudentTranscript();
-	}
+	appendPlainText(m_studentTranscript, entry);
 }
 
 
@@ -3173,16 +2363,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
 
 	auto layout = new QVBoxLayout(dialog);
-	layout->addWidget(new QLabel(tr("Chat sempre attiva con il docente."), dialog));
-	auto transcriptControls = new QHBoxLayout;
-	auto clearTranscriptButton = new QPushButton(tr("Pulisci finestra"), dialog);
-	clearTranscriptButton->setToolTip(tr("Nasconde i messaggi visualizzati senza eliminare la cronologia salvata."));
-	auto showHistoryButton = new QPushButton(tr("Visualizza cronologia"), dialog);
-	showHistoryButton->setToolTip(tr("Mostra nuovamente tutti i messaggi salvati della conversazione."));
-	transcriptControls->addWidget(clearTranscriptButton);
-	transcriptControls->addWidget(showHistoryButton);
-	transcriptControls->addStretch(1);
-	layout->addLayout(transcriptControls);
+	layout->addWidget(new QLabel(tr("Chat con il docente - puoi chiedere aiuto in qualsiasi momento."), dialog));
 	auto transcript = new QTextEdit(dialog);
 	transcript->setReadOnly(true);
 	layout->addWidget(transcript, 1);
@@ -3192,44 +2373,20 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	input->setMaxLength(MaximumMessageLength);
 	input->setPlaceholderText(tr("Scrivi al docente..."));
 	auto sendButton = new QPushButton(tr("Invia"), dialog);
-	auto attachButton = new QPushButton(tr("Allega"), dialog);
-	auto openFolderButton = new QPushButton(tr("Apri cartella file"), dialog);
-	openFolderButton->setIcon(QApplication::style()->standardIcon(QStyle::SP_DirOpenIcon));
-	openFolderButton->setEnabled(true);
 	auto helpButton = new QPushButton(tr("Chiedi aiuto"), dialog);
-	helpButton->hide();
 	m_studentHelpButton = helpButton;
-	m_studentAttachButton = attachButton;
 	inputLayout->addWidget(input, 1);
 	inputLayout->addWidget(sendButton);
-	inputLayout->addWidget(attachButton);
-	inputLayout->addWidget(openFolderButton);
 	inputLayout->addWidget(helpButton);
 	layout->addLayout(inputLayout);
 
 	m_studentDialog = dialog;
 	m_studentTranscript = transcript;
-	connect(clearTranscriptButton, &QPushButton::clicked, this, [this]() {
-		if (m_studentTranscript == nullptr) return;
-		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-		const auto history = settings.value(studentHistorySettingsKey()).toStringList();
-		// View-only clear: preserve the complete saved history and hide its current entries.
-		m_studentTranscriptHiddenHistoryEntries = history.size();
-		m_studentTranscript->clear();
-	});
-	connect(showHistoryButton, &QPushButton::clicked, this, [this]() {
-		if (m_studentTranscript == nullptr) return;
-		// Restore the complete saved transcript without changing persistent history.
-		m_studentTranscriptHiddenHistoryEntries = 0;
-		refreshStudentTranscript();
-	});
 	m_studentInput = input;
 	m_studentSendButton = sendButton;
 	m_studentHelpButton = helpButton;
-	m_studentOpenAttachmentFolderButton = openFolderButton;
 	sendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false);
 	helpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
-	attachButton->setEnabled(m_worker != nullptr && !m_studentConversationId.isNull() && !m_studentConversationSuspended && !m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled && !m_studentWritingBlocked && !m_studentRepliesBlocked);
 	input->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 
 	// Restore a transcript scoped to this student PC and Windows account.
@@ -3256,24 +2413,13 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 	}
 	if (savedStudentHistory.isEmpty() == false)
 	{
-		refreshStudentTranscript();
+		m_studentTranscript->setPlainText(savedStudentHistory.join(QLatin1Char('\n')));
+		m_studentTranscript->moveCursor(QTextCursor::End);
 	}
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
 	connect(input, &QLineEdit::returnPressed, this, &ClassroomChatFeaturePlugin::sendStudentMessage);
-	connect(attachButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentAttachment);
-	connect(openFolderButton, &QPushButton::clicked, this, [this]() {
-		auto directory = m_studentLastReceivedAttachmentDirectory;
-		if (!QFileInfo(directory).isDir())
-		{
-			const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-			directory = QDir(documents).filePath(QStringLiteral("Veyon Plus/Classroom Chat/Incoming teacher files"));
-		}
-		if (!directory.isEmpty() && QDir().mkpath(directory))
-		{
-			QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
-		}
-	});
+	connect(helpButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendStudentHelpRequest);
 	// Keep one chat window for the entire worker session. Closing the window
 	// hides it without ending the conversation or destroying its transcript.
 	if (m_studentTrayIcon == nullptr)
@@ -3331,7 +2477,7 @@ void ClassroomChatFeaturePlugin::showStudentDialog()
 		trayIcon->show();
 	}
 
-	appendStudentMessage(tr("Sistema"), tr("Chat disponibile. Puoi inviare messaggi e allegati al docente."));
+	appendStudentMessage(tr("Sistema"), tr("Chat disponibile. Puoi inviare un messaggio o chiedere aiuto."));
 	dialog->show();
 }
 
@@ -3346,186 +2492,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 
 	const auto computerName = computerControlInterface ? computerControlInterface->computerName() : tr("Studente");
 	const auto command = message.command<Command>();
-	if (command == Command::StudentHelpRequest)
-	{
-		return true;
-	}
 
-	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
-	{
-		qWarning() << "ClassroomChat MASTER_RX" << static_cast<int>(command)
-			<< message.argument(Argument::ConversationId).toUuid()
-			<< message.argument(Argument::TransferId).toUuid();
-	}
-
-
-	if (command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentReject ||
-		command == Command::TeacherAttachmentChunkAck || command == Command::AttachmentReceipt)
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		if (transferId.isNull() || m_masterAttachmentComputers.value(transferId) != computerName ||
-			m_masterAttachmentConversations.value(transferId) != message.argument(Argument::ConversationId).toUuid())
-		{
-			return true;
-		}
-		const auto status = message.argument(Argument::Status).toString();
-		if (command == Command::TeacherAttachmentAccept)
-		{
-			m_masterAcceptedAttachmentTransfers.insert(transferId);
-			appendMasterMessage(computerName, tr("Allegato"), tr("Ricezione accettata. Invio in corso..."));
-			QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
-		}
-		else if (command == Command::TeacherAttachmentChunkAck)
-		{
-			const auto acknowledgedIndex = message.argument(Argument::ChunkIndex).toUInt();
-			if (!m_masterAttachmentAwaitingChunkAcks.contains(transferId) ||
-				m_masterAttachmentAwaitingChunkAcks.value(transferId) != acknowledgedIndex) return true;
-			m_masterAttachmentAwaitingChunkAcks.remove(transferId);
-			if (m_masterAttachmentLastChunkSent.remove(transferId) > 0)
-			{
-				for (const auto& ci : std::as_const(m_masterComputerInterfaces))
-				{
-					if (ci && ci->computerName() == computerName)
-					{
-						ci->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentFinish}
-							.addArgument(Argument::ConversationId, m_masterAttachmentConversations.value(transferId))
-							.addArgument(Argument::TransferId, transferId));
-						break;
-					}
-				}
-			}
-			else QTimer::singleShot(0, this, [this, transferId]() { sendNextTeacherAttachmentChunk(transferId); });
-		}
-		else
-		{
-			appendMasterMessage(computerName, tr("Allegato"),
-				command == Command::TeacherAttachmentReject
-					? tr("Lo studente ha rifiutato l'allegato.")
-					: (status == QStringLiteral("SAVED")
-						? tr("File consegnato: %1").arg(message.argument(Argument::FileName).toString())
-						: tr("Trasferimento non riuscito: %1").arg(status)));
-			m_masterAcceptedAttachmentTransfers.remove(transferId);
-			m_masterAttachmentSenders.remove(transferId);
-			m_masterAttachmentComputers.remove(transferId);
-			m_masterAttachmentConversations.remove(transferId);
-		}
-		return true;
-	}
-
-	if (command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentChunk ||
-		command == Command::StudentAttachmentFinish || command == Command::StudentAttachmentCancel)
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
-		if (transferId.isNull() || conversationId.isNull() || m_masterConversationIds.value(computerName) != conversationId || !computerControlInterface) return true;
-		const bool studentUploadsAllowed = !m_masterChatGloballyDisabled &&
-			!m_masterStudentChatDisabled.contains(computerName) &&
-			!m_masterStudentWritingBlocked.contains(computerName) &&
-			!m_masterStudentRepliesBlocked.contains(computerName) &&
-			!m_masterSuspendedComputers.contains(computerName) &&
-			!m_masterClosedComputers.contains(computerName);
-		if (command == Command::StudentAttachmentOffer)
-		{
-			if (!studentUploadsAllowed ||
-				m_masterStudentAttachmentComputers.contains(transferId) ||
-				m_masterQueuedStudentAttachmentOffers.contains(transferId) ||
-				m_masterStudentAttachmentQueue.size() >= MaximumQueuedStudentAttachmentTransfers ||
-				message.argument(Argument::FileName).toString().isEmpty() ||
-				message.argument(Argument::FileSize).toLongLong() <= 0 ||
-				message.argument(Argument::FileSize).toLongLong() > MaximumAttachmentSize ||
-				message.argument(Argument::Sha256).toByteArray().size() != 32)
-			{
-				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
-					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-					.addArgument(Argument::Status, studentUploadsAllowed ? QStringLiteral("QUEUE_FULL") : QStringLiteral("BLOCKED")));
-				appendMasterMessage(computerName, tr("Allegato studente"),
-					studentUploadsAllowed ? tr("Coda piena: richiesta rifiutata.") : tr("Invio rifiutato: autorizzazioni chat non consentite."));
-				return true;
-			}
-			m_masterStudentAttachmentQueue.append(transferId);
-			m_masterQueuedStudentAttachmentOffers.insert(transferId, message);
-			m_masterQueuedStudentAttachmentComputers.insert(transferId, computerName);
-			const auto position = m_masterStudentAttachmentQueue.size();
-			appendMasterMessage(computerName, tr("Allegato studente"),
-				tr("Richiesta in coda (posizione %1). Partirà automaticamente appena si libera uno dei due trasferimenti.")
-					.arg(position));
-			startNextQueuedStudentAttachment();
-			return true;
-		}
-		if (m_masterQueuedStudentAttachmentOffers.contains(transferId) &&
-			m_masterQueuedStudentAttachmentComputers.value(transferId) == computerName &&
-			command == Command::StudentAttachmentCancel)
-		{
-			m_masterStudentAttachmentQueue.removeAll(transferId);
-			m_masterQueuedStudentAttachmentOffers.remove(transferId);
-			m_masterQueuedStudentAttachmentComputers.remove(transferId);
-			appendMasterMessage(computerName, tr("Allegato studente"), tr("Richiesta rimossa dalla coda su annullamento dello studente."));
-			return true;
-		}
-		if (m_masterStudentAttachmentComputers.value(transferId) != computerName) return true;
-		if ((command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentFinish) &&
-			!studentUploadsAllowed)
-		{
-			m_masterAttachmentReceiver.cancel(transferId);
-			m_masterStudentAttachmentComputers.remove(transferId);
-			computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
-				.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-				.addArgument(Argument::Status, QStringLiteral("BLOCKED")));
-			appendMasterMessage(computerName, tr("Allegato studente"), tr("Trasferimento interrotto: autorizzazioni chat revocate."));
-			startNextQueuedStudentAttachment();
-			return true;
-		}
-		if (command == Command::StudentAttachmentChunk)
-		{
-			const auto index = message.argument(Argument::ChunkIndex).toUInt();
-			const auto result = m_masterAttachmentReceiver.append(transferId, index, message.argument(Argument::Data).toByteArray());
-			if (result == ClassroomChatAttachmentReceiver::Result::Success)
-				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentChunkAck}
-					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-					.addArgument(Argument::ChunkIndex, static_cast<int>(index)).addArgument(Argument::Status, QStringLiteral("CHUNK_ACCEPTED")));
-			else
-			{
-				m_masterAttachmentReceiver.cancel(transferId); m_masterStudentAttachmentComputers.remove(transferId);
-				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
-					.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-					.addArgument(Argument::Status, QStringLiteral("ERROR_CHUNK")));
-				startNextQueuedStudentAttachment();
-			}
-			return true;
-		}
-		if (command == Command::StudentAttachmentFinish)
-		{
-			QString savedPath;
-			const auto result = m_masterAttachmentReceiver.finish(transferId, &savedPath);
-			computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
-				.addArgument(Argument::ConversationId, conversationId).addArgument(Argument::TransferId, transferId)
-				.addArgument(Argument::Status, result == ClassroomChatAttachmentReceiver::Result::Success ? QStringLiteral("SAVED") : QStringLiteral("ERROR_SAVE"))
-				.addArgument(Argument::FileName, result == ClassroomChatAttachmentReceiver::Result::Success ? QFileInfo(savedPath).fileName() : QString()));
-			if (result == ClassroomChatAttachmentReceiver::Result::Success)
-			{
-				const auto fileName = QFileInfo(savedPath).fileName();
-				m_masterLastReceivedAttachmentDirectory = QFileInfo(savedPath).absolutePath();
-				if (m_masterOpenAttachmentFolderButton)
-				{
-					m_masterOpenAttachmentFolderButton->setEnabled(true);
-				}
-				appendMasterMessage(computerName, tr("Allegato studente"),
-					tr("File ricevuto: %1. Premi «Apri cartella file» per aprire la cartella di destinazione.")
-						.arg(fileName));
-			}
-			else
-			{
-				appendMasterMessage(computerName, tr("Allegato studente"), tr("Ricezione non riuscita."));
-			}
-			m_masterStudentAttachmentComputers.remove(transferId);
-			startNextQueuedStudentAttachment();
-			return true;
-		}
-		m_masterAttachmentReceiver.cancel(transferId); m_masterStudentAttachmentComputers.remove(transferId);
-		appendMasterMessage(computerName, tr("Allegato studente"), tr("Trasferimento annullato."));
-		startNextQueuedStudentAttachment();
-		return true;
-	}
 	if (command == Command::AdministrationReceipt)
 	{
 		const auto receipt = message.argument(Argument::Status).toString();
@@ -3581,62 +2548,19 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(ComputerControlInterface::
 			return true;
 		}
 		m_pendingDeliveryReceipts.remove(messageId);
-		updateMasterMessageDeliveryStatus(computerName, messageId, QStringLiteral("R"));
+		appendMasterMessage(computerName, tr("Consegna"), tr("Ricevuto"));
 	}
-	else if (command == Command::StudentText)
+	else if (command == Command::StudentText &&
+		m_masterConversationIds.value(computerName) == message.argument(Argument::ConversationId).toUuid())
 	{
-		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
-		const auto conversationComputer = m_masterConversationIds.key(conversationId);
-		if (conversationId.isNull() || conversationComputer.isEmpty())
+		appendMasterMessage(computerName, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
+		if (!messageId.isNull() && computerControlInterface)
 		{
-			qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_REJECTED"
-				<< computerName << conversationId << messageId;
-			if (computerControlInterface && !messageId.isNull())
-			{
-				computerControlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), Command::DeliveryReceipt}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::MessageId, messageId)
-					.addArgument(Argument::Status, QStringLiteral("REJECTED:MASTER_CONVERSATION_NOT_FOUND")));
-			}
-			return true;
-		}
-
-		if (!computerName.isEmpty() && computerName != conversationComputer)
-		{
-			qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_COMPUTER_MISMATCH"
-				<< computerName << conversationComputer << conversationId;
-		}
-
-		qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_RX" << conversationComputer << conversationId << messageId;
-		appendMasterMessage(conversationComputer, tr("Studente"), boundedMessage(message.argument(Argument::Text).toString()));
-
-		if (!messageId.isNull())
-		{
-			auto receiptInterface = computerControlInterface;
-			if (!receiptInterface || receiptInterface->computerName() != conversationComputer)
-			{
-				for (const auto& candidate : std::as_const(m_masterComputerInterfaces))
-				{
-					if (candidate && candidate->computerName() == conversationComputer)
-					{
-						receiptInterface = candidate;
-						break;
-					}
-				}
-			}
-			if (receiptInterface)
-			{
-				FeatureMessage receipt{m_chatFeature.uid(), Command::DeliveryReceipt};
-				receipt.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::MessageId, messageId);
-				receiptInterface->sendFeatureMessage(receipt);
-			}
-			else
-			{
-				qWarning() << "ClassroomChat MASTER_STUDENT_TEXT_NO_RECEIPT_CHANNEL"
-					<< conversationComputer << conversationId << messageId;
-			}
+			FeatureMessage receipt{m_chatFeature.uid(), Command::DeliveryReceipt};
+			receipt.addArgument(Argument::ConversationId, message.argument(Argument::ConversationId).toUuid())
+				.addArgument(Argument::MessageId, messageId);
+			computerControlInterface->sendFeatureMessage(receipt);
 		}
 	}
 	else if (command == Command::StudentHelpRequest)
@@ -3709,24 +2633,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	}
 
 	const auto command = message.command<Command>();
-	if (command == Command::PauseConversation || command == Command::ResumeConversation ||
-		command == Command::CloseConversation || command == Command::DisableClassChat ||
-		command == Command::EnableClassChat || command == Command::DisableStudentChat ||
-		command == Command::EnableStudentChat || command == Command::BlockStudentWriting ||
-		command == Command::UnblockStudentWriting || command == Command::BlockStudentReplies ||
-		command == Command::UnblockStudentReplies || command == Command::BlockTeacherMessages ||
-		command == Command::UnblockTeacherMessages)
-	{
-		return true;
-	}
-
-	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
-	{
-		qWarning() << "ClassroomChat SERVER_MASTER_RX" << static_cast<int>(command)
-			<< message.argument(Argument::ConversationId).toUuid()
-			<< message.argument(Argument::TransferId).toUuid();
-	}
-
 	const bool isAdministrativeCommand =
 		command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
 		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
@@ -3945,10 +2851,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		}
 
 		m_conversationContexts.insert(conversationId, messageContext);
-		// Opening or reconnecting a chat starts in the active state.
-		m_suspendedConversations.remove(conversationId);
-		qWarning() << "ClassroomChat SERVER_OPEN_CONVERSATION"
-			<< conversationId << server.isMessageContextAuthorized(messageContext);
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
@@ -3976,100 +2878,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		safeMessage.addArgument(Argument::Text, boundedMessage(text))
 			.addArgument(Argument::Sender, QStringLiteral("Docente"));
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(safeMessage);
-		return true;
-	}
-
-	case Command::TeacherAttachmentOffer:
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto context = m_conversationContexts.constFind(conversationId);
-		const auto fileSize = message.argument(Argument::FileSize).toLongLong();
-		const auto fileName = message.argument(Argument::FileName).toString();
-		const auto sha256 = message.argument(Argument::Sha256).toByteArray();
-		int activeTransfersForConversation = 0;
-		for (auto it = m_teacherAttachmentTransfers.cbegin(); it != m_teacherAttachmentTransfers.cend(); ++it)
-		{
-			if (it.value() == conversationId) ++activeTransfersForConversation;
-		}
-		if (transferId.isNull() || m_teacherAttachmentTransfers.contains(transferId) ||
-			activeTransfersForConversation >= MaximumActiveAttachmentTransfers ||
-			fileName.isEmpty() || fileSize <= 0 || fileSize > MaximumAttachmentSize || sha256.size() != 32 ||
-			m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverTeacherMessagesBlocked ||
-			m_suspendedConversations.contains(conversationId) || context == m_conversationContexts.cend() ||
-			context->ioDevice() != messageContext.ioDevice() ||
-			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false)
-		{
-			if (!transferId.isNull() && context != m_conversationContexts.cend() &&
-				context->ioDevice() == messageContext.ioDevice() && context->connection() == messageContext.connection() &&
-				server.isMessageContextAuthorized(context.value()))
-			{
-				server.sendFeatureMessageReply(messageContext, FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentReject}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::TransferId, transferId)
-					.addArgument(Argument::Status, QStringLiteral("REJECTED")));
-			}
-			return true;
-		}
-		m_teacherAttachmentTransfers.insert(transferId, conversationId);
-		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
-		return true;
-	}
-
-	case Command::TeacherAttachmentChunk:
-	case Command::TeacherAttachmentFinish:
-	case Command::TeacherAttachmentCancel:
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto context = m_conversationContexts.constFind(conversationId);
-		if (transferId.isNull() || m_teacherAttachmentTransfers.value(transferId) != conversationId ||
-			context == m_conversationContexts.cend() ||
-			context->ioDevice() != messageContext.ioDevice() ||
-			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false ||
-			m_suspendedConversations.contains(conversationId))
-		{
-			return true;
-		}
-		if (command == Command::TeacherAttachmentChunk &&
-			(m_acceptedTeacherAttachmentTransfers.contains(transferId) == false ||
-			 message.argument(Argument::Data).toByteArray().isEmpty() ||
-			 message.argument(Argument::Data).toByteArray().size() > AttachmentChunkSize))
-		{
-			return true;
-		}
-		if (command == Command::TeacherAttachmentFinish &&
-			m_acceptedTeacherAttachmentTransfers.contains(transferId) == false)
-		{
-			return true;
-		}
-		if (command == Command::TeacherAttachmentCancel)
-		{
-			m_teacherAttachmentTransfers.remove(transferId);
-			m_acceptedTeacherAttachmentTransfers.remove(transferId);
-		}
-		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
-		return true;
-	}
-
-	case Command::StudentAttachmentAccept:
-	case Command::StudentAttachmentReject:
-	case Command::StudentAttachmentChunkAck:
-	case Command::AttachmentReceipt:
-	case Command::StudentAttachmentCancel:
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto context = m_conversationContexts.constFind(conversationId);
-		if (transferId.isNull() || m_studentAttachmentTransfers.value(transferId) != conversationId || context == m_conversationContexts.cend() ||
-			context->ioDevice() != messageContext.ioDevice() || context->connection() != messageContext.connection() || server.isMessageContextAuthorized(context.value()) == false) return true;
-		if (command == Command::StudentAttachmentChunkAck && (!m_acceptedStudentAttachmentTransfers.contains(transferId) ||
-			message.argument(Argument::ChunkIndex).toUInt() > (MaximumAttachmentSize / AttachmentChunkSize))) return true;
-		if (command == Command::StudentAttachmentAccept) m_acceptedStudentAttachmentTransfers.insert(transferId);
-		if (command == Command::StudentAttachmentReject || command == Command::AttachmentReceipt || command == Command::StudentAttachmentCancel)
-		{
-			m_studentAttachmentTransfers.remove(transferId); m_acceptedStudentAttachmentTransfers.remove(transferId);
-		}
-		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
 
@@ -4103,18 +2911,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 
 		if (command == Command::PauseConversation)
 		{
-			if (message.argument(Argument::Status).toString() != QStringLiteral("MANUAL"))
-			{
-				// Ignore automatic/legacy pauses. Only a deliberate teacher action may
-				// suspend a chat; actively clear any stale worker-side paused state.
-				qWarning() << "Classroom Chat: ignored non-manual pause for" << conversationId;
-				m_suspendedConversations.remove(conversationId);
-				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
-					FeatureMessage{m_chatFeature.uid(), Command::ResumeConversation}
-						.addArgument(Argument::ConversationId, conversationId)
-						.addArgument(Argument::Status, QStringLiteral("SYNC")));
-				return true;
-			}
 			m_suspendedConversations.insert(conversationId);
 		}
 		else
@@ -4137,18 +2933,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		}
 
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
-		for (auto it = m_teacherAttachmentTransfers.begin(); it != m_teacherAttachmentTransfers.end();)
-		{
-			if (it.value() == conversationId)
-			{
-				m_acceptedTeacherAttachmentTransfers.remove(it.key());
-				it = m_teacherAttachmentTransfers.erase(it);
-			}
-			else
-			{
-				++it;
-			}
-		}
 		m_conversationContexts.remove(conversationId);
 		m_conversationMessageTimes.remove(conversationId);
 		m_suspendedConversations.remove(conversationId);
@@ -4170,18 +2954,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 	// FeatureWorkerManager invokes this only after validating the worker's per-feature auth token.
 	const auto command = message.command<Command>();
-	if (command == Command::StudentHelpRequest)
-	{
-		return true;
-	}
-
-	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
-	{
-		qWarning() << "ClassroomChat SERVER_WORKER_RX" << static_cast<int>(command)
-			<< message.argument(Argument::ConversationId).toUuid()
-			<< message.argument(Argument::TransferId).toUuid();
-	}
-
 	if (command == Command::AdministrationApplied)
 	{
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
@@ -4191,53 +2963,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 			server.sendFeatureMessageReply(context.value(), FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
 				.addArgument(Argument::Status, QStringLiteral("APPLIED:%1").arg(message.argument(Argument::Status).toInt())));
 		m_pendingAdministrationContexts.erase(context);
-		return true;
-	}
-	if (command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentReject ||
-		command == Command::TeacherAttachmentChunkAck || command == Command::AttachmentReceipt)
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
-		const auto context = m_conversationContexts.constFind(conversationId);
-		if (transferId.isNull() || m_teacherAttachmentTransfers.value(transferId) != conversationId ||
-			context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false)
-		{
-			return true;
-		}
-		if (command == Command::TeacherAttachmentAccept)
-		{
-			m_acceptedTeacherAttachmentTransfers.insert(transferId);
-		}
-		else if (command == Command::TeacherAttachmentChunkAck)
-		{
-			if (m_acceptedTeacherAttachmentTransfers.contains(transferId) == false ||
-				message.argument(Argument::ChunkIndex).toUInt() > (MaximumAttachmentSize / AttachmentChunkSize)) return true;
-		}
-		else
-		{
-			m_teacherAttachmentTransfers.remove(transferId);
-			m_acceptedTeacherAttachmentTransfers.remove(transferId);
-		}
-		server.sendFeatureMessageReply(context.value(), message);
-		return true;
-	}
-	if (command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt)
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
-		const auto context = m_conversationContexts.constFind(conversationId);
-		if (transferId.isNull() || m_studentAttachmentTransfers.value(transferId) != conversationId ||
-			context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false) return true;
-		if (command == Command::StudentAttachmentChunkAck)
-		{
-			if (!m_acceptedStudentAttachmentTransfers.contains(transferId) ||
-				message.argument(Argument::ChunkIndex).toUInt() > (MaximumAttachmentSize / AttachmentChunkSize)) return true;
-		}
-		else
-		{
-			m_studentAttachmentTransfers.remove(transferId); m_acceptedStudentAttachmentTransfers.remove(transferId);
-		}
-		server.sendFeatureMessageReply(context.value(), message);
 		return true;
 	}
 	if (command == Command::StudentHelpRequest)
@@ -4280,65 +3005,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	}
 
 	const auto conversationId = message.argument(Argument::ConversationId).toUuid();
-
-	// StudentText comes from the authenticated session worker, not from a Master
-	// connection. Route it to the Master context registered for this conversation.
-	if (command == Command::StudentText)
-	{
-		const auto text = message.argument(Argument::Text).toString();
-		const auto incomingMessageId = message.argument(Argument::MessageId).toUuid();
-		// Preserve delivery if a mixed-version worker omits the optional message ID.
-		const auto messageId = incomingMessageId.isNull() ? QUuid::createUuid() : incomingMessageId;
-		const auto context = m_conversationContexts.constFind(conversationId);
-		QString rejectionReason;
-		if (conversationId.isNull() || isValidMessage(text) == false)
-			rejectionReason = QStringLiteral("INVALID_MESSAGE");
-		else if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled)
-			rejectionReason = QStringLiteral("CHAT_DISABLED");
-		else if (m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked)
-			rejectionReason = QStringLiteral("WRITING_BLOCKED");
-		else if (m_suspendedConversations.contains(conversationId))
-			rejectionReason = QStringLiteral("SUSPENDED");
-		else if (context == m_conversationContexts.cend())
-			rejectionReason = QStringLiteral("NO_CONTEXT");
-		else if (server.isMessageContextAuthorized(context.value()) == false)
-			rejectionReason = QStringLiteral("CONTEXT_UNAUTHORIZED");
-		else if (allowConversationMessage(conversationId) == false)
-			rejectionReason = QStringLiteral("RATE_LIMIT");
-
-		if (!rejectionReason.isEmpty())
-		{
-			qWarning() << "ClassroomChat SERVER_STUDENT_TEXT_REJECTED"
-				<< conversationId << messageId << rejectionReason;
-			if (!incomingMessageId.isNull())
-			{
-				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
-					FeatureMessage{m_chatFeature.uid(), Command::DeliveryReceipt}
-						.addArgument(Argument::ConversationId, conversationId)
-						.addArgument(Argument::MessageId, incomingMessageId)
-						.addArgument(Argument::Status, QStringLiteral("REJECTED:%1").arg(rejectionReason)));
-			}
-			return true;
-		}
-
-		FeatureMessage safeMessage(message);
-		safeMessage.addArgument(Argument::MessageId, messageId)
-			.addArgument(Argument::Text, boundedMessage(text))
-			.addArgument(Argument::Sender, QStringLiteral("Studente"));
-		const bool routed = server.sendFeatureMessageReply(context.value(), safeMessage);
-		qWarning() << "ClassroomChat SERVER_STUDENT_TEXT_ROUTE"
-			<< conversationId << messageId << routed;
-		if (!routed)
-		{
-			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
-				FeatureMessage{m_chatFeature.uid(), Command::DeliveryReceipt}
-					.addArgument(Argument::ConversationId, conversationId)
-					.addArgument(Argument::MessageId, messageId)
-					.addArgument(Argument::Status, QStringLiteral("REJECTED:MASTER_ROUTE_FAILED")));
-		}
-		return true;
-	}
-
 	if (command == Command::DeliveryReceipt)
 	{
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
@@ -4378,61 +3044,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		return true;
 	}
 
-	if (command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentChunk ||
-		command == Command::StudentAttachmentFinish || command == Command::StudentAttachmentCancel)
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto context = m_conversationContexts.constFind(conversationId);
-		if (transferId.isNull() || context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false)
-		{
-			return true;
-		}
-		const bool studentTransferBlocked = m_serverChatGloballyDisabled || m_serverStudentChatDisabled ||
-			m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked || m_suspendedConversations.contains(conversationId);
-		if (studentTransferBlocked && command != Command::StudentAttachmentCancel)
-		{
-			// Reject the offer back to the authenticated student worker. The saved
-			// conversation context belongs to the Master and must not receive this reply.
-			if (command == Command::StudentAttachmentOffer)
-			{
-				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
-					FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
-						.addArgument(Argument::ConversationId, conversationId)
-						.addArgument(Argument::TransferId, transferId)
-						.addArgument(Argument::Status, QStringLiteral("BLOCKED")));
-			}
-			return true;
-		}
-		if (command == Command::StudentAttachmentOffer)
-		{
-			const auto fileSize = message.argument(Argument::FileSize).toLongLong();
-			if (m_studentAttachmentTransfers.contains(transferId) ||
-				m_studentAttachmentTransfers.size() >= MaximumActiveAttachmentTransfers + MaximumQueuedStudentAttachmentTransfers ||
-				message.argument(Argument::FileName).toString().isEmpty() || fileSize <= 0 || fileSize > MaximumAttachmentSize ||
-				message.argument(Argument::Sha256).toByteArray().size() != 32)
-			{
-				server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
-					FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentReject}
-						.addArgument(Argument::ConversationId, conversationId)
-						.addArgument(Argument::TransferId, transferId)
-						.addArgument(Argument::Status, QStringLiteral("REJECTED")));
-				return true;
-			}
-			m_studentAttachmentTransfers.insert(transferId, conversationId);
-			server.sendFeatureMessageReply(context.value(), message);
-			return true;
-		}
-		if (m_studentAttachmentTransfers.value(transferId) != conversationId ||
-			(command != Command::StudentAttachmentCancel && !m_acceptedStudentAttachmentTransfers.contains(transferId))) return true;
-		if (command == Command::StudentAttachmentChunk && (message.argument(Argument::Data).toByteArray().isEmpty() ||
-			message.argument(Argument::Data).toByteArray().size() > AttachmentChunkSize)) return true;
-		if (command == Command::StudentAttachmentCancel)
-		{
-			m_studentAttachmentTransfers.remove(transferId); m_acceptedStudentAttachmentTransfers.remove(transferId);
-		}
-		server.sendFeatureMessageReply(context.value(), message);
-		return true;
-	}
 	if (command == Command::StudentText)
 	{
 		if (m_serverChatGloballyDisabled || m_serverStudentChatDisabled || m_serverStudentWritingBlocked || m_serverStudentRepliesBlocked) return true;
@@ -4649,24 +3260,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	}
 
 	const auto command = message.command<Command>();
-	if (command == Command::PauseConversation || command == Command::ResumeConversation ||
-		command == Command::CloseConversation || command == Command::DisableClassChat ||
-		command == Command::EnableClassChat || command == Command::DisableStudentChat ||
-		command == Command::EnableStudentChat || command == Command::BlockStudentWriting ||
-		command == Command::UnblockStudentWriting || command == Command::BlockStudentReplies ||
-		command == Command::UnblockStudentReplies || command == Command::BlockTeacherMessages ||
-		command == Command::UnblockTeacherMessages || command == Command::HelpRequestStatus)
-	{
-		return true;
-	}
-
-	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
-	{
-		qWarning() << "ClassroomChat WORKER_RX" << static_cast<int>(command)
-			<< message.argument(Argument::ConversationId).toUuid()
-			<< message.argument(Argument::TransferId).toUuid();
-	}
-
 	if (command == Command::DisableStudentChat || command == Command::EnableStudentChat ||
 		command == Command::BlockStudentWriting || command == Command::UnblockStudentWriting ||
 		command == Command::BlockStudentReplies || command == Command::UnblockStudentReplies ||
@@ -4683,7 +3276,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		const bool canWrite = m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
 		const bool canReply = canWrite && m_studentRepliesBlocked == false;
 		if (m_studentSendButton) m_studentSendButton->setEnabled(canReply && m_studentConversationSuspended == false);
-		if (m_studentAttachButton) m_studentAttachButton->setEnabled(canReply && !m_studentConversationId.isNull() && m_studentConversationSuspended == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 		if (m_studentInput) m_studentInput->setEnabled(canWrite);
 		appendStudentMessage(tr("Sistema"), command == Command::BlockTeacherMessages
@@ -4706,7 +3298,6 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	{
 		m_studentChatGloballyDisabled = command == Command::DisableClassChat;
 		if (m_studentSendButton) m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false);
-		if (m_studentAttachButton) m_studentAttachButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false && m_studentConversationSuspended == false && m_studentConversationId.isNull() == false);
 		if (m_studentHelpButton) m_studentHelpButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false);
 		if (m_studentInput) m_studentInput->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false);
 		appendStudentMessage(tr("Sistema"), m_studentChatGloballyDisabled
@@ -4722,71 +3313,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	if (command == Command::DeliveryReceipt)
 	{
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
-		const auto receiptConversationId = message.argument(Argument::ConversationId).toUuid();
-		if (!messageId.isNull() && receiptConversationId == m_studentConversationId &&
-			m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
+		if (!messageId.isNull() && m_pendingStudentDeliveryReceipts.remove(messageId) > 0)
 		{
-			const auto status = message.argument(Argument::Status).toString();
-			if (status.startsWith(QStringLiteral("REJECTED:")))
-			{
-				const auto reason = status.mid(QStringLiteral("REJECTED:").size());
-				QString explanation;
-				if (reason == QStringLiteral("INVALID_MESSAGE"))
-					explanation = tr("il messaggio non è valido.");
-				else if (reason == QStringLiteral("CHAT_DISABLED"))
-					explanation = tr("la chat è disattivata dal docente.");
-				else if (reason == QStringLiteral("WRITING_BLOCKED"))
-					explanation = tr("la scrittura è bloccata dal docente.");
-				else if (reason == QStringLiteral("SUSPENDED"))
-					explanation = tr("la conversazione è sospesa.");
-				else if (reason == QStringLiteral("NO_CONTEXT") || reason == QStringLiteral("CONTEXT_UNAUTHORIZED"))
-					explanation = tr("la connessione con il docente non è attiva. Riapri la chat.");
-				else if (reason == QStringLiteral("RATE_LIMIT"))
-					explanation = tr("hai raggiunto il limite temporaneo di invio. Riprova tra poco.");
-				else if (reason == QStringLiteral("MASTER_CONVERSATION_NOT_FOUND"))
-					explanation = tr("il docente non riconosce questa conversazione. Riapri la chat.");
-				else
-					explanation = tr("il messaggio non è stato inoltrato al docente.");
-				updateStudentMessageDeliveryStatus(messageId, QStringLiteral("F"));
-				appendStudentMessage(tr("Sistema"), tr("Il messaggio non è stato consegnato: %1").arg(explanation));
-			}
-			else
-			{
-				updateStudentMessageDeliveryStatus(messageId, QStringLiteral("R"));
-			}
-		}
-		return true;
-	}
-	if (command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentReject ||
-		command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt)
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		if (transferId.isNull() || !m_studentAttachmentSenders.contains(transferId) ||
-			message.argument(Argument::ConversationId).toUuid() != m_studentConversationId) return true;
-		if (command == Command::StudentAttachmentAccept)
-		{
-			m_studentAcceptedAttachmentTransfers.insert(transferId);
-			appendStudentMessage(tr("Allegato"), tr("Il docente ha accettato. Invio in corso..."));
-			QTimer::singleShot(0, this, [this, transferId]() { sendNextStudentAttachmentChunk(transferId); });
-		}
-		else if (command == Command::StudentAttachmentChunkAck)
-		{
-			const auto index = message.argument(Argument::ChunkIndex).toUInt();
-			if (!m_studentAttachmentAwaitingChunkAcks.contains(transferId) || m_studentAttachmentAwaitingChunkAcks.value(transferId) != index) return true;
-			m_studentAttachmentAwaitingChunkAcks.remove(transferId);
-			if (m_studentAttachmentLastChunkSent.remove(transferId) > 0)
-				worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::StudentAttachmentFinish}
-					.addArgument(Argument::ConversationId, m_studentConversationId).addArgument(Argument::TransferId, transferId));
-			else QTimer::singleShot(0, this, [this, transferId]() { sendNextStudentAttachmentChunk(transferId); });
-		}
-		else
-		{
-			const auto status = message.argument(Argument::Status).toString();
-			appendStudentMessage(tr("Allegato"), command == Command::StudentAttachmentReject ? tr("Il docente non ha accettato il file.")
-				: (status == QStringLiteral("SAVED") ? tr("File consegnato al docente.") : tr("Trasferimento non riuscito: %1").arg(status)));
-			m_studentAcceptedAttachmentTransfers.remove(transferId);
-			m_studentAttachmentSenders.remove(transferId); m_studentAttachmentAwaitingChunkAcks.remove(transferId);
-			m_studentAttachmentLastChunkSent.remove(transferId);
+			appendStudentMessage(tr("Consegna"), tr("Ricevuto dal docente"));
 		}
 		return true;
 	}
@@ -4832,127 +3361,21 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		return true;
 	}
 
-	switch (static_cast<int>(command))
+	switch (command)
 	{
-	case static_cast<int>(Command::OpenConversation):
-	{
+	case Command::OpenConversation:
 		m_worker = &worker;
 		m_studentConversationId = conversationId;
 		m_studentConversationSuspended = false;
-		const bool canSendStudentAttachment = m_studentChatGloballyDisabled == false &&
-			m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false &&
-			m_studentRepliesBlocked == false && m_studentConversationSuspended == false;
 		if (m_studentSendButton)
 		{
-			m_studentSendButton->setEnabled(canSendStudentAttachment);
-		}
-		if (m_studentAttachButton)
-		{
-			m_studentAttachButton->setEnabled(canSendStudentAttachment);
+			m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false);
 		}
 		showStudentDialog();
 		appendStudentMessage(tr("Sistema"), tr("Chat collegata al docente."));
 		return true;
-	}
 
-	case static_cast<int>(Command::TeacherAttachmentOffer):
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		ClassroomChatAttachmentReceiver::Result result = ClassroomChatAttachmentReceiver::Result::InvalidMetadata;
-		if (conversationId == m_studentConversationId && !m_studentConversationSuspended &&
-			!m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled &&
-			!m_studentTeacherMessagesBlocked && !transferId.isNull())
-		{
-			result = m_attachmentReceiver.begin(transferId,
-				message.argument(Argument::FileName).toString(),
-				message.argument(Argument::FileSize).toLongLong(),
-				message.argument(Argument::Sha256).toByteArray(),
-				ClassroomChatAttachmentReceiver::Destination::IncomingTeacherFiles);
-		}
-		const auto accepted = result == ClassroomChatAttachmentReceiver::Result::Success;
-		worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(),
-			accepted ? Command::TeacherAttachmentAccept : Command::TeacherAttachmentReject}
-			.addArgument(Argument::ConversationId, conversationId)
-			.addArgument(Argument::TransferId, transferId)
-			.addArgument(Argument::Status, accepted ? QStringLiteral("ACCEPTED") : QStringLiteral("REJECTED")));
-		return true;
-	}
-
-	case static_cast<int>(Command::TeacherAttachmentChunk):
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		const auto result = conversationId == m_studentConversationId && !m_studentConversationSuspended &&
-			!m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled &&
-			!m_studentTeacherMessagesBlocked
-			? m_attachmentReceiver.append(transferId,
-				message.argument(Argument::ChunkIndex).toUInt(),
-				message.argument(Argument::Data).toByteArray())
-			: ClassroomChatAttachmentReceiver::Result::UnknownTransfer;
-		if (result != ClassroomChatAttachmentReceiver::Result::Success)
-		{
-			m_attachmentReceiver.cancel(transferId);
-			worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
-				.addArgument(Argument::ConversationId, conversationId)
-				.addArgument(Argument::TransferId, transferId)
-				.addArgument(Argument::Status, QStringLiteral("ERROR_CHUNK")));
-		}
-		else
-		{
-			worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentChunkAck}
-				.addArgument(Argument::ConversationId, conversationId)
-				.addArgument(Argument::TransferId, transferId)
-				.addArgument(Argument::ChunkIndex, static_cast<int>(message.argument(Argument::ChunkIndex).toUInt()))
-				.addArgument(Argument::Status, QStringLiteral("CHUNK_ACCEPTED")));
-		}
-		return true;
-	}
-
-	case static_cast<int>(Command::TeacherAttachmentFinish):
-	{
-		const auto transferId = message.argument(Argument::TransferId).toUuid();
-		QString savedPath;
-		const auto result = conversationId == m_studentConversationId && !m_studentConversationSuspended &&
-			!m_studentChatGloballyDisabled && !m_studentChatIndividuallyDisabled &&
-			!m_studentTeacherMessagesBlocked
-			? m_attachmentReceiver.finish(transferId, &savedPath)
-			: ClassroomChatAttachmentReceiver::Result::UnknownTransfer;
-		if (result == ClassroomChatAttachmentReceiver::Result::Success)
-		{
-			const auto fileName = QFileInfo(savedPath).fileName();
-			m_studentLastReceivedAttachmentDirectory = QFileInfo(savedPath).absolutePath();
-			if (m_studentOpenAttachmentFolderButton)
-			{
-				m_studentOpenAttachmentFolderButton->setEnabled(true);
-			}
-			const bool wasHidden = m_studentDialog && m_studentDialog->isHidden();
-			appendStudentMessage(tr("Allegato del docente"),
-				tr("File ricevuto: %1. Premi «Apri cartella file» per aprire la cartella di destinazione.")
-					.arg(fileName));
-			if (wasHidden && m_studentTrayIcon)
-			{
-				m_studentTrayIcon->showMessage(tr("File ricevuto dal docente"), fileName,
-					QSystemTrayIcon::Information, 5000);
-			}
-		}
-		else
-		{
-			appendStudentMessage(tr("Allegato del docente"), tr("Ricezione del file non riuscita."));
-		}
-		worker.sendFeatureMessageReply(FeatureMessage{m_chatFeature.uid(), Command::AttachmentReceipt}
-			.addArgument(Argument::ConversationId, conversationId)
-			.addArgument(Argument::TransferId, transferId)
-			.addArgument(Argument::Status, result == ClassroomChatAttachmentReceiver::Result::Success
-				? QStringLiteral("SAVED") : QStringLiteral("ERROR_SAVE"))
-			.addArgument(Argument::FileName, result == ClassroomChatAttachmentReceiver::Result::Success
-				? QFileInfo(savedPath).fileName() : QString()));
-		return true;
-	}
-
-	case static_cast<int>(Command::TeacherAttachmentCancel):
-		m_attachmentReceiver.cancel(message.argument(Argument::TransferId).toUuid());
-		return true;
-
-	case static_cast<int>(Command::TeacherText):
+	case Command::TeacherText:
 		if (m_studentTeacherMessagesBlocked)
 		{
 			return true;
@@ -4961,7 +3384,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		{
 			const auto text = boundedMessage(message.argument(Argument::Text).toString());
 			const bool wasHidden = m_studentDialog && m_studentDialog->isHidden();
-			appendStudentMessage(tr("Docente"), text, message.argument(Argument::MessageId).toUuid(), QStringLiteral("R"));
+			appendStudentMessage(tr("Docente"), text);
 			const auto messageId = message.argument(Argument::MessageId).toUuid();
 			if (!messageId.isNull() && m_worker)
 			{
@@ -4984,56 +3407,40 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 		}
 		return true;
 
-	case static_cast<int>(Command::PauseConversation):
+	case Command::PauseConversation:
 		if (conversationId == m_studentConversationId)
 		{
-			// Only an explicit pause from the teacher's administration panel is valid.
-			if (message.argument(Argument::Status).toString() != QStringLiteral("MANUAL"))
-			{
-				qWarning() << "Classroom Chat: ignored non-manual student pause for" << conversationId;
-				m_studentConversationSuspended = false;
-				const bool canReply = m_studentChatGloballyDisabled == false &&
-					m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false &&
-					m_studentRepliesBlocked == false && m_studentConversationId.isNull() == false;
-				if (m_studentAttachButton) m_studentAttachButton->setEnabled(canReply);
-				if (m_studentSendButton) m_studentSendButton->setEnabled(canReply);
-				return true;
-			}
 			m_studentConversationSuspended = true;
-			if (m_studentAttachButton) m_studentAttachButton->setEnabled(false);
-			if (m_studentSendButton) m_studentSendButton->setEnabled(false);
+			if (m_studentSendButton)
+			{
+				m_studentSendButton->setEnabled(false);
+			}
 			appendStudentMessage(tr("Sistema"), tr("Chat sospesa dal docente. Puoi comunque inviare una richiesta di aiuto."));
 		}
 		return true;
 
-	case static_cast<int>(Command::ResumeConversation):
+	case Command::ResumeConversation:
 		if (conversationId == m_studentConversationId)
 		{
 			m_studentConversationSuspended = false;
-			if (m_studentAttachButton) m_studentAttachButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false);
 			if (m_studentSendButton)
 			{
 				m_studentSendButton->setEnabled(m_studentChatGloballyDisabled == false && m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false && m_studentRepliesBlocked == false);
 			}
-			if (message.argument(Argument::Status).toString() != QStringLiteral("SYNC"))
-			{
-				appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
-			}
+			appendStudentMessage(tr("Sistema"), tr("Chat riattivata dal docente."));
 		}
 		return true;
 
-	case static_cast<int>(Command::CloseConversation):
+	case Command::CloseConversation:
 		if (conversationId == m_studentConversationId)
 		{
 			m_studentConversationId = QUuid{};
 			m_studentConversationSuspended = false;
-			if (m_studentAttachButton) m_studentAttachButton->setEnabled(false);
 			const bool canWrite = m_studentChatGloballyDisabled == false &&
 				m_studentChatIndividuallyDisabled == false && m_studentWritingBlocked == false;
 			if (m_studentSendButton)
 			{
-				// With no active conversation, the normal send action must stay disabled.
-				m_studentSendButton->setEnabled(false);
+				m_studentSendButton->setEnabled(canWrite && m_studentRepliesBlocked == false);
 			}
 			if (m_studentInput)
 			{
@@ -5050,6 +3457,4 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 	default:
 		return true;
 	}
-
-	return true;
 }

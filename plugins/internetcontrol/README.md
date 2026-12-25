@@ -57,10 +57,4 @@ or its state cannot be verified, leave networking unchanged and report an error.
 
 ## Current milestone
 
-Design and safety requirements only. No enforcement code or installable DLL is claimed
-until the WFP implementation, Windows x64 build, Defender scan and lab tests are complete.
-
-
-## Implementation status (prototype)
-
-The first Windows WFP policy engine and Veyon service-worker command path are now present on this branch. The current allow-list covers loopback, RFC1918 IPv4, IPv4 link-local, IPv6 loopback, IPv6 unique-local and IPv6 link-local. **Do not deploy or enable this prototype in a school network that uses routed/non-RFC1918 LAN subnets**: configurable school CIDR ranges, administrative recovery tooling, and end-to-end verification are still pending. No installer or DLL build has been produced from this implementation yet.
+Initial Windows WFP policy engine and service-worker command path are present. The current allow-list is loopback, RFC1918 IPv4, IPv4 link-local, IPv6 loopback, IPv6 unique-local and IPv6 link-local. **Do not deploy or enable this prototype on networks using routed/non-RFC1918 LAN subnets** until configurable school CIDR ranges and recovery tooling are implemented. Windows x64 build, Defender scan and lab tests remain pending.

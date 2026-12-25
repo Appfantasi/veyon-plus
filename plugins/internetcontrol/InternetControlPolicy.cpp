@@ -66,36 +66,6 @@ void removeOwnedFilters(HANDLE engine)
 		FwpmFilterDeleteByKey0(engine, &id.key);
 }
 
-bool addFilter(HANDLE engine, const GUID& key, const wchar_t* name,
-			   const GUID& layer, const FWP_CONDITION_VALUE0* condition,
-			   const FWP_CONDITION_VALUE0* conditionValue, bool block)
-{
-	FWPM_FILTER_CONDITION0 filterCondition{};
-	if (condition != nullptr && conditionValue != nullptr)
-	{
-		filterCondition.fieldKey = *reinterpret_cast<const GUID*>(condition);
-		filterCondition.matchType = FWP_MATCH_EQUAL;
-		filterCondition.conditionValue = *conditionValue;
-	}
-
-	FWPM_FILTER0 filter{};
-	filter.filterKey = key;
-	filter.displayData.name = const_cast<wchar_t*>(name);
-	filter.flags = FWPM_FILTER_FLAG_PERSISTENT;
-	filter.providerKey = const_cast<GUID*>(&ProviderKey);
-	filter.layerKey = layer;
-	filter.subLayerKey = SublayerKey;
-	filter.weight.type = FWP_UINT8;
-	filter.weight.uint8 = block ? 1 : 15;
-	filter.action.type = block ? FWP_ACTION_BLOCK : FWP_ACTION_PERMIT;
-	if (condition != nullptr && conditionValue != nullptr)
-	{
-		filter.numFilterConditions = 1;
-		filter.filterCondition = &filterCondition;
-	}
-	return FwpmFilterAdd0(engine, &filter, nullptr, nullptr) == ERROR_SUCCESS;
-}
-
 bool addV4(HANDLE engine, size_t index, const char* address, const char* mask, bool block)
 {
 	FWP_V4_ADDR_AND_MASK subnet{};

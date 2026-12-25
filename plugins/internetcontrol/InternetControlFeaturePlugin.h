@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include "FeatureProviderInterface.h"
+
+class InternetControlFeaturePlugin final : public QObject, FeatureProviderInterface, PluginInterface
+{
+	Q_OBJECT
+	Q_PLUGIN_METADATA(IID "io.veyon.Veyon.Plugins.InternetControl")
+	Q_INTERFACES(PluginInterface FeatureProviderInterface)
+
+public:
+	enum class Command { BlockInternet = 1, AllowInternet = 2 };
+	Q_ENUM(Command)
+
+	explicit InternetControlFeaturePlugin(QObject* parent = nullptr);
+
+	Plugin::Uid uid() const override
+	{
+		return Plugin::Uid{QStringLiteral("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9a101")};
+	}
+	QVersionNumber version() const override { return QVersionNumber(0, 1); }
+	QString name() const override { return QStringLiteral("InternetControl"); }
+	QString description() const override { return tr("Block Internet access while preserving local network access"); }
+	QString vendor() const override { return QStringLiteral("Appfantasi"); }
+	QString copyright() const override { return QStringLiteral("Copyright (C) Appfantasi"); }
+
+	const FeatureList& featureList() const override { return m_features; }
+	bool controlFeature(Feature::Uid featureUid, Operation operation, const QVariantMap& arguments,
+						const ComputerControlInterfaceList& computerControlInterfaces) override;
+	bool startFeature(VeyonMasterInterface& master, const Feature& feature,
+					  const ComputerControlInterfaceList& computerControlInterfaces) override;
+	bool handleFeatureMessage(VeyonWorkerInterface& worker, const FeatureMessage& message) override;
+
+private:
+	const Feature m_feature;
+	const FeatureList m_features;
+};

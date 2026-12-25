@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#ifdef Q_OS_WIN
+#include "InternetControlPolicy.h"
+
+#include <winsock2.h>
+#include <windows.h>
+#include <fwpmu.h>
+#include <ws2tcpip.h>
+
+#include <array>
+#include <cstring>
+
+namespace
+{
+const GUID ProviderKey =
+	{0x6a9c5e11,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x01}};
+const GUID SublayerKey =
+	{0x6a9c5e12,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x02}};
+
+struct FilterId
+{
+	GUID key;
+	const wchar_t* name;
+};
+
+const std::array<FilterId, 12> FilterIds{{
+	{{0x6a9c5e20,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x10}}, L"Allow IPv4 loopback"},
+	{{0x6a9c5e21,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x11}}, L"Allow IPv4 private 10/8"},
+	{{0x6a9c5e22,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x12}}, L"Allow IPv4 private 172.16/12"},
+	{{0x6a9c5e23,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x13}}, L"Allow IPv4 private 192.168/16"},
+	{{0x6a9c5e24,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x14}}, L"Allow IPv4 link-local"},
+	{{0x6a9c5e25,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x15}}, L"Block other IPv4 destinations"},
+	{{0x6a9c5e26,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x16}}, L"Allow IPv6 loopback"},
+	{{0x6a9c5e27,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x17}}, L"Allow IPv6 unique-local"},
+	{{0x6a9c5e28,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x18}}, L"Allow IPv6 link-local"},
+	{{0x6a9c5e29,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x19}}, L"Block other IPv6 destinations"},
+	{{0x6a9c5e2a,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x1a}}, L"Reserved policy filter 1"},
+	{{0x6a9c5e2b,0x9b2d,0x4e3a,{0xa1,0x72,0x42,0x91,0x7d,0x11,0x00,0x1b}}, L"Reserved policy filter 2"}
+}};
+
+bool addProviderAndSublayer(HANDLE engine)
+{
+	FWPM_PROVIDER0 provider{};
+	provider.providerKey = ProviderKey;
+	provider.displayData.name = const_cast<wchar_t*>(L"Veyon Plus Internet Control");
+	provider.displayData.description = const_cast<wchar_t*>(L"Internet-only filtering policy managed by Veyon Plus");
+	provider.flags = FWPM_PROVIDER_FLAG_PERSISTENT;
+	DWORD status = FwpmProviderAdd0(engine, &provider, nullptr);
+	if (status != ERROR_SUCCESS && status != FWP_E_ALREADY_EXISTS)
+		return false;
+
+	FWPM_SUBLAYER0 sublayer{};
+	sublayer.subLayerKey = SublayerKey;
+	sublayer.displayData.name = const_cast<wchar_t*>(L"Veyon Plus Internet Control");
+	sublayer.displayData.description = const_cast<wchar_t*>(L"Veyon Plus managed allow-LAN/block-Internet sublayer");
+	sublayer.flags = FWPM_SUBLAYER_FLAG_PERSISTENT;
+	sublayer.providerKey = const_cast<GUID*>(&ProviderKey);
+	sublayer.weight = 0x7fff;
+	status = FwpmSubLayerAdd0(engine, &sublayer, nullptr);
+	return status == ERROR_SUCCESS || status == FWP_E_ALREADY_EXISTS;
+}
+
+void removeOwnedFilters(HANDLE engine)
+{
+	for (const auto& id : FilterIds)
+		FwpmFilterDeleteByKey0(engine, &id.key);
+}
+
+bool addFilter(HANDLE engine, const GUID& key, const wchar_t* name,
+			   const GUID& layer, const FWP_CONDITION_VALUE0* condition,
+			   const FWP_CONDITION_VALUE0* conditionValue, bool block)
+{
+	FWPM_FILTER_CONDITION0 filterCondition{};
+	if (condition != nullptr && conditionValue != nullptr)
+	{
+		filterCondition.fieldKey = *reinterpret_cast<const GUID*>(condition);
+		filterCondition.matchType = FWP_MATCH_EQUAL;
+		filterCondition.conditionValue = *conditionValue;
+	}
+
+	FWPM_FILTER0 filter{};
+	filter.filterKey = key;
+	filter.displayData.name = const_cast<wchar_t*>(name);
+	filter.flags = FWPM_FILTER_FLAG_PERSISTENT;
+	filter.providerKey = const_cast<GUID*>(&ProviderKey);
+	filter.layerKey = layer;
+	filter.subLayerKey = SublayerKey;
+	filter.weight.type = FWP_UINT8;
+	filter.weight.uint8 = block ? 1 : 15;
+	filter.action.type = block ? FWP_ACTION_BLOCK : FWP_ACTION_PERMIT;
+	if (condition != nullptr && conditionValue != nullptr)
+	{
+		filter.numFilterConditions = 1;
+		filter.filterCondition = &filterCondition;
+	}
+	return FwpmFilterAdd0(engine, &filter, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+bool addV4(HANDLE engine, size_t index, const char* address, const char* mask, bool block)
+{
+	FWP_V4_ADDR_AND_MASK subnet{};
+	subnet.addr = inet_addr(address);
+	subnet.mask = inet_addr(mask);
+	FWP_CONDITION_VALUE0 value{};
+	value.type = FWP_V4_ADDR_MASK;
+	value.v4AddrMask = &subnet;
+	FWPM_FILTER_CONDITION0 condition{};
+	condition.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+	condition.matchType = FWP_MATCH_EQUAL;
+	condition.conditionValue = value;
+	FWPM_FILTER0 filter{};
+	filter.filterKey = FilterIds[index].key;
+	filter.displayData.name = const_cast<wchar_t*>(FilterIds[index].name);
+	filter.flags = FWPM_FILTER_FLAG_PERSISTENT;
+	filter.providerKey = const_cast<GUID*>(&ProviderKey);
+	filter.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+	filter.subLayerKey = SublayerKey;
+	filter.weight.type = FWP_UINT8;
+	filter.weight.uint8 = block ? 1 : 15;
+	filter.action.type = block ? FWP_ACTION_BLOCK : FWP_ACTION_PERMIT;
+	if (!block)
+	{
+		filter.numFilterConditions = 1;
+		filter.filterCondition = &condition;
+	}
+	return FwpmFilterAdd0(engine, &filter, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+bool addV6(HANDLE engine, size_t index, const wchar_t* address, UINT8 prefix, bool block)
+{
+	FWP_V6_ADDR_AND_MASK subnet{};
+	if (InetPtonW(AF_INET6, address, subnet.addr) != 1)
+		return false;
+	subnet.prefixLength = prefix;
+	FWP_CONDITION_VALUE0 value{};
+	value.type = FWP_V6_ADDR_MASK;
+	value.v6AddrMask = &subnet;
+	FWPM_FILTER_CONDITION0 condition{};
+	condition.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+	condition.matchType = FWP_MATCH_EQUAL;
+	condition.conditionValue = value;
+	FWPM_FILTER0 filter{};
+	filter.filterKey = FilterIds[index].key;
+	filter.displayData.name = const_cast<wchar_t*>(FilterIds[index].name);
+	filter.flags = FWPM_FILTER_FLAG_PERSISTENT;
+	filter.providerKey = const_cast<GUID*>(&ProviderKey);
+	filter.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V6;
+	filter.subLayerKey = SublayerKey;
+	filter.weight.type = FWP_UINT8;
+	filter.weight.uint8 = block ? 1 : 15;
+	filter.action.type = block ? FWP_ACTION_BLOCK : FWP_ACTION_PERMIT;
+	if (!block)
+	{
+		filter.numFilterConditions = 1;
+		filter.filterCondition = &condition;
+	}
+	return FwpmFilterAdd0(engine, &filter, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+bool addBlockAll(HANDLE engine, size_t index, const GUID& layer)
+{
+	FWPM_FILTER0 filter{};
+	filter.filterKey = FilterIds[index].key;
+	filter.displayData.name = const_cast<wchar_t*>(FilterIds[index].name);
+	filter.flags = FWPM_FILTER_FLAG_PERSISTENT;
+	filter.providerKey = const_cast<GUID*>(&ProviderKey);
+	filter.layerKey = layer;
+	filter.subLayerKey = SublayerKey;
+	filter.weight.type = FWP_UINT8;
+	filter.weight.uint8 = 1;
+	filter.action.type = FWP_ACTION_BLOCK;
+	return FwpmFilterAdd0(engine, &filter, nullptr, nullptr) == ERROR_SUCCESS;
+}
+}
+
+bool InternetControlPolicy::setInternetBlocked(bool blocked)
+{
+	HANDLE engine = nullptr;
+	if (FwpmEngineOpen0(nullptr, RPC_C_AUTHN_WINNT, nullptr, nullptr, &engine) != ERROR_SUCCESS)
+		return false;
+
+	bool success = FwpmTransactionBegin0(engine, 0) == ERROR_SUCCESS;
+	if (success)
+	{
+		removeOwnedFilters(engine);
+		if (blocked)
+		{
+			success = addProviderAndSublayer(engine)
+				&& addV4(engine, 0, "127.0.0.0", "255.0.0.0", false)
+				&& addV4(engine, 1, "10.0.0.0", "255.0.0.0", false)
+				&& addV4(engine, 2, "172.16.0.0", "255.240.0.0", false)
+				&& addV4(engine, 3, "192.168.0.0", "255.255.0.0", false)
+				&& addV4(engine, 4, "169.254.0.0", "255.255.0.0", false)
+				&& addBlockAll(engine, 5, FWPM_LAYER_ALE_AUTH_CONNECT_V4)
+				&& addV6(engine, 6, L"::1", 128, false)
+				&& addV6(engine, 7, L"fc00::", 7, false)
+				&& addV6(engine, 8, L"fe80::", 10, false)
+				&& addBlockAll(engine, 9, FWPM_LAYER_ALE_AUTH_CONNECT_V6);
+		}
+		if (success)
+			success = FwpmTransactionCommit0(engine) == ERROR_SUCCESS;
+		else
+			FwpmTransactionAbort0(engine);
+	}
+	FwpmEngineClose0(engine);
+	return success;
+}
+#endif

@@ -5,7 +5,7 @@ on:
       version_tag:
         description: "Tag versione Veyon Plus da assegnare alla build"
         required: true
-        default: "veyon-plus-4.11.7.9-student-connect"
+        default: "veyon-plus-4.11.7.10-student-connect-test"
         type: string
   push:
     branches:
@@ -106,7 +106,7 @@ jobs:
 
       - name: Build Windows x64
         env:
-          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.9-student-connect' }}
+          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.10-student-connect-test' }}
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF

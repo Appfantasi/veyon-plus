@@ -303,6 +303,21 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 		tr("Abilita gli studenti singolarmente e autorizza le comunicazioni tra coppie o gruppi. "
 		   "Per impostazione iniziale tutte le autorizzazioni sono negate."), dialog));
 
+	auto localTestButton = new QPushButton(tr("Apri finestra studente di prova (solo locale)"), dialog);
+	localTestButton->setToolTip(tr("Simula due destinatari sul PC docente. I messaggi non vengono inviati in rete."));
+	layout->addWidget(localTestButton);
+	connect(localTestButton, &QPushButton::clicked, this, [this]() {
+		m_localTestMode = true;
+		showStudentDialog();
+		refreshStudentControls();
+		if (m_studentDialog)
+		{
+			m_studentDialog->showNormal();
+			m_studentDialog->raise();
+			m_studentDialog->activateWindow();
+		}
+	});
+
 	m_masterRoster = new QListWidget(dialog);
 	m_masterRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_masterRoster->setMinimumHeight(150);
@@ -1013,7 +1028,12 @@ void StudentConnectFeaturePlugin::showStudentDialog()
 	layout->addWidget(title);
 
 	m_studentStatus = new QLabel(tr("In attesa delle autorizzazioni del docente."), dialog);
+	m_studentStatus->setWordWrap(true);
 	layout->addWidget(m_studentStatus);
+
+	m_studentTestExitButton = new QPushButton(tr("Esci dalla modalità test locale"), dialog);
+	m_studentTestExitButton->setVisible(m_localTestMode);
+	layout->addWidget(m_studentTestExitButton);
 
 	m_studentRoster = new QListWidget(dialog);
 	m_studentRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -1033,6 +1053,10 @@ void StudentConnectFeaturePlugin::showStudentDialog()
 	layout->addLayout(inputLayout);
 
 	m_studentDialog = dialog;
+	connect(m_studentTestExitButton, &QPushButton::clicked, this, [this]() {
+		m_localTestMode = false;
+		refreshStudentControls();
+	});
 	connect(m_studentSendButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::sendStudentMessage);
 	connect(m_studentInput, &QLineEdit::returnPressed, this, &StudentConnectFeaturePlugin::sendStudentMessage);
 	connect(m_studentRoster, &QListWidget::itemSelectionChanged, this, &StudentConnectFeaturePlugin::refreshStudentControls);
@@ -1102,7 +1126,9 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 	{
 		const QSignalBlocker blocker(m_studentRoster);
 		m_studentRoster->clear();
-		const auto recipients = sortedValues(m_studentAllowedRecipients);
+		const auto recipients = m_localTestMode
+			? QStringList{tr("Studente di prova B"), tr("Studente di prova C")}
+			: sortedValues(m_studentAllowedRecipients);
 		for (const auto& recipient : recipients)
 		{
 			auto* item = new QListWidgetItem(recipient, m_studentRoster);
@@ -1114,31 +1140,71 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		}
 	}
 
+	if (m_studentTestExitButton)
+	{
+		m_studentTestExitButton->setVisible(m_localTestMode);
+	}
 	if (m_studentTrayIcon)
 	{
-		m_studentTrayIcon->setToolTip(m_studentEnabled ? tr("Student Connect - attivo") : tr("Student Connect - disabilitato"));
+		m_studentTrayIcon->setToolTip(m_localTestMode ? tr("Student Connect - TEST LOCALE")
+											 : (m_studentEnabled ? tr("Student Connect - attivo") : tr("Student Connect - disabilitato")));
 	}
 	if (m_studentStatus)
 	{
-		m_studentStatus->setText(m_studentEnabled
+		if (m_localTestMode)
+		{
+			m_studentStatus->setText(tr("MODALITÀ TEST LOCALE: Studente A (questo PC) simula l'invio a B e C. "
+										"Le risposte sono simulate: nessun messaggio viene trasmesso in rete."));
+		}
+		else
+		{
+			m_studentStatus->setText(m_studentEnabled
 									 ? tr("Chat abilitata. Puoi contattare solo gli studenti autorizzati.")
 									 : tr("Chat disabilitata dal docente."));
+		}
 	}
 	if (m_studentSendButton)
 	{
-		m_studentSendButton->setEnabled(m_studentEnabled && m_worker &&
+		m_studentSendButton->setEnabled((m_localTestMode || (m_studentEnabled && m_worker)) &&
 										m_studentRoster->selectedItems().isEmpty() == false &&
 										m_studentInput && m_studentInput->text().trimmed().isEmpty() == false);
 	}
 	if (m_studentInput)
 	{
-		m_studentInput->setEnabled(m_studentEnabled);
+		m_studentInput->setEnabled(m_localTestMode || m_studentEnabled);
 	}
 }
 
 void StudentConnectFeaturePlugin::sendStudentMessage()
 {
-	if (!m_worker || !m_studentEnabled || !m_studentRoster || !m_studentInput)
+	if (!m_studentRoster || !m_studentInput)
+	{
+		return;
+	}
+	if (m_localTestMode)
+	{
+		QStringList testRecipients;
+		for (const auto* item : m_studentRoster->selectedItems())
+		{
+			testRecipients.append(item->data(Qt::UserRole).toString());
+		}
+		testRecipients.removeDuplicates();
+		const auto testText = boundedMessage(m_studentInput->text());
+		if (testRecipients.isEmpty() || testText.isEmpty())
+		{
+			return;
+		}
+		appendStudentText(tr("Studente di prova A (questo PC)"),
+						 tr("A %1: %2").arg(testRecipients.join(QStringLiteral(", ")), testText));
+		for (const auto& recipient : testRecipients)
+		{
+			appendStudentText(recipient, tr("Risposta simulata: messaggio ricevuto — %1").arg(testText));
+		}
+		m_studentInput->clear();
+		refreshStudentControls();
+		return;
+	}
+	if (!m_worker || !m_studentEnabled)
 	{
 		return;
 	}

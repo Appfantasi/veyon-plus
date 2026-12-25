@@ -106,7 +106,7 @@ jobs:
 
       - name: Build Windows x64
         env:
-          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.10-student-connect-test' }}
+          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.12-student-connect-no-local-test' }}
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF

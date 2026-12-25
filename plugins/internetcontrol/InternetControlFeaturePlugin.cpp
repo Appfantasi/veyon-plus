@@ -5,6 +5,7 @@
 #include <QAbstractButton>
 
 #include "InternetControlSubnetCalculatorDialog.h"
+#include "InternetControlNetworkProfilesDialog.h"
 
 #include "ComputerControlInterface.h"
 #include "InternetControlPolicy.h"
@@ -24,7 +25,14 @@ QMessageBox::StandardButton askInternetControl(QWidget* parent)
 			QObject::tr("Sì: blocca Internet sui computer selezionati.\nNo: ripristina l'accesso a Internet."),
 			QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, parent);
 		auto* calculator = box.addButton(QObject::tr("Calcola subnet"), QMessageBox::ActionRole);
+		auto* networks = box.addButton(QObject::tr("Configura reti"), QMessageBox::ActionRole);
 		box.exec();
+		if (box.clickedButton() == networks)
+		{
+			InternetControlNetworkProfilesDialog dialog(parent);
+			dialog.exec();
+			continue;
+		}
 		if (box.clickedButton() == calculator)
 		{
 			InternetControlSubnetCalculatorDialog dialog(parent);

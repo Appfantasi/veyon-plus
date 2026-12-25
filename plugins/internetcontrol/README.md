@@ -59,6 +59,10 @@ or its state cannot be verified, leave networking unchanged and report an error.
 
 The teacher confirmation dialog now includes a **Calcola subnet** action. The IPv4 calculator accepts either a dotted-decimal subnet mask or a CIDR prefix (for example `255.255.255.0` or `/24`) and displays the canonical network/prefix, broadcast, first/last host, total addresses and usable hosts. It rejects non-contiguous masks and invalid IPv4 input. This is a calculation utility only: it does not yet save trusted networks or change WFP filters.
 
+## Network profile editor milestone
+
+The teacher action dialog includes a named laboratory profile editor. It supports manually entered IPv4/IPv6 CIDR ranges, validation, saving and deleting profiles, plus discovery of active interface prefixes using Qt Network. Detected networks are presented for review and are not trusted automatically because VPNs or unrelated interfaces may appear. Profiles are stored in the teacher user's QSettings profile. **This UI milestone does not yet transmit profiles to student agents or apply custom ranges to WFP filters.**
+
 ## Current milestone
 
 Initial Windows WFP policy engine and service-worker command path are present. The current allow-list is loopback, RFC1918 IPv4, IPv4 link-local, IPv6 loopback, IPv6 unique-local and IPv6 link-local. **Do not deploy or enable this prototype on networks using routed/non-RFC1918 LAN subnets** until configurable school CIDR ranges and recovery tooling are implemented. Windows x64 build, Defender scan and lab tests remain pending.

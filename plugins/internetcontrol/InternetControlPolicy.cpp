@@ -88,7 +88,7 @@ void removeOwnedFilters(HANDLE engine)
 bool addCustomSubnet(HANDLE engine, const QString& cidr, unsigned int index)
 {
 	const auto parsed = QHostAddress::parseSubnet(cidr);
-	if (parsed.first.isNull() || parsed.second < 0)
+	if (parsed.first.isNull() || parsed.second <= 0)
 		return false;
 
 	FWPM_FILTER0 filter{};
@@ -137,7 +137,7 @@ bool addCustomSubnet(HANDLE engine, const QString& cidr, unsigned int index)
 				remainingBits -= 8;
 			else if (remainingBits > 0)
 			{
-				address.c[byte] &= static_cast<uchar>(0xffu << (8 - remainingBits));
+				address.c[byte] &= static_cast<unsigned char>(0xffu << (8 - remainingBits));
 				remainingBits = 0;
 			}
 			else

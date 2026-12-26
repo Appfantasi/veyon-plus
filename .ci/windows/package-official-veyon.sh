@@ -245,108 +245,19 @@ foreach ($name in $artwork.Keys) {
 }
 
 # Include the Qt Multimedia backend in Veyon's Qt plugin path. The upstream
-# Veyon 4.11.7 NSIS template uses forward slashes in source paths
-# (File "plugins/*.dll"); accept either separator to remain robust.
+# template installs only flat Veyon plugin DLLs by default.
 $scriptText = [IO.File]::ReadAllText($script)
-$pluginFilePattern = '(?m)^(?<indent>[ \t]*)File[ \t]+"plugins[/\\]\*\.dll"[ \t]*
-$filePattern = "(?m)^([ \t]*File[ \t]+)\x22([^\x22]+)\x22"
-$scriptText = [regex]::Replace($scriptText, $filePattern, [System.Text.RegularExpressions.MatchEvaluator]{
-  param($match)
-  $relative = $match.Groups[2].Value.Replace('\\', '\')
-  $sourcePattern = Join-Path $root $relative
-  $resolvedFiles = @(Get-ChildItem -Path $sourcePattern -ErrorAction SilentlyContinue)
-  if ($resolvedFiles.Count -eq 0) {
-    throw "NSIS input pattern has no matching staged files: $sourcePattern"
-  }
-  Write-Host "NSIS input pattern: $sourcePattern ($($resolvedFiles.Count) match(es))"
-  return ($match.Groups[1].Value + [char]34 + $sourcePattern + [char]34)
-})
-
-# Keep the generated installer output inside the staged package directory as well.
-$outputPattern = "(?m)^([ \t]*OutFile[ \t]+)\x22([^\x22]+)\x22"
-$scriptText = [regex]::Replace($scriptText, $outputPattern, [System.Text.RegularExpressions.MatchEvaluator]{
-  param($match)
-  $outputPath = Join-Path $root $match.Groups[2].Value
-  Write-Host "NSIS output file: $outputPath"
-  return ($match.Groups[1].Value + [char]34 + $outputPath + [char]34)
-})
-[IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
-
-Write-Host "Final NSIS artwork definitions:"
-Select-String -LiteralPath $script -Pattern "^!define MUI_.*(BITMAP|ICON)"
-Write-Host "Final NSIS file inputs:"
-Select-String -LiteralPath $script -Pattern "^[ \t]*File "
-& $compiler $script
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-VEYON_NSIS_POWERSHELL
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$NSIS_HELPER_WIN"
-
-shopt -s nullglob
-installers=( "$PACKAGE_DIR"/veyon-*setup.exe )
-shopt -u nullglob
-if (( ${#installers[@]} != 1 )); then
-  echo "Expected exactly one Veyon setup installer in $PACKAGE_DIR; found ${#installers[@]}." >&2
-  exit 1
-fi
-mv "${installers[0]}" "$BUILDDIR/"
-
-echo "Official Veyon 4.11.7 Windows x64 binaries and setup installer staged in $BUILDDIR."
-
-$pluginFileMatch = [regex]::Match($scriptText, $pluginFilePattern)
-if (-not $pluginFileMatch.Success) {
-  Write-Host "NSIS plugin-related File directives:"
-  Select-String -LiteralPath $script -Pattern 'plugins.*\.dll'
+$pluginFileLine = 'File "plugins/*.dll"'
+$multimediaPluginFileLine = 'File "plugins/multimedia/*.dll"'
+if (-not $scriptText.Contains($pluginFileLine)) {
+  $pluginFileLine = 'File "plugins\*.dll"'
+  $multimediaPluginFileLine = 'File "plugins\multimedia\*.dll"'
+}
+if (-not $scriptText.Contains($pluginFileLine)) {
   throw "Could not locate the upstream NSIS plugin installation line."
 }
-$pluginFileLine = $pluginFileMatch.Value
-$pluginIndent = $pluginFileMatch.Groups['indent'].Value
-$multimediaPluginPattern = '(?m)^[ \t]*File[ \t]+"plugins[/\\]multimedia[/\\]\*\.dll"[ \t]*
-$filePattern = "(?m)^([ \t]*File[ \t]+)\x22([^\x22]+)\x22"
-$scriptText = [regex]::Replace($scriptText, $filePattern, [System.Text.RegularExpressions.MatchEvaluator]{
-  param($match)
-  $relative = $match.Groups[2].Value.Replace('\\', '\')
-  $sourcePattern = Join-Path $root $relative
-  $resolvedFiles = @(Get-ChildItem -Path $sourcePattern -ErrorAction SilentlyContinue)
-  if ($resolvedFiles.Count -eq 0) {
-    throw "NSIS input pattern has no matching staged files: $sourcePattern"
-  }
-  Write-Host "NSIS input pattern: $sourcePattern ($($resolvedFiles.Count) match(es))"
-  return ($match.Groups[1].Value + [char]34 + $sourcePattern + [char]34)
-})
-
-# Keep the generated installer output inside the staged package directory as well.
-$outputPattern = "(?m)^([ \t]*OutFile[ \t]+)\x22([^\x22]+)\x22"
-$scriptText = [regex]::Replace($scriptText, $outputPattern, [System.Text.RegularExpressions.MatchEvaluator]{
-  param($match)
-  $outputPath = Join-Path $root $match.Groups[2].Value
-  Write-Host "NSIS output file: $outputPath"
-  return ($match.Groups[1].Value + [char]34 + $outputPath + [char]34)
-})
-[IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
-
-Write-Host "Final NSIS artwork definitions:"
-Select-String -LiteralPath $script -Pattern "^!define MUI_.*(BITMAP|ICON)"
-Write-Host "Final NSIS file inputs:"
-Select-String -LiteralPath $script -Pattern "^[ \t]*File "
-& $compiler $script
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-VEYON_NSIS_POWERSHELL
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$NSIS_HELPER_WIN"
-
-shopt -s nullglob
-installers=( "$PACKAGE_DIR"/veyon-*setup.exe )
-shopt -u nullglob
-if (( ${#installers[@]} != 1 )); then
-  echo "Expected exactly one Veyon setup installer in $PACKAGE_DIR; found ${#installers[@]}." >&2
-  exit 1
-fi
-mv "${installers[0]}" "$BUILDDIR/"
-
-echo "Official Veyon 4.11.7 Windows x64 binaries and setup installer staged in $BUILDDIR."
-
-if (-not [regex]::IsMatch($scriptText, $multimediaPluginPattern)) {
-  $multimediaSetOutPath = $pluginIndent + 'SetOutPath ' + [char]34 + '$INSTDIR\plugins\multimedia' + [char]34
-  $multimediaPluginFileLine = $pluginIndent + 'File "plugins/multimedia/*.dll"'
+if (-not $scriptText.Contains($multimediaPluginFileLine)) {
+  $multimediaSetOutPath = 'SetOutPath ' + [char]34 + '$INSTDIR\plugins\multimedia' + [char]34
   $multimediaInstallBlock = $pluginFileLine + [Environment]::NewLine +
     $multimediaSetOutPath + [Environment]::NewLine + $multimediaPluginFileLine
   $scriptText = $scriptText.Replace($pluginFileLine, $multimediaInstallBlock)

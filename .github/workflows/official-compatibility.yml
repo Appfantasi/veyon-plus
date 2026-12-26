@@ -183,8 +183,28 @@ jobs:
             if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { throw "Required DLL missing: $_" }
             Get-Item -LiteralPath $_
           }
-          $files = @($installers) + @($pluginFiles)
-          if ($installers.Count -eq 0 -or $files.Count -lt 5) { throw 'Expected one or more official installers and all four plugin DLLs.' }
+          $runtimeRoot = Join-Path $sourceRoot 'veyon-plus-plugin-runtime'
+          if (-not (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
+            throw "Demo runtime bundle is missing: $runtimeRoot"
+          }
+          foreach ($requiredRuntimePath in @(
+            'Qt6Multimedia.dll',
+            'libopus-0.dll',
+            'plugins\multimedia\ffmpegmediaplugin.dll'
+          )) {
+            $requiredRuntimeFile = Join-Path $runtimeRoot $requiredRuntimePath
+            if (-not (Test-Path -LiteralPath $requiredRuntimeFile -PathType Leaf)) {
+              throw "Required Demo runtime dependency missing: $requiredRuntimeFile"
+            }
+          }
+          $runtimeFiles = @(Get-ChildItem -LiteralPath $runtimeRoot -File -Recurse -Filter '*.dll')
+          if ($runtimeFiles.Count -lt 8) {
+            throw "Expected the full Demo multimedia runtime dependency set; found $($runtimeFiles.Count) DLLs."
+          }
+          $files = @($installers) + @($pluginFiles) + @($runtimeFiles)
+          if ($installers.Count -eq 0 -or $files.Count -lt 13) {
+            throw 'Expected official installer, all four plugin DLLs and the full Demo runtime bundle.'
+          }
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
           $updateExitCode = 1
@@ -244,6 +264,19 @@ jobs:
             if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Plugin DLL missing: $source" }
             Copy-Item -LiteralPath $source -Destination (Join-Path $packageRoot 'plugins')
           }
+
+          $runtimeRoot = Join-Path $sourceRoot 'veyon-plus-plugin-runtime'
+          Get-ChildItem -LiteralPath $runtimeRoot -File -Filter '*.dll' |
+            Copy-Item -Destination $packageRoot -Force
+          $runtimeMultimediaDir = Join-Path $runtimeRoot 'plugins\multimedia'
+          $runtimeMultimediaFiles = @(Get-ChildItem -LiteralPath $runtimeMultimediaDir -File -Filter '*.dll')
+          if ($runtimeMultimediaFiles.Count -eq 0) {
+            throw 'Qt Multimedia plugin directory is empty.'
+          }
+          $packageMultimediaDir = Join-Path $packageRoot 'plugins\multimedia'
+          New-Item -ItemType Directory -Force -Path $packageMultimediaDir | Out-Null
+          $runtimeMultimediaFiles | Copy-Item -Destination $packageMultimediaDir -Force
+
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'official-compatibility-security-scan-report.txt') -Destination $packageRoot
           @'
           Official Veyon 4.11.7 + Veyon Plus add-ons (Windows x64)
@@ -251,8 +284,17 @@ jobs:
           The installer is built from the unmodified official Veyon v4.11.7 source tree.
           The separate plugin DLLs are built against that same official source/API.
 
-          Install Veyon first. Then copy the DLLs from the plugins folder into the
-          installed Veyon plugins directory. Restart Veyon after installing the add-ons.
+          Recommended installation:
+          1. Install the Veyon 4.11.7 setup installer included in this package.
+          2. Restart Windows if the installer requests it.
+          3. Start Veyon Master and verify the add-on commands.
+
+          To add the plug-ins to a separately installed official Veyon instance,
+          the installed version must be exactly 4.11.7. Copy plugins\*.dll into
+          the Veyon plugins directory, copy the DLL files at this package root
+          beside veyon-master.exe, and preserve plugins\multimedia\ for the Qt
+          FFmpeg backend. Do not copy only the four add-on DLLs: Demo depends on
+          Qt6Multimedia.dll, libopus-0.dll and the FFmpeg runtime.
 
           Classroom Chat supports bidirectional attachments up to 2 GiB per file,
           including the supported Adobe graphics and project formats.

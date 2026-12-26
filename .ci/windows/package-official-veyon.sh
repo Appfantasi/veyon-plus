@@ -41,7 +41,7 @@ copy_glob() {
 }
 
 rm -rf "$PACKAGE_DIR"
-mkdir -p "$PACKAGE_DIR/interception" "$PACKAGE_DIR/plugins"
+mkdir -p "$PACKAGE_DIR/interception" "$PACKAGE_DIR/plugins/multimedia"
 
 require_file "$BASEDIR/3rdparty/ddengine/ddengine64.dll"
 require_file "$BUILDDIR/core/veyon-core.dll"
@@ -153,12 +153,18 @@ copy_glob "$DLLDIR/Qt6HttpServer.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/Qt6WebSockets.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/Qt6Multimedia.dll" "$PACKAGE_DIR/"
 
-mkdir -p "$PACKAGE_DIR/imageformats" "$PACKAGE_DIR/platforms" "$PACKAGE_DIR/styles" "$PACKAGE_DIR/tls" "$PACKAGE_DIR/multimedia"
+# Demo's optional system/microphone audio implementation links to Opus and uses
+# the Qt FFmpeg multimedia backend. These DLLs must be alongside Veyon.exe.
+copy_glob "$DLLDIR/libopus-0.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/av*.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/sw*.dll" "$PACKAGE_DIR/"
+
+mkdir -p "$PACKAGE_DIR/imageformats" "$PACKAGE_DIR/platforms" "$PACKAGE_DIR/styles" "$PACKAGE_DIR/tls" "$PACKAGE_DIR/plugins/multimedia"
 copy_glob "$QT_PLUGIN_DIR/imageformats/qjpeg.dll" "$PACKAGE_DIR/imageformats/"
 copy_glob "$QT_PLUGIN_DIR/platforms/qwindows.dll" "$PACKAGE_DIR/platforms/"
 copy_glob "$QT_PLUGIN_DIR/styles/"'*.dll' "$PACKAGE_DIR/styles/"
 copy_glob "$QT_PLUGIN_DIR/tls/qopensslbackend.dll" "$PACKAGE_DIR/tls/"
-copy_glob "$QT_PLUGIN_DIR/multimedia/ffmpegmediaplugin.dll" "$PACKAGE_DIR/multimedia/"
+copy_glob "$QT_PLUGIN_DIR/multimedia/ffmpegmediaplugin.dll" "$PACKAGE_DIR/plugins/multimedia/"
 
 if [[ -z "$STRIP" || ! -x "$STRIP" ]]; then
   echo "Required strip utility was not found in the active MSYS2 toolchain." >&2
@@ -168,6 +174,7 @@ fi
   "$PACKAGE_DIR"/*.dll \
   "$PACKAGE_DIR"/*.exe \
   "$PACKAGE_DIR"/plugins/*.dll \
+  "$PACKAGE_DIR"/plugins/multimedia/*.dll \
   "$PACKAGE_DIR"/platforms/*.dll \
   "$PACKAGE_DIR"/styles/*.dll \
   "$PACKAGE_DIR"/multimedia/*.dll \
@@ -239,13 +246,24 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
     [IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
   }
 
-  # Resolve every NSIS File input against the staged package directory.
-  # This makes source-file lookup independent of makensis current-directory behavior.
+  # Include the Qt Multimedia backend in Veyon's Qt plugin path. The upstream
+  # template installs only flat Veyon plugin DLLs by default.
   $scriptText = [IO.File]::ReadAllText($script)
+  $pluginFileLine = 'File "plugins\\*.dll"'
+  $multimediaPluginFileLine = 'File "plugins\\multimedia\\*.dll"'
+  if (-not $scriptText.Contains($pluginFileLine)) {
+    throw "Could not locate the upstream NSIS plugin installation line."
+  }
+  if (-not $scriptText.Contains($multimediaPluginFileLine)) {
+    $multimediaSetOutPath = 'SetOutPath ' + [char]34 + '$INSTDIR\plugins\multimedia' + [char]34
+    $multimediaInstallBlock = $pluginFileLine + [Environment]::NewLine +
+      $multimediaSetOutPath + [Environment]::NewLine + $multimediaPluginFileLine
+    $scriptText = $scriptText.Replace($pluginFileLine, $multimediaInstallBlock)
+  }
   $filePattern = "(?m)^([ \t]*File[ \t]+)\x22([^\x22]+)\x22"
   $scriptText = [regex]::Replace($scriptText, $filePattern, [System.Text.RegularExpressions.MatchEvaluator]{
     param($match)
-    $relative = $match.Groups[2].Value
+    $relative = $match.Groups[2].Value.Replace('\\', '\')
     $sourcePattern = Join-Path $root $relative
     $resolvedFiles = @(Get-ChildItem -Path $sourcePattern -ErrorAction SilentlyContinue)
     if ($resolvedFiles.Count -eq 0) {

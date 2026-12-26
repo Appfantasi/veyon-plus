@@ -87,6 +87,45 @@ for plugin in webcam classroomchat studentconnect demo; do
   cp "$plugin_dll" "$PLUGIN_ARTIFACT_DIR/$plugin.dll"
 done
 
+PACKAGE_DIR="$BUILDDIR/veyon-win64-4.11.7.0"
+if [[ ! -d "$PACKAGE_DIR" ]]; then
+  echo "The staged official Veyon package directory is missing: $PACKAGE_DIR" >&2
+  exit 1
+fi
+
+PLUGIN_RUNTIME_DIR="$ARTIFACT_ROOT/veyon-plus-plugin-runtime"
+rm -rf "$PLUGIN_RUNTIME_DIR"
+mkdir -p "$PLUGIN_RUNTIME_DIR/plugins/multimedia"
+
+for runtime_dll in Qt6Multimedia.dll libopus-0.dll; do
+  if [[ ! -s "$PACKAGE_DIR/$runtime_dll" ]]; then
+    echo "Required Demo runtime DLL was not staged: $PACKAGE_DIR/$runtime_dll" >&2
+    exit 1
+  fi
+  cp "$PACKAGE_DIR/$runtime_dll" "$PLUGIN_RUNTIME_DIR/"
+done
+
+ffmpeg_runtime_count=0
+for runtime_dll in "$PACKAGE_DIR"/av*.dll "$PACKAGE_DIR"/sw*.dll; do
+  if [[ -s "$runtime_dll" ]]; then
+    cp "$runtime_dll" "$PLUGIN_RUNTIME_DIR/"
+    ffmpeg_runtime_count=$((ffmpeg_runtime_count + 1))
+  fi
+done
+if (( ffmpeg_runtime_count < 5 )); then
+  echo "Expected the Qt Multimedia FFmpeg runtime DLL set; found $ffmpeg_runtime_count." >&2
+  exit 1
+fi
+
+multimedia_plugin="$PACKAGE_DIR/plugins/multimedia/ffmpegmediaplugin.dll"
+if [[ ! -s "$multimedia_plugin" ]]; then
+  echo "Qt Multimedia FFmpeg plugin is missing from the staged package." >&2
+  exit 1
+fi
+cp "$multimedia_plugin" "$PLUGIN_RUNTIME_DIR/plugins/multimedia/"
+
+echo "Demo Qt Multimedia/Opus runtime bundle staged in $PLUGIN_RUNTIME_DIR."
+
 shopt -s nullglob
 installers=( "$BUILDDIR"/veyon-*win*-setup.exe )
 shopt -u nullglob

@@ -1,5 +1,5 @@
 <RCC>
     <qresource prefix="/internetcontrol">
-        <file>internet.svg</file>
+        <file>internet.xpm</file>
     </qresource>
 </RCC>

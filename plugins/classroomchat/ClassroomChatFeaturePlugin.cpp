@@ -4737,8 +4737,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& work
 
 	const auto command = message.command<Command>();
 	if (command == Command::PauseConversation || command == Command::ResumeConversation ||
-		command == Command::CloseConversation || command == Command::DisableClassChat ||
-		command == Command::EnableClassChat || command == Command::DisableStudentChat ||
+		command == Command::CloseConversation || command == Command::DisableStudentChat ||
 		command == Command::EnableStudentChat || command == Command::BlockStudentWriting ||
 		command == Command::UnblockStudentWriting || command == Command::BlockStudentReplies ||
 		command == Command::UnblockStudentReplies || command == Command::BlockTeacherMessages ||

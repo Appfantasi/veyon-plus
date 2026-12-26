@@ -871,8 +871,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 
 	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 	{
-		if (it->ioDevice() == nullptr || it->connection() == nullptr ||
-			it->ioDevice() == nullptr || it->connection() == nullptr)
+		if (it->ioDevice() == nullptr || it->connection() == nullptr)
 		{
 			it = m_masterContexts.erase(it);
 			continue;

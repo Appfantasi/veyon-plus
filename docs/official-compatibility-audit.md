@@ -22,6 +22,13 @@ This branch is an isolated compatibility track. It must not change existing Veyo
 - Classroom Chat and Student Connect no longer call the fork-only virtual method. Their stored contexts are checked for object lifetime; the server remains the authority for whether a socket may be used.
 - This branch's current baseline contains Classroom Chat, Student Connect, Demo, Webcam, and native FileTransfer. Internet Control and USB Storage Control are developed on separate branches and still need to be ported/reviewed independently.
 
+
+### Public API comparison already completed
+
+The following plugin-facing headers were compared byte-for-byte with official Veyon tag `v4.11.7` and were identical after restoring `VeyonServerInterface.h`: `FeatureProviderInterface.h`, `FeatureMessage.h`, `FeatureWorkerManager.h`, `MessageContext.h`, `VeyonWorkerInterface.h`, `VeyonMasterInterface.h`, `ComputerControlInterface.h`, `PluginInterface.h`, `VeyonCore.h`, `VeyonConfiguration.h`, `Feature.h`, `PluginManager.h`, `VncServerClient.h`, `AccessControlProvider.h`, `CryptoCore.h`, and `PlatformPluginInterface.h`. The upstream `BuildVeyonPlugin.cmake`, `core/CMakeLists.txt`, `plugins/CMakeLists.txt`, and `server/CMakeLists.txt` also match byte-for-byte.
+
+The Webcam and Demo-audio plugin CMake files now explicitly request Qt 6 Multimedia when those Windows x64 add-ons are enabled, so the plugin targets do not depend on a fork-only top-level Qt component declaration.
+
 ## Remaining implementation and verification
 
 1. Compare all plugin-facing Veyon headers and symbols with official tag `v4.11.7`, not only `VeyonServerInterface`.

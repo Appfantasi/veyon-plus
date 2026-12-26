@@ -21,6 +21,10 @@ build_veyon_plugin(demo
 	)
 
 if(WIN32 AND WITH_VEYON_PLUS_WEBCAM)
+	if(NOT QT_MAJOR_VERSION EQUAL 6)
+		message(FATAL_ERROR "Veyon Plus Demo audio requires the official Veyon build to use Qt 6")
+	endif()
+	find_package(Qt6 COMPONENTS Multimedia REQUIRED)
 	find_package(PkgConfig REQUIRED)
 	pkg_check_modules(DEMO_OPUS REQUIRED IMPORTED_TARGET opus)
 

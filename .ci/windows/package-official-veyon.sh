@@ -134,7 +134,7 @@ copy_gcc_runtime_optional "libssp-0.dll"
 copy_gcc_runtime "libgcc_s_seh-1.dll"
 
 mkdir -p "$PACKAGE_DIR/crypto"
-copy_glob "$DLLDIR_LIB/qca-qt6/crypto/libqca-ossl.dll" "$PACKAGE_DIR/crypto/"
+copy_glob "/ucrt64/share/qt6/plugins/crypto/libqca-ossl.dll" "$PACKAGE_DIR/crypto/"
 
 copy_glob "$DLLDIR/Qt6Core.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/Qt6Core5Compat.dll" "$PACKAGE_DIR/"

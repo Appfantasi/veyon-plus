@@ -97,7 +97,7 @@ PLUGIN_RUNTIME_DIR="$ARTIFACT_ROOT/veyon-plus-plugin-runtime"
 rm -rf "$PLUGIN_RUNTIME_DIR"
 mkdir -p "$PLUGIN_RUNTIME_DIR/plugins/multimedia"
 
-for runtime_dll in Qt6Multimedia.dll libopus-0.dll; do
+for runtime_dll in Qt6Multimedia.dll libopus-0.dll libpcre2-16-0.dll libbz2-1.dll libglib-2.0-0.dll libgraphite2.dll libpcre2-8-0.dll libintl-8.dll libiconv-2.dll libffi-8.dll; do
   if [[ ! -s "$PACKAGE_DIR/$runtime_dll" ]]; then
     echo "Required Demo runtime DLL was not staged: $PACKAGE_DIR/$runtime_dll" >&2
     exit 1

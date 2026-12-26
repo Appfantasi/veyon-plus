@@ -92,6 +92,14 @@ copy_glob "$DLLDIR/libzstd.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libb2-1.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libdouble-conversion.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libicu"'*.dll' "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libpcre2-16-0.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libbz2-1.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libglib-2.0-0.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libgraphite2.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libpcre2-8-0.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libintl-8.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libiconv-2.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libffi-8.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libharfbuzz-0.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libbrotlidec.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libbrotlicommon.dll" "$PACKAGE_DIR/"
@@ -170,6 +178,61 @@ copy_glob "$QT_PLUGIN_DIR/platforms/qwindows.dll" "$PACKAGE_DIR/platforms/"
 copy_glob "$QT_PLUGIN_DIR/styles/"'*.dll' "$PACKAGE_DIR/styles/"
 copy_glob "$QT_PLUGIN_DIR/tls/qopensslbackend.dll" "$PACKAGE_DIR/tls/"
 copy_glob "$QT_PLUGIN_DIR/multimedia/ffmpegmediaplugin.dll" "$PACKAGE_DIR/plugins/multimedia/"
+
+# Stage the transitive UCRT64 DLL dependency closure for every executable,
+# plug-in and Qt plug-in included in this installer. Only Windows system DLLs
+# are left to the operating system; missing MinGW runtime DLLs are fatal.
+stage_mingw_runtime_closure() {
+  if ! command -v ldd >/dev/null 2>&1; then
+    echo "ldd is required to resolve the staged Windows runtime dependency closure." >&2
+    exit 1
+  fi
+
+  export PATH="$PACKAGE_DIR:$DLLDIR:$PATH"
+  local pass=0
+  local added=0
+  while :; do
+    added=0
+    while IFS= read -r -d '' staged_binary; do
+      local output
+      output="$(ldd "$staged_binary" 2>&1)" || {
+        printf '%s\n' "$output" >&2
+        echo "Dependency inspection failed for staged file: $staged_binary" >&2
+        exit 1
+      }
+      if grep -Fq "not found" <<< "$output"; then
+        printf '%s\n' "$output" >&2
+        echo "Unresolved dependency in staged file: $staged_binary" >&2
+        exit 1
+      fi
+
+      while IFS= read -r dependency_path; do
+        [[ -s "$dependency_path" ]] || {
+          echo "Resolved UCRT dependency path does not exist: $dependency_path" >&2
+          exit 1
+        }
+        dependency_name="$(basename "$dependency_path")"
+        if [[ ! -s "$PACKAGE_DIR/$dependency_name" ]]; then
+          cp -f -- "$dependency_path" "$PACKAGE_DIR/"
+          echo "Staged transitive runtime dependency: $dependency_name"
+          added=$((added + 1))
+        fi
+      done < <(awk '$2 == "=>" && $3 ~ /^\/ucrt64\/bin\// { print $3 }' <<< "$output")
+    done < <(find "$PACKAGE_DIR" -type f \( -iname '*.dll' -o -iname '*.exe' \) -print0)
+
+    pass=$((pass + 1))
+    if (( added == 0 )); then
+      echo "UCRT64 runtime dependency closure complete after $pass pass(es)."
+      break
+    fi
+    if (( pass >= 20 )); then
+      echo "UCRT64 runtime dependency closure did not converge after 20 passes." >&2
+      exit 1
+    fi
+  done
+}
+
+stage_mingw_runtime_closure
 
 if [[ -z "$STRIP" || ! -x "$STRIP" ]]; then
   echo "Required strip utility was not found in the active MSYS2 toolchain." >&2

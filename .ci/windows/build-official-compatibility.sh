@@ -47,7 +47,7 @@ cmake -S "$BASEDIR" -B "$BUILDDIR" \
   -DQT_TRANSLATIONS_DIR="$PREFIX/share/qt6/translations" \
   -DWITH_QT6=ON \
   -DWITH_VEYON_PLUS_WEBCAM=ON \
-  -DUPDATE_TRANSLATIONS=OFF
+  -DWITH_TRANSLATIONS=ON
 
 # Use the official Veyon 4.11.7 Windows packaging target.
 ninja -C "$BUILDDIR" windows-binaries

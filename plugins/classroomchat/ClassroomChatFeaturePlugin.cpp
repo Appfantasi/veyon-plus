@@ -443,6 +443,7 @@ bool ClassroomChatFeaturePlugin::setMasterGlobalChatDisabled(bool disabled)
 	m_masterChatGloballyDisabled = disabled;
 	int connectedComputers = 0;
 	int offlineComputers = 0;
+	QSet<QString> processedComputerNames;
 	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
 	{
 		if (controlInterface == nullptr)
@@ -450,6 +451,12 @@ bool ClassroomChatFeaturePlugin::setMasterGlobalChatDisabled(bool disabled)
 			continue;
 		}
 
+		const auto computerName = controlInterface->computerName();
+		if (computerName.isEmpty() || processedComputerNames.contains(computerName))
+		{
+			continue;
+		}
+		processedComputerNames.insert(computerName);
 		observeMasterComputerInterface(controlInterface.data());
 		if (controlInterface->state() == ComputerControlInterface::State::Connected)
 		{
@@ -460,6 +467,24 @@ bool ClassroomChatFeaturePlugin::setMasterGlobalChatDisabled(bool disabled)
 		{
 			++offlineComputers;
 		}
+	}
+
+	if (connectedComputers == 0 && offlineComputers == 0)
+	{
+		m_masterChatGloballyDisabled = previousState;
+		settings.setValue(QStringLiteral("classroomChat/masterGlobalDisabled"), previousState);
+		settings.sync();
+		if (m_masterDisableClassChatButton)
+		{
+			m_masterDisableClassChatButton->setEnabled(previousState == false);
+		}
+		if (m_masterEnableClassChatButton)
+		{
+			m_masterEnableClassChatButton->setEnabled(previousState);
+		}
+		QMessageBox::warning(m_masterDialog, tr("Classroom Chat"),
+			tr("Veyon non ha fornito alcun PC destinatario. La modifica non è stata applicata e lo stato precedente è stato ripristinato."));
+		return false;
 	}
 
 	if (m_masterDisableClassChatButton)
@@ -490,6 +515,27 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterAllComputerInterfaces = master.allComputerControlInterfaces();
 	m_masterAllComputerInterfaces.removeLocalHostInterfaces();
 	m_masterComputerInterfaces = computerControlInterfaces;
+
+	// Some Veyon versions expose only the currently registered interfaces through
+	// allComputerControlInterfaces(). Merge the interfaces passed to startFeature as
+	// a fallback so class-wide administration always includes the active target PCs.
+	QSet<QString> knownComputerNames;
+	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
+	{
+		if (controlInterface && !controlInterface->computerName().isEmpty())
+		{
+			knownComputerNames.insert(controlInterface->computerName());
+		}
+	}
+	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+	{
+		if (controlInterface && !controlInterface->computerName().isEmpty() &&
+			!knownComputerNames.contains(controlInterface->computerName()))
+		{
+			m_masterAllComputerInterfaces.append(controlInterface);
+			knownComputerNames.insert(controlInterface->computerName());
+		}
+	}
 
 	QSettings masterSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
 	m_masterChatGloballyDisabled = masterSettings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), false).toBool();

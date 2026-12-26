@@ -48,6 +48,10 @@ require_file "$BUILDDIR/core/veyon-core.dll"
 require_file "$BASEDIR/COPYING"
 require_file "$BASEDIR/README.md"
 require_file "$BUILDDIR/nsis/veyon.nsi"
+require_file "$BASEDIR/nsis/welcome-page.bmp"
+require_file "$BASEDIR/nsis/header.bmp"
+require_file "$BASEDIR/nsis/installer.ico"
+require_file "$BASEDIR/nsis/uninstaller.ico"
 
 cp -a "$BASEDIR/3rdparty/interception/." "$PACKAGE_DIR/interception/"
 cp "$BASEDIR/3rdparty/ddengine/ddengine64.dll" "$PACKAGE_DIR/"
@@ -166,9 +170,20 @@ cp "$BASEDIR/README.md" "$PACKAGE_DIR/README.TXT"
 if command -v todos >/dev/null 2>&1; then
   todos "$PACKAGE_DIR"/*.TXT
 fi
-cp -a "$BASEDIR/nsis" "$PACKAGE_DIR/"
+ mkdir -p "$PACKAGE_DIR/nsis"
+cp "$BASEDIR/nsis/welcome-page.bmp" "$PACKAGE_DIR/nsis/"
+cp "$BASEDIR/nsis/header.bmp" "$PACKAGE_DIR/nsis/"
+cp "$BASEDIR/nsis/installer.ico" "$PACKAGE_DIR/nsis/"
+cp "$BASEDIR/nsis/uninstaller.ico" "$PACKAGE_DIR/nsis/"
 cp "$BUILDDIR/nsis/veyon.nsi" "$PACKAGE_DIR/veyon.nsi"
 
+for asset in welcome-page.bmp header.bmp installer.ico uninstaller.ico; do
+  require_file "$PACKAGE_DIR/nsis/$asset"
+done
+
+echo "NSIS working directory: $PACKAGE_DIR"
+echo "Staged NSIS assets:"
+ls -l "$PACKAGE_DIR/nsis"
 (
   cd "$PACKAGE_DIR"
   makensis "veyon.nsi"

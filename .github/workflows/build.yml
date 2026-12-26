@@ -149,8 +149,34 @@ jobs:
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
           "Files found: $($files.Count)" | Add-Content -Path $report
+
+          function Ensure-DefenderReady {
+            $rpcService = Get-Service -Name RpcSs -ErrorAction Stop
+            if ($rpcService.Status -ne 'Running') {
+              throw "Servizio RPC di Windows non disponibile (stato: $($rpcService.Status))."
+            }
+
+            $defenderService = Get-Service -Name WinDefend -ErrorAction Stop
+            if ($defenderService.Status -ne 'Running') {
+              "WinDefend non è in esecuzione (stato: $($defenderService.Status)); avvio richiesto." | Add-Content -Path $report
+              Start-Service -Name WinDefend -ErrorAction Stop
+              $deadline = [DateTime]::UtcNow.AddSeconds(45)
+              do {
+                Start-Sleep -Seconds 2
+                $defenderService = Get-Service -Name WinDefend -ErrorAction Stop
+              } while ($defenderService.Status -ne 'Running' -and [DateTime]::UtcNow -lt $deadline)
+            }
+
+            if ($defenderService.Status -ne 'Running') {
+              throw "Microsoft Defender Antivirus non è operativo (WinDefend: $($defenderService.Status))."
+            }
+            "SERVICE_STATUS: RpcSs=$($rpcService.Status); WinDefend=$($defenderService.Status)" | Add-Content -Path $report
+          }
+
+          Ensure-DefenderReady
           & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -FilePath $report -Append
           if ($LASTEXITCODE -ne 0) { throw "Aggiornamento firme Microsoft Defender fallito (exit code $LASTEXITCODE). Pubblicazione bloccata." }
+          Ensure-DefenderReady
 
           $scanFailures = @()
           foreach ($file in $files) {
@@ -158,8 +184,24 @@ jobs:
             "FILE: $($file.FullName)" | Add-Content -Path $report
             "SIZE: $($file.Length)" | Add-Content -Path $report
             "SHA256: $hash" | Add-Content -Path $report
-            & $mpCmdRun -Scan -ScanType 3 -File $file.FullName -DisableRemediation 2>&1 | Tee-Object -FilePath $report -Append
-            $scanExitCode = $LASTEXITCODE
+
+            $scanExitCode = 2
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              $scanOutput = & $mpCmdRun -Scan -ScanType 3 -File $file.FullName -DisableRemediation 2>&1
+              $scanExitCode = $LASTEXITCODE
+              $scanOutput | Tee-Object -FilePath $report -Append
+
+              if ($scanExitCode -eq 0) { break }
+
+              $scanText = ($scanOutput | Out-String)
+              $isDefenderRpcError = $scanText -match '0x800106ba|RPC server is unavailable'
+              if (-not $isDefenderRpcError -or $attempt -eq 3) { break }
+
+              "DEFENDER_RPC_RETRY: $($file.Name), attempt $attempt of 3" | Add-Content -Path $report
+              Ensure-DefenderReady
+              Start-Sleep -Seconds (3 * $attempt)
+            }
+
             "SCAN_EXIT_CODE: $scanExitCode" | Add-Content -Path $report
             if ($scanExitCode -ne 0) { $scanFailures += "$($file.Name) (exit code $scanExitCode)" }
           }

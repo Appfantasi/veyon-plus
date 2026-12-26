@@ -170,15 +170,11 @@ if [[ -z "$STRIP" || ! -x "$STRIP" ]]; then
   echo "Required strip utility was not found in the active MSYS2 toolchain." >&2
   exit 1
 fi
-"$STRIP" \
-  "$PACKAGE_DIR"/*.dll \
-  "$PACKAGE_DIR"/*.exe \
-  "$PACKAGE_DIR"/plugins/*.dll \
-  "$PACKAGE_DIR"/plugins/multimedia/*.dll \
-  "$PACKAGE_DIR"/platforms/*.dll \
-  "$PACKAGE_DIR"/styles/*.dll \
-  "$PACKAGE_DIR"/multimedia/*.dll \
-  "$PACKAGE_DIR"/crypto/*.dll
+# Strip every staged PE file that exists. A fixed list of globs fails under
+# set -e when an optional/empty directory (for example multimedia/) has no DLLs.
+while IFS= read -r -d '' staged_binary; do
+  "$STRIP" "$staged_binary"
+done < <(find "$PACKAGE_DIR" -type f \\( -iname '*.dll' -o -iname '*.exe' \\) -print0)
 
 cp "$BASEDIR/COPYING" "$PACKAGE_DIR/"
 cp "$BASEDIR/COPYING" "$PACKAGE_DIR/LICENSE.TXT"

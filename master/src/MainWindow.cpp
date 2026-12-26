@@ -517,7 +517,7 @@ void MainWindow::addFeaturesToToolBar()
 			const auto disabled = classroomChatGloballyDisabled();
 			btn->setIcon(classroomChatStatusIcon(QIcon(feature.iconUrl()), disabled));
 			btn->setToolTip(disabled
-				? QObject::tr("Classroom Chat - disattivata per tutti gli studenti")
+				? tr("Classroom Chat - disattivata per tutti gli studenti")
 				: feature.description());
 		};
 		if (feature.name() == QStringLiteral("ClassroomChat"))

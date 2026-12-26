@@ -27,7 +27,7 @@ USBStorageControlFeaturePlugin::USBStorageControlFeaturePlugin(QObject* parent) 
 			  Feature::Uid(),
 			  tr("USB Storage Control"), {},
 			  tr("Block or restore USB storage devices on selected computers."),
-			  QStringLiteral(":/usbstoragecontrol/usb-storage.png")),
+			  QStringLiteral(":/usbstoragecontrol/usb-storage.svg")),
 	m_features({m_feature})
 {
 	connect(&m_enforcementTimer, &QTimer::timeout, this,

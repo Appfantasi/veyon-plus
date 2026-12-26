@@ -170,8 +170,8 @@ cp -a "$BASEDIR/nsis" "$PACKAGE_DIR/"
 cp "$BUILDDIR/nsis/veyon.nsi" "$PACKAGE_DIR/veyon.nsi"
 
 (
-  cd "$BUILDDIR"
-  makensis "$PACKAGE_NAME/veyon.nsi"
+  cd "$PACKAGE_DIR"
+  makensis "veyon.nsi"
 )
 
 shopt -s nullglob

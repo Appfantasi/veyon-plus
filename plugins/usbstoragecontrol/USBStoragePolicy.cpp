@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <memory>
 #include <string>
+#include <QDebug>
 
 namespace
 {
@@ -85,6 +86,55 @@ bool persistDisabledIds(QSettings& settings, const QStringList& ids)
 	return settings.status() == QSettings::NoError;
 }
 
+bool isDevNodeInDesiredState(DEVINST devNode, bool enabled)
+{
+	ULONG status = 0;
+	ULONG problem = 0;
+	if (CM_Get_DevNode_Status(&status, &problem, devNode, 0) != CR_SUCCESS)
+		return false;
+	return ((status & DN_STARTED) != 0) == enabled;
+}
+
+bool disableDevNodeVerified(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
+{
+	const CONFIGRET cmResult = CM_Disable_DevNode(deviceInfo.DevInst, CM_DISABLE_UI_NOT_OK);
+	if (isDevNodeInDesiredState(deviceInfo.DevInst, false))
+		return true;
+
+	// Some Windows PnP stacks require the class-installer property-change path.
+	// Retry through SetupAPI, then verify the actual devnode state.
+	SP_PROPCHANGE_PARAMS change{};
+	change.ClassInstallHeader.cbSize = sizeof(SP_CLASSINSTALL_HEADER);
+	change.ClassInstallHeader.InstallFunction = DIF_PROPERTYCHANGE;
+	change.StateChange = DICS_DISABLE;
+	change.Scope = DICS_FLAG_GLOBAL;
+	change.HwProfile = 0;
+
+	SetLastError(ERROR_SUCCESS);
+	const BOOL parametersSet = SetupDiSetClassInstallParamsW(
+		deviceSet, &deviceInfo, &change.ClassInstallHeader, sizeof(change));
+	const DWORD parameterError = parametersSet ? ERROR_SUCCESS : GetLastError();
+	BOOL changeApplied = FALSE;
+	DWORD changeError = ERROR_SUCCESS;
+	if (parametersSet)
+	{
+		SetLastError(ERROR_SUCCESS);
+		changeApplied = SetupDiCallClassInstaller(DIF_PROPERTYCHANGE, deviceSet, &deviceInfo);
+		changeError = changeApplied ? ERROR_SUCCESS : GetLastError();
+		SetupDiSetClassInstallParamsW(deviceSet, &deviceInfo, nullptr, 0);
+	}
+	const bool verified = isDevNodeInDesiredState(deviceInfo.DevInst, false);
+	if (!verified)
+	{
+		qWarning() << "USB Storage Control: unable to disable USB disk devnode."
+				   << "CM_Disable_DevNode=" << static_cast<unsigned long>(cmResult)
+				   << "SetupDiSetClassInstallParams=" << parameterError
+				   << "SetupDiCallClassInstaller=" << changeError
+				   << "changeApplied=" << changeApplied;
+	}
+	return verified;
+}
+
 bool disableOneUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo,
 								QStringList& disabledIds, QSettings& settings)
 {
@@ -116,16 +166,7 @@ bool disableOneUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo,
 		}
 	}
 
-	const CONFIGRET result = CM_Disable_DevNode(deviceInfo.DevInst, CM_DISABLE_UI_NOT_OK);
-	if (result == CR_SUCCESS)
-		return true;
-
-	// A failed call may still have changed the devnode; retain ownership only
-	// if Windows now reports it as stopped.
-	ULONG afterStatus = 0;
-	ULONG afterProblem = 0;
-	if (CM_Get_DevNode_Status(&afterStatus, &afterProblem, deviceInfo.DevInst, 0) == CR_SUCCESS &&
-		(afterStatus & DN_STARTED) == 0)
+	if (disableDevNodeVerified(deviceSet, deviceInfo))
 		return true;
 
 	if (newlyOwned)
@@ -216,10 +257,13 @@ bool USBStoragePolicy::restoreDevicesDisabledByPlugin()
 			continue;
 
 		result = CM_Enable_DevNode(devNode, 0);
-		if (result != CR_SUCCESS)
+		if (result != CR_SUCCESS || !isDevNodeInDesiredState(devNode, true))
 		{
 			remaining.append(id);
 			success = false;
+			qWarning() << "USB Storage Control: unable to restore USB disk devnode."
+					   << "CM_Enable_DevNode=" << static_cast<unsigned long>(result)
+					   << "instanceId=" << id;
 		}
 	}
 

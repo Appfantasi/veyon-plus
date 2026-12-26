@@ -16,7 +16,7 @@ QT_PLUGIN_DIR="/ucrt64/share/qt6/plugins"
 TARGET="x86_64-w64-mingw32"
 GCC_MAJOR="$(g++ -dumpversion | cut -d. -f1)"
 DLLDIR_GCC="/usr/lib/gcc/$TARGET/$GCC_MAJOR-posix"
-STRIP="/ucrt64/bin/$TARGET-strip"
+STRIP="$(command -v "$TARGET-strip" || command -v strip || true)"
 
 require_file() {
   local file="$1"
@@ -147,7 +147,10 @@ copy_glob "$QT_PLUGIN_DIR/styles/"'*.dll' "$PACKAGE_DIR/styles/"
 copy_glob "$QT_PLUGIN_DIR/tls/qopensslbackend.dll" "$PACKAGE_DIR/tls/"
 copy_glob "$QT_PLUGIN_DIR/multimedia/ffmpegmediaplugin.dll" "$PACKAGE_DIR/multimedia/"
 
-require_file "$STRIP"
+if [[ -z "$STRIP" || ! -x "$STRIP" ]]; then
+  echo "Required strip utility was not found in the active MSYS2 toolchain." >&2
+  exit 1
+fi
 "$STRIP" \
   "$PACKAGE_DIR"/*.dll \
   "$PACKAGE_DIR"/*.exe \

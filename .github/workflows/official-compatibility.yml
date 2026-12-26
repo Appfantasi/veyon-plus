@@ -1,0 +1,258 @@
+name: Official Veyon 4.11.7 compatibility build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build-official-windows-x64:
+    name: Build add-ons against official Veyon 4.11.7
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Configure Git line endings
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - name: Checkout Veyon Plus compatibility sources
+        uses: actions/checkout@v6
+        with:
+          repository: Appfantasi/veyon-plus
+          ref: feature/official-veyon-compatibility
+          path: veyon-plus-source
+          submodules: false
+
+      - name: Checkout official Veyon 4.11.7
+        uses: actions/checkout@v6
+        with:
+          repository: veyon/veyon
+          ref: v4.11.7
+          path: veyon-upstream
+          fetch-depth: 0
+          submodules: false
+
+      - name: Fetch official Veyon submodules
+        shell: pwsh
+        run: |
+          git -C veyon-upstream config submodule.3rdparty/kldap.url https://github.com/KDE/kldap.git
+          git -C veyon-upstream submodule update --init --depth=1 3rdparty/ultravnc 3rdparty/libvncserver 3rdparty/x11vnc 3rdparty/libfakekey 3rdparty/qthttpserver 3rdparty/kldap
+
+      - name: Overlay only the Veyon Plus add-on sources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-source\plugins'
+          $targetRoot = Join-Path $env:GITHUB_WORKSPACE 'veyon-upstream\plugins'
+          foreach ($plugin in @('classroomchat','studentconnect','demo','webcam')) {
+            $source = Join-Path $sourceRoot $plugin
+            $target = Join-Path $targetRoot $plugin
+            if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Plugin source missing: $source" }
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
+          }
+          foreach ($plugin in @('classroomchat','studentconnect','demo','webcam')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $targetRoot "$plugin\CMakeLists.txt"))) {
+              throw "Plugin CMakeLists missing after overlay: $plugin"
+            }
+          }
+          $tag = git -C (Join-Path $env:GITHUB_WORKSPACE 'veyon-upstream') describe --tags --exact-match
+          if ($tag -ne 'v4.11.7') { throw "Unexpected upstream source tag: $tag" }
+
+      - name: Set up MSYS2 UCRT64 x64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            make
+            pkgconf
+            dos2unix
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-multimedia
+            mingw-w64-ucrt-x86_64-qt6-multimedia-ffmpeg
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-translations
+            mingw-w64-ucrt-x86_64-qt6-websockets
+            mingw-w64-ucrt-x86_64-qt6-httpserver
+            mingw-w64-ucrt-x86_64-qca-qt6
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libvncserver
+            mingw-w64-ucrt-x86_64-openldap
+
+      - name: Verify Windows x64 toolchain and dependencies
+        run: |
+          uname -a
+          gcc --version
+          test "$(command -v cmake)" = "/ucrt64/bin/cmake"
+          test "$(command -v ninja)" = "/ucrt64/bin/ninja"
+          cmake --version
+          ninja --version
+          test -f /ucrt64/lib/cmake/Qt6/Qt6Config.cmake
+          test -f /ucrt64/lib/cmake/Qca-qt6/Qca-qt6Config.cmake
+          test -f /ucrt64/bin/libjpeg-8.dll
+          test -f /ucrt64/bin/libpng16-16.dll
+          pkg-config --exists opus libavcodec libavutil libswscale
+          test -f /ucrt64/bin/libopus-0.dll
+          test -f /ucrt64/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll
+
+      - name: Build Interception API import library
+        run: |
+          git clone https://github.com/oblitum/Interception.git "$RUNNER_TEMP/Interception"
+          git -C "$RUNNER_TEMP/Interception" checkout 39eecbbc46a52e0402f783b872ef62b0254a896a
+          cd "$RUNNER_TEMP/Interception/library"
+          gcc -shared -DINTERCEPTION_EXPORT interception.c \
+            -o /ucrt64/bin/interception.dll \
+            -Wl,--out-implib,/ucrt64/lib/libinterception.dll.a
+          test -f /ucrt64/bin/interception.dll
+          test -f /ucrt64/lib/libinterception.dll.a
+          install -Dm644 "$RUNNER_TEMP/Interception/library/interception.h" /ucrt64/include/interception.h
+
+      - name: Build add-ons against the official source tree
+        run: |
+          cd veyon-upstream
+          bash ../veyon-plus-source/.ci/windows/build-official-compatibility.sh
+
+      - name: Scan official installer and add-on DLLs with Microsoft Defender
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'veyon-upstream'
+          $report = Join-Path $env:GITHUB_WORKSPACE 'official-compatibility-security-scan-report.txt'
+          "Official Veyon 4.11.7 compatibility build - Microsoft Defender report" | Set-Content -Path $report
+          "UTC: $([DateTime]::UtcNow.ToString('o'))" | Add-Content -Path $report
+
+          $platformRoot = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'
+          $mpCmdRun = $null
+          if (Test-Path $platformRoot) {
+            $platform = Get-ChildItem -LiteralPath $platformRoot -Directory |
+              Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending |
+              Select-Object -First 1
+            if ($platform) { $mpCmdRun = Join-Path $platform.FullName 'MpCmdRun.exe' }
+          }
+          if (-not $mpCmdRun -or -not (Test-Path $mpCmdRun)) {
+            $mpCmdRun = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          }
+          if (-not (Test-Path $mpCmdRun)) { throw 'Microsoft Defender MpCmdRun.exe not found; mandatory scan cannot run.' }
+
+          $installers = @(Get-ChildItem -LiteralPath $sourceRoot -File -Filter 'veyon-*win*')
+          $pluginFiles = @(
+            (Join-Path $sourceRoot 'veyon-plus-plugin-dlls\webcam.dll'),
+            (Join-Path $sourceRoot 'veyon-plus-plugin-dlls\classroomchat.dll'),
+            (Join-Path $sourceRoot 'veyon-plus-plugin-dlls\studentconnect.dll'),
+            (Join-Path $sourceRoot 'veyon-plus-plugin-dlls\demo.dll')
+          ) | ForEach-Object {
+            if (-not (Test-Path -LiteralPath $_ -PathType Leaf)) { throw "Required DLL missing: $_" }
+            Get-Item -LiteralPath $_
+          }
+          $files = @($installers) + @($pluginFiles)
+          if ($installers.Count -eq 0 -or $files.Count -lt 5) { throw 'Expected one or more official installers and all four plugin DLLs.' }
+
+          "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
+          & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -FilePath $report -Append
+          if ($LASTEXITCODE -ne 0) { throw "Microsoft Defender signature update failed (exit code $LASTEXITCODE)." }
+
+          $failures = @()
+          foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            "FILE: $($file.FullName)" | Add-Content -Path $report
+            "SIZE: $($file.Length)" | Add-Content -Path $report
+            "SHA256: $hash" | Add-Content -Path $report
+            & $mpCmdRun -Scan -ScanType 3 -File $file.FullName -DisableRemediation 2>&1 | Tee-Object -FilePath $report -Append
+            $scanExitCode = $LASTEXITCODE
+            "SCAN_EXIT_CODE: $scanExitCode" | Add-Content -Path $report
+            if ($scanExitCode -ne 0) { $failures += "$($file.Name) (exit code $scanExitCode)" }
+          }
+          if ($failures.Count -gt 0) {
+            'RESULT: FAILED - artifact packaging blocked' | Add-Content -Path $report
+            throw "Microsoft Defender scan failed: $($failures -join ', ')"
+          }
+          'RESULT: PASSED - no detections reported by Microsoft Defender' | Add-Content -Path $report
+          "Microsoft Defender: PASSED for $($files.Count) PE files." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Package official installer and standalone add-ons
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceRoot = Join-Path $env:GITHUB_WORKSPACE 'veyon-upstream'
+          $packageRoot = Join-Path $env:GITHUB_WORKSPACE 'veyon-plus-official-compatibility-package'
+          if (Test-Path $packageRoot) { Remove-Item -LiteralPath $packageRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path (Join-Path $packageRoot 'plugins') | Out-Null
+          $installer = Get-ChildItem -LiteralPath $sourceRoot -File -Filter 'veyon-*win*' | Sort-Object Name | Select-Object -First 1
+          if (-not $installer) { throw 'Official Veyon 4.11.7 Windows x64 installer not found.' }
+          Copy-Item -LiteralPath $installer.FullName -Destination $packageRoot
+          foreach ($plugin in @('webcam.dll','classroomchat.dll','studentconnect.dll','demo.dll')) {
+            $source = Join-Path $sourceRoot "veyon-plus-plugin-dlls\$plugin"
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Plugin DLL missing: $source" }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $packageRoot 'plugins')
+          }
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'official-compatibility-security-scan-report.txt') -Destination $packageRoot
+          @'
+          Official Veyon 4.11.7 + Veyon Plus add-ons (Windows x64)
+          ========================================================
+          The installer is built from the unmodified official Veyon v4.11.7 source tree.
+          The separate plugin DLLs are built against that same official source/API.
+
+          Install Veyon first. Then copy the DLLs from the plugins folder into the
+          installed Veyon plugins directory. Restart Veyon after installing the add-ons.
+
+          Classroom Chat supports bidirectional attachments up to 2 GiB per file,
+          including the supported Adobe graphics and project formats.
+
+          Included add-ons:
+          - Classroom Chat
+          - Student Connect
+          - Demo with Veyon Plus audio additions
+          - Teacher Webcam
+
+          This package is an unsigned compatibility-test build, not a certified release.
+          Microsoft Defender scan report and SHA256SUMS.txt are included.
+          '@ | Set-Content -LiteralPath (Join-Path $packageRoot 'README.txt') -Encoding UTF8
+          $manifest = Join-Path $packageRoot 'SHA256SUMS.txt'
+          $lines = Get-ChildItem -LiteralPath $packageRoot -File -Recurse |
+            Where-Object { $_.FullName -ne $manifest } |
+            Sort-Object FullName |
+            ForEach-Object {
+              $relative = [IO.Path]::GetRelativePath($packageRoot, $_.FullName).Replace('\','/')
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $relative"
+            }
+          $lines | Set-Content -LiteralPath $manifest -Encoding ASCII
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'Veyon-Official-4.11.7-Compatibility-Windows-x64.zip'
+          if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
+          Compress-Archive -Path (Join-Path $packageRoot '*') -DestinationPath $zip -CompressionLevel Optimal
+          $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$zipHash  Veyon-Official-4.11.7-Compatibility-Windows-x64.zip" |
+            Set-Content -LiteralPath "$zip.sha256" -Encoding ASCII
+
+      - name: Upload official compatibility package
+        uses: actions/upload-artifact@v6
+        with:
+          name: Veyon-Official-4.11.7-Compatibility-Windows-x64
+          path: |
+            Veyon-Official-4.11.7-Compatibility-Windows-x64.zip
+            Veyon-Official-4.11.7-Compatibility-Windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Microsoft Defender report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: official-veyon-compatibility-security-scan-report
+          path: official-compatibility-security-scan-report.txt
+          if-no-files-found: warn
+          retention-days: 90

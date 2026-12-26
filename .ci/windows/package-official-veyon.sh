@@ -198,7 +198,7 @@ grep -nE '^!cd|MUI_.*(BITMAP|ICON)' "$PACKAGE_DIR/veyon.nsi"
 ls -l "$PACKAGE_DIR/nsis"
 (
   cd "$PACKAGE_DIR"
-  makensis /V3 "veyon.nsi"
+  makensis "veyon.nsi"
 )
 
 shopt -s nullglob

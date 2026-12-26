@@ -174,7 +174,7 @@ fi
 # set -e when an optional/empty directory (for example multimedia/) has no DLLs.
 while IFS= read -r -d '' staged_binary; do
   "$STRIP" "$staged_binary"
-done < <(find "$PACKAGE_DIR" -type f \\( -iname '*.dll' -o -iname '*.exe' \\) -print0)
+done < <(find "$PACKAGE_DIR" -type f \( -iname '*.dll' -o -iname '*.exe' \) -print0)
 
 cp "$BASEDIR/COPYING" "$PACKAGE_DIR/"
 cp "$BASEDIR/COPYING" "$PACKAGE_DIR/LICENSE.TXT"

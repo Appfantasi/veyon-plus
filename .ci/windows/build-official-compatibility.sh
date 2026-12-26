@@ -126,6 +126,40 @@ cp "$multimedia_plugin" "$PLUGIN_RUNTIME_DIR/plugins/multimedia/"
 
 echo "Demo Qt Multimedia/Opus runtime bundle staged in $PLUGIN_RUNTIME_DIR."
 
+# Resolve the complete load-time dependency graph for both add-ons and the
+# Qt Multimedia FFmpeg backend. Fail before Defender/package creation if any
+# native DLL dependency is unresolved in the staged official runtime.
+DEPENDENCY_REPORT="$ARTIFACT_ROOT/veyon-plus-plugin-runtime-dependency-check.txt"
+: > "$DEPENDENCY_REPORT"
+export PATH="$PACKAGE_DIR:$PREFIX/bin:$PATH"
+
+check_runtime_dependencies() {
+  local binary="$1"
+  local output
+  {
+    echo "=== $(basename "$binary") ==="
+  } >> "$DEPENDENCY_REPORT"
+  if ! output="$(ldd "$binary" 2>&1)"; then
+    printf '%s\n' "$output" | tee -a "$DEPENDENCY_REPORT" >&2
+    echo "Dependency inspection failed for $binary" >&2
+    return 1
+  fi
+  printf '%s\n' "$output" >> "$DEPENDENCY_REPORT"
+  if grep -Fq "not found" <<< "$output"; then
+    echo "Unresolved runtime dependency found for $binary" >&2
+    return 1
+  fi
+}
+
+for plugin in demo webcam; do
+  check_runtime_dependencies "$PLUGIN_ARTIFACT_DIR/$plugin.dll"
+done
+while IFS= read -r -d '' runtime_binary; do
+  check_runtime_dependencies "$runtime_binary"
+done < <(find "$PLUGIN_RUNTIME_DIR" -type f -iname '*.dll' -print0)
+
+echo "Demo/Webcam and multimedia runtime dependencies resolved successfully."
+
 shopt -s nullglob
 installers=( "$BUILDDIR"/veyon-*win*-setup.exe )
 shopt -u nullglob

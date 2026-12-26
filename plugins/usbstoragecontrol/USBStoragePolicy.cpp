@@ -5,8 +5,6 @@
 #include <windows.h>
 #include <cfgmgr32.h>
 #include <devguid.h>
-#include <devpkey.h>
-#include <ntddstor.h>
 #include <setupapi.h>
 
 #include <QSettings>
@@ -61,17 +59,9 @@ bool hasUsbStorageAncestor(DEVINST deviceNode)
 	return false;
 }
 
-bool isUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
+bool isUsbStorageDevice(SP_DEVINFO_DATA& deviceInfo)
 {
-	DEVPROPTYPE propertyType = 0;
-	GUID busType{};
-	if (SetupDiGetDevicePropertyW(deviceSet, &deviceInfo, &DEVPKEY_Device_BusTypeGuid,
-								  &propertyType, reinterpret_cast<PBYTE>(&busType),
-								  sizeof(busType), nullptr, 0) &&
-		propertyType == DEVPROP_TYPE_GUID && IsEqualGUID(busType, GUID_BUS_TYPE_USB))
-		return true;
-
-	// Fallback for USBSTOR and UASP (USB-attached SCSI) parent chains.
+	// USBSTOR and UASP devices are identified through their PnP parent chain.
 	return hasUsbStorageAncestor(deviceInfo.DevInst);
 }
 
@@ -98,7 +88,7 @@ bool persistDisabledIds(QSettings& settings, const QStringList& ids)
 bool disableOneUsbStorageDevice(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo,
 								QStringList& disabledIds, QSettings& settings)
 {
-	if (!isUsbStorageDevice(deviceSet, deviceInfo))
+	if (!isUsbStorageDevice(deviceInfo))
 		return true;
 
 	ULONG status = 0;
@@ -225,7 +215,7 @@ bool USBStoragePolicy::restoreDevicesDisabledByPlugin()
 			(status & DN_STARTED) != 0)
 			continue;
 
-		result = CM_Enable_DevNode(devNode, CM_ENABLE_UI_NOT_OK);
+		result = CM_Enable_DevNode(devNode, 0);
 		if (result != CR_SUCCESS)
 		{
 			remaining.append(id);

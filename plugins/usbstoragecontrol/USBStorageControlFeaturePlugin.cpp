@@ -17,6 +17,7 @@
 #include "VeyonCore.h"
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
+#include "VeyonWorkerInterface.h"
 
 USBStorageControlFeaturePlugin::USBStorageControlFeaturePlugin(QObject* parent) :
 	QObject(parent),
@@ -183,16 +184,16 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(ComputerControlInterfa
 	if (computerControlInterface.isNull())
 		return true;
 	const auto computerName = computerControlInterface->computerName();
-	const auto requestId = message.argument<QString>(1);
+	const auto requestId = message.argument(1).toString();
 	if (m_latestRequestByComputer.value(computerName) != requestId)
 		return true;
 	m_latestRequestByComputer.remove(computerName);
 	const bool applied = command == Command::PolicyApplied;
-	const bool blocked = message.argument<bool>(0);
+	const bool blocked = message.argument(0).toBool();
 	const auto status = applied
 		? (blocked ? tr("Archiviazione USB bloccata") : tr("Archiviazione USB ripristinata"))
 		: tr("Operazione non riuscita");
-	const auto details = message.argument<QString>(2);
+	const auto details = message.argument(2).toString();
 	updateMasterStatus(computerName, status,
 					   details.isEmpty() ? tr("Conferma ricevuta dal Worker.") : details);
 	return true;
@@ -206,7 +207,7 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerI
 	const auto command = message.command<Command>();
 	if (command != Command::PolicyApplied && command != Command::PolicyFailed)
 		return false;
-	const auto requestId = QUuid(message.argument<QString>(1));
+	const auto requestId = QUuid(message.argument(1).toString());
 	if (requestId.isNull())
 		return true;
 	auto context = m_pendingMasterContexts.find(requestId);
@@ -231,7 +232,7 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonServerInterface& 
 	if (requestedCommand != Command::BlockStorage && requestedCommand != Command::AllowStorage)
 		return true;
 
-	const auto requestId = QUuid(message.argument<QString>(0));
+	const auto requestId = QUuid(message.argument(0).toString());
 	if (requestId.isNull())
 		return true;
 	if (m_pendingMasterContexts.contains(requestId) || m_pendingMasterContexts.size() >= 256)
@@ -271,7 +272,7 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& 
 
 	FeatureMessage reply{m_feature.uid(), success ? Command::PolicyApplied : Command::PolicyFailed};
 	reply.addArgument(0, blocked)
-		.addArgument(1, message.argument<QString>(0))
+		.addArgument(1, message.argument(0).toString())
 		.addArgument(2, success ? QString() : QStringLiteral("windows-devnode-policy-failed; agent-will-retry"));
 	worker.sendFeatureMessageReply(reply);
 	return success;

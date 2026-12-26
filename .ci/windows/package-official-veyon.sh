@@ -110,8 +110,27 @@ copy_gcc_runtime() {
   cp -f -- "$candidate" "$PACKAGE_DIR/"
 }
 
+copy_gcc_runtime_optional() {
+  local name="$1"
+  local candidate
+  candidate="$(g++ -print-file-name="$name")"
+  if [[ -s "$candidate" ]]; then
+    cp -f -- "$candidate" "$PACKAGE_DIR/"
+    return
+  fi
+  # Some current UCRT64 GCC builds do not ship libssp separately. Only fail
+  # when a staged PE binary actually imports it.
+  if find "$PACKAGE_DIR" -type f \\( -iname '*.dll' -o -iname '*.exe' \\) -print0 |
+      xargs -0 -r objdump -p 2>/dev/null |
+      grep -Fqi "DLL Name: $name"; then
+    echo "A staged binary imports $name, but the runtime DLL was not found." >&2
+    exit 1
+  fi
+  echo "Optional GCC runtime not installed and not imported: $name"
+}
+
 copy_gcc_runtime "libstdc++-6.dll"
-copy_gcc_runtime "libssp-0.dll"
+copy_gcc_runtime_optional "libssp-0.dll"
 copy_gcc_runtime "libgcc_s_seh-1.dll"
 
 mkdir -p "$PACKAGE_DIR/crypto"

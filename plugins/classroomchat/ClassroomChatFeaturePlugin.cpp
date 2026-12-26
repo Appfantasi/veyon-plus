@@ -38,6 +38,7 @@
 #include <QSystemTrayIcon>
 #include <QPushButton>
 #include <QTextCursor>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QUrl>
 #include <QStandardPaths>
@@ -453,6 +454,19 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	layout->addWidget(roster);
 	m_masterRoster = roster;
 
+	// Keep advanced classroom controls out of the way during normal chat use,
+	// but expose them through a clearly labelled, expandable administration panel.
+	auto administrationToggle = new QToolButton(dialog);
+	administrationToggle->setText(tr("Gestione studenti"));
+	administrationToggle->setCheckable(true);
+	administrationToggle->setChecked(false);
+	administrationToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	administrationToggle->setArrowType(Qt::RightArrow);
+	layout->addWidget(administrationToggle);
+	auto administrationPanel = new QWidget(dialog);
+	auto administrationLayout = new QVBoxLayout(administrationPanel);
+	administrationLayout->setContentsMargins(0, 0, 0, 0);
+
 	auto rosterControls = new QHBoxLayout;
 	auto pauseSelectedButton = new QPushButton(tr("Sospendi selezionati"), dialog);
 	auto resumeSelectedButton = new QPushButton(tr("Riprendi selezionati"), dialog);
@@ -467,13 +481,11 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto resetStudentPermissionsButton = new QPushButton(tr("Ripristina autorizzazioni selezionati"), dialog);
 	auto closeSelectedButton = new QPushButton(tr("Chiudi selezionati"), dialog);
 	auto reopenSelectedButton = new QPushButton(tr("Riapri selezionati"), dialog);
-	pauseSelectedButton->hide(); resumeSelectedButton->hide();
-	closeSelectedButton->hide(); reopenSelectedButton->hide();
 	rosterControls->addWidget(pauseSelectedButton);
 	rosterControls->addWidget(resumeSelectedButton);
 	rosterControls->addWidget(closeSelectedButton);
 	rosterControls->addWidget(reopenSelectedButton);
-	layout->addLayout(rosterControls);
+	administrationLayout->addLayout(rosterControls);
 
 	auto studentAdminControls = new QHBoxLayout;
 	studentAdminControls->addWidget(disableStudentChatButton);
@@ -486,13 +498,9 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	studentReplyControls->addWidget(blockTeacherMessagesButton);
 	studentReplyControls->addWidget(unblockTeacherMessagesButton);
 	studentReplyControls->addWidget(resetStudentPermissionsButton);
-	disableStudentChatButton->hide(); enableStudentChatButton->hide();
-	blockStudentWritingButton->hide(); unblockStudentWritingButton->hide();
-	blockStudentRepliesButton->hide(); unblockStudentRepliesButton->hide();
-	blockTeacherMessagesButton->hide(); unblockTeacherMessagesButton->hide();
-	resetStudentPermissionsButton->hide();
-	layout->addLayout(studentReplyControls);
-	layout->addLayout(studentAdminControls);
+	administrationLayout->addWidget(new QLabel(tr("Abilitazioni e autorizzazioni"), administrationPanel));
+	administrationLayout->addLayout(studentAdminControls);
+	administrationLayout->addLayout(studentReplyControls);
 
 	auto groupControls = new QHBoxLayout;
 	auto groupSelector = new QComboBox(dialog);
@@ -506,14 +514,15 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	groupControls->addWidget(updateGroupButton);
 	groupControls->addWidget(renameGroupButton);
 	groupControls->addWidget(deleteGroupButton);
-	layout->addLayout(groupControls);
+	administrationLayout->addWidget(new QLabel(tr("Gruppi di studenti"), administrationPanel));
+	administrationLayout->addLayout(groupControls);
 	auto groupTransferControls = new QHBoxLayout;
 	auto exportGroupsButton = new QPushButton(tr("Esporta gruppi"), dialog);
 	auto importGroupsButton = new QPushButton(tr("Importa gruppi"), dialog);
 	groupTransferControls->addWidget(exportGroupsButton);
 	groupTransferControls->addWidget(importGroupsButton);
 	groupTransferControls->addStretch(1);
-	layout->addLayout(groupTransferControls);
+	administrationLayout->addLayout(groupTransferControls);
 
 	auto globalChatControls = new QHBoxLayout;
 	auto disableClassChatButton = new QPushButton(tr("Disattiva chat per la classe"), dialog);
@@ -521,8 +530,15 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	globalChatControls->addWidget(disableClassChatButton);
 	globalChatControls->addWidget(enableClassChatButton);
 	globalChatControls->addStretch(1);
-	disableClassChatButton->hide(); enableClassChatButton->hide();
-	layout->addLayout(globalChatControls);
+	administrationLayout->addWidget(new QLabel(tr("Controllo generale della classe"), administrationPanel));
+	administrationLayout->addLayout(globalChatControls);
+	administrationPanel->setVisible(false);
+	layout->addWidget(administrationPanel);
+	connect(administrationToggle, &QToolButton::toggled, this,
+			[administrationPanel, administrationToggle](bool expanded) {
+				administrationPanel->setVisible(expanded);
+				administrationToggle->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+			});
 
 	auto historyFilterLayout = new QHBoxLayout;
 	auto historySearch = new QLineEdit(dialog);
@@ -603,8 +619,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto resumeButton = new QPushButton(tr("Riprendi chat"), dialog);
 	auto closeButton = new QPushButton(tr("Chiudi chat"), dialog);
 	auto reopenButton = new QPushButton(tr("Riapri chat"), dialog);
-	pauseButton->hide(); resumeButton->hide();
-	closeButton->hide(); reopenButton->hide();
 	conversationControls->addWidget(pauseButton);
 	conversationControls->addWidget(resumeButton);
 	conversationControls->addWidget(closeButton);
@@ -614,7 +628,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	auto exportArchiveButton = new QPushButton(tr("Esporta archivio completo"), dialog);
 	conversationControls->addWidget(exportArchiveButton);
 	conversationControls->addStretch(1);
-	layout->addLayout(conversationControls);
+	administrationLayout->addWidget(new QLabel(tr("Gestione conversazione selezionata"), administrationPanel));
+	administrationLayout->addLayout(conversationControls);
 
 	m_masterDialog = dialog;
 	m_masterTranscript = transcript;

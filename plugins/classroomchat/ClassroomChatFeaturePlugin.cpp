@@ -498,6 +498,13 @@ bool ClassroomChatFeaturePlugin::setMasterGlobalChatDisabled(bool disabled)
 bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature& feature,
 											  const ComputerControlInterfaceList& computerControlInterfaces)
 {
+	if (feature.uid() != m_chatFeature.uid() &&
+		feature.uid() != m_disableClassChatFeature.uid() &&
+		feature.uid() != m_enableClassChatFeature.uid())
+	{
+		return false;
+	}
+
 	m_masterAllComputerInterfaces = master.allComputerControlInterfaces();
 	m_masterAllComputerInterfaces.removeLocalHostInterfaces();
 	QSettings masterSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));

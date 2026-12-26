@@ -57,7 +57,8 @@ cmake -S "$BASEDIR" -B "$BUILDDIR" \
   -DQT_TRANSLATIONS_DIR="$PREFIX/share/qt6/translations" \
   -DWITH_QT6=ON \
   -DWITH_VEYON_PLUS_WEBCAM=ON \
-  -DWITH_TRANSLATIONS=ON
+  -DWITH_TRANSLATIONS=ON \
+  -DCMAKE_CXX_FLAGS=-Wno-error=unused-but-set-variable
 
 # Use the official Veyon 4.11.7 Windows packaging target.
 ninja -C "$BUILDDIR" windows-binaries

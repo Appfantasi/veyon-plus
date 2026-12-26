@@ -39,11 +39,11 @@ The Webcam and Demo-audio plugin CMake files now explicitly request Qt 6 Multime
 
 ## Status
 
-Phase 1 (ABI-safe authorization refactor) is committed. No CI build, installer, or runtime compatibility test has been produced by this branch. No plugin is certified as compatible yet.
+Phase 1 (ABI-safe authorization refactor) is committed. The initial CI attempts exposed and fixed a Windows Qt translation command-length issue; the latest attempt passed translation generation but stopped on a strict GCC warning in upstream UltraVNC. No official compatibility installer or runtime validation has succeeded yet. No plugin is certified as compatible.
 
 ## Isolated official-source build
 
-A manual-only workflow, `.github/workflows/official-compatibility.yml`, checks out the official `veyon/veyon` tag `v4.11.7`, overlays only the add-on source directories, and builds the DLLs against that upstream source tree. It runs Microsoft Defender signature updates and scans the installer plus all four add-on DLLs before creating a ZIP with a SHA-256 manifest. It does not publish a GitHub Release or create a tag. The workflow has not yet been dispatched; compile and runtime results are therefore pending.
+A manual-only workflow, `.github/workflows/official-compatibility.yml`, checks out the official `veyon/veyon` tag `v4.11.7`, overlays only the add-on source directories, and builds the DLLs against that upstream source tree. It runs Microsoft Defender signature updates and scans the installer plus all four add-on DLLs before creating a ZIP with a SHA-256 manifest. It does not publish a GitHub Release or create a tag. The workflow runs automatically on pushes to this branch and can also be started manually. Builds against the official source tree are still in validation; no plugin is certified compatible until a full package build and runtime testing succeed.
 
 ## File-transfer requirements checked
 
@@ -66,3 +66,18 @@ list file and invokes Qt `lupdate` with its documented `@list-file` syntax.
 The translation-generation targets and `lrelease` steps remain enabled; this
 does not alter Veyon's runtime source code or disable translations. This fix
 must be validated by a new Windows build before compatibility can be claimed.
+
+
+## Windows compiler warning isolated (2026-12-26)
+
+After the translation list-file workaround succeeded, the official-source build
+reached the C++ compilation stage and stopped in the unmodified upstream
+UltraVNC source `3rdparty/ultravnc/winvnc/winvnc/vnckeymap.cpp:1078`.
+The current MSYS2 GCC reports `childCount` as set but unused
+(`-Wunused-but-set-variable`); upstream Veyon enables `-Werror`, so this
+single warning became fatal. The compatibility build now passes the narrowly
+scoped compiler option `-Wno-error=unused-but-set-variable`. This downgrades
+only that warning while retaining `-Werror` for all other diagnostics and
+does not edit the official Veyon or UltraVNC source. The next Windows build
+must validate this adjustment; Defender scanning and packaging remain
+mandatory and have not yet run for the compatibility build.

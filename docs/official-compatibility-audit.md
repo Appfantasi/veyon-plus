@@ -44,3 +44,7 @@ Phase 1 (ABI-safe authorization refactor) is committed. No CI build, installer, 
 ## Isolated official-source build
 
 A manual-only workflow, `.github/workflows/official-compatibility.yml`, checks out the official `veyon/veyon` tag `v4.11.7`, overlays only the add-on source directories, and builds the DLLs against that upstream source tree. It runs Microsoft Defender signature updates and scans the installer plus all four add-on DLLs before creating a ZIP with a SHA-256 manifest. It does not publish a GitHub Release or create a tag. The workflow has not yet been dispatched; compile and runtime results are therefore pending.
+
+## File-transfer requirements checked
+
+The Classroom Chat attachment implementation in this branch declares a 2 GiB maximum in both sender and receiver and exposes Adobe-related file filters (including PSD/PSB, AI/AIT/EPS, INDD/INDT/IDML, PRPROJ/AEP/AEPX and PDF). The official-source compatibility package includes this Classroom Chat plugin. The native `plugins/filetransfer` directory has the same file set as official Veyon 4.11.7; the principal transfer/controller/worker sources checked against upstream were identical. The package does not replace the native FileTransfer plugin.

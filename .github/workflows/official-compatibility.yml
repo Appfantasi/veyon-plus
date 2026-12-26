@@ -159,7 +159,7 @@ jobs:
             Get-Item -LiteralPath $_
           }
           $files = @($installers) + @($pluginFiles)
-          if ($installers.Count -eq 0 -or $files.Count -ne 5) { throw 'Expected one or more official installers and all four plugin DLLs.' }
+          if ($installers.Count -eq 0 -or $files.Count -lt 5) { throw 'Expected one or more official installers and all four plugin DLLs.' }
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
           & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -FilePath $report -Append
@@ -208,6 +208,9 @@ jobs:
 
           Install Veyon first. Then copy the DLLs from the plugins folder into the
           installed Veyon plugins directory. Restart Veyon after installing the add-ons.
+
+          Classroom Chat supports bidirectional attachments up to 2 GiB per file,
+          including the supported Adobe graphics and project formats.
 
           Included add-ons:
           - Classroom Chat

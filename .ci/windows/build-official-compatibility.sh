@@ -18,6 +18,13 @@ if [[ "$UPSTREAM_TAG" != "v4.11.7" ]]; then
   exit 2
 fi
 
+if grep -R -n --include="*.cpp" --include="*.h" "isMessageContextAuthorized" \
+  "$BASEDIR/plugins/classroomchat" "$BASEDIR/plugins/studentconnect" \
+  "$BASEDIR/plugins/demo" "$BASEDIR/plugins/webcam"; then
+  echo "A plugin still references the fork-only VeyonServerInterface virtual method." >&2
+  exit 2
+fi
+
 "$BASEDIR/.ci/common/strip-ultravnc-sources.sh"
 rm -rf "$BUILDDIR"
 mkdir -p "$BUILDDIR"

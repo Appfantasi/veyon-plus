@@ -81,3 +81,15 @@ only that warning while retaining `-Werror` for all other diagnostics and
 does not edit the official Veyon or UltraVNC source. The next Windows build
 must validate this adjustment; Defender scanning and packaging remain
 mandatory and have not yet run for the compatibility build.
+
+
+## Second upstream UltraVNC compiler warning isolated (2026-12-26)
+
+The subsequent build passed the previous C++ warning but then failed compiling
+upstream `3rdparty/ultravnc/common/d3des.c`. GCC 16 reports its historical
+K&R-style function definitions as `-Werror=old-style-definition`. The
+compatibility build now passes `-Wno-error=old-style-definition` through
+`CMAKE_C_FLAGS`, separately from the prior C++ option. This downgrades only
+that C warning; the build retains `-Werror` for all other diagnostics and
+does not edit upstream UltraVNC source. The next complete build must validate
+the change. Defender scanning and packaging remain mandatory.

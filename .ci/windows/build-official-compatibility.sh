@@ -58,6 +58,7 @@ cmake -S "$BASEDIR" -B "$BUILDDIR" \
   -DWITH_QT6=ON \
   -DWITH_VEYON_PLUS_WEBCAM=ON \
   -DWITH_TRANSLATIONS=ON \
+  -DCMAKE_C_FLAGS=-Wno-error=old-style-definition \
   -DCMAKE_CXX_FLAGS=-Wno-error=unused-but-set-variable
 
 # Use the official Veyon 4.11.7 Windows packaging target.

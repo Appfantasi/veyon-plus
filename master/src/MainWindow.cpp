@@ -9,8 +9,11 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPen>
+#include <QPixmap>
 #include <QSettings>
 #include <QSplitter>
+#include <QTimer>
 
 #include "AboutDialog.h"
 #include "AccessControlProvider.h"
@@ -289,6 +292,27 @@ MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
 	addFeaturesToToolBar();
 	reloadSubFeatures();
 
+	// The global state can also be changed from the Classroom Chat administration
+	// window, so keep the toolbar badge synchronized with the persisted policy.
+	auto classroomChatStateTimer = new QTimer(this);
+	connect(classroomChatStateTimer, &QTimer::timeout, this,
+		[this, lastKnownDisabled = classroomChatGloballyDisabled()]() mutable {
+			const auto disabled = classroomChatGloballyDisabled();
+			if (disabled == lastKnownDisabled)
+			{
+				return;
+			}
+			lastKnownDisabled = disabled;
+			if (auto* button = ui->toolBar->findChild<QToolButton*>(QStringLiteral("ClassroomChat")))
+			{
+				button->setIcon(classroomChatStatusIcon(QIcon(QStringLiteral(":/classroomchat/ClassroomChatLogo.png")), disabled));
+				button->setToolTip(disabled
+					? tr("Classroom Chat - disattivata per tutti gli studenti")
+					: tr("Open a private chat with the selected student computers."));
+			}
+		});
+	classroomChatStateTimer->start(500);
+
 	const auto monitoringModeButton = m_modeGroup->button(int(qHash(VeyonCore::builtinFeatures().monitoringMode().feature().uid()))); // clazy:exclude=qt6-qhash-signature
 	if (monitoringModeButton)
 	{
@@ -489,7 +513,7 @@ void MainWindow::addFeaturesToToolBar()
 								  feature.displayNameActive(),
 								  feature.description(),
 								  feature.shortcut());
-		const auto updateClassroomChatButton = [btn, feature]() {
+		const auto updateClassroomChatButton = [this, btn, feature]() {
 			const auto disabled = classroomChatGloballyDisabled();
 			btn->setIcon(classroomChatStatusIcon(QIcon(feature.iconUrl()), disabled));
 			btn->setToolTip(disabled
@@ -593,23 +617,24 @@ void MainWindow::addSubFeaturesToToolButton(QToolButton* button, const Feature& 
 			const auto disabled = classroomChatGloballyDisabled();
 			for (auto* action : menu->actions())
 			{
-				if (action->objectName() == QStringLiteral("7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1201"))
+				if (action->objectName() == QStringLiteral("{7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1201}"))
 				{
 					action->setEnabled(disabled == false);
 				}
-				else if (action->objectName() == QStringLiteral("7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1202"))
+				else if (action->objectName() == QStringLiteral("{7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1202}"))
 				{
 					action->setEnabled(disabled);
 				}
 			}
 		});
+		button->setMenu(menu);
 		button->setPopupMode(ToolButton::MenuButtonPopup);
 	}
 	else
 	{
+		button->setMenu(menu);
 		button->setPopupMode(ToolButton::InstantPopup);
 	}
-	button->setMenu(menu);
 }
 
 

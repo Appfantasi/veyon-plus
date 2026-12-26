@@ -2,6 +2,7 @@
 #include "InternetControlFeaturePlugin.h"
 
 #include <QMessageBox>
+#include <QPushButton>
 #include <QAbstractButton>
 #include <QStringList>
 #include <QDateTime>

@@ -18,7 +18,6 @@
 #include "FeatureProviderInterface.h"
 #include "VeyonWorkerInterface.h"
 
-class ComputerControlInterface;
 class QComboBox;
 class QLineEdit;
 class QListWidget;
@@ -162,9 +161,6 @@ private:
 	static constexpr int MaximumHelpRequestsPerWindow = 5;
 	static constexpr qint64 HelpRateWindowMs = 60000;
 
-	bool setMasterGlobalChatDisabled(bool disabled);
-	void sendGlobalClassChatStateToComputer(ComputerControlInterface* computerInterface, const QString& status);
-	void observeMasterComputerInterface(ComputerControlInterface* computerInterface);
 	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text,
 							 const QUuid& deliveryMessageId = QUuid{}, const QString& deliveryStatus = QString());
 	void updateMasterMessageDeliveryStatus(const QString& computerName, const QUuid& messageId,
@@ -200,8 +196,6 @@ private:
 	bool allowHelpRequest();
 
 	const Feature m_chatFeature;
-	const Feature m_disableClassChatFeature;
-	const Feature m_enableClassChatFeature;
 	const FeatureList m_features;
 
 	QPointer<QDialog> m_masterDialog;
@@ -254,8 +248,6 @@ private:
 	QSet<QUuid> m_masterAcceptedAttachmentTransfers;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
-	ComputerControlInterfaceList m_masterAllComputerInterfaces;
-	QSet<ComputerControlInterface*> m_observedMasterComputerInterfaces;
 
 	QPointer<QDialog> m_studentDialog;
 	QPointer<QTextEdit> m_studentTranscript;

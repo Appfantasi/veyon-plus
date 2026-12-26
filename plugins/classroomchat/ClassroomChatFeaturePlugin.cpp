@@ -236,21 +236,7 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 				  tr("Classroom Chat"), {},
 				  tr("Open a private chat with the selected student computers."),
 				  QStringLiteral(":/classroomchat/ClassroomChatLogo.png")),
-	m_disableClassChatFeature(QStringLiteral("ClassroomChatDisableAll"),
-							 Feature::Flag::Action | Feature::Flag::Master,
-							 Feature::Uid("7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1201"),
-							 m_chatFeature.uid(),
-							 tr("Disattiva Classroom Chat per tutti"), {},
-							 tr("Blocca Classroom Chat su tutti i PC studenti."),
-							 QStringLiteral(":/classroomchat/ClassroomChatLogo.png")),
-	m_enableClassChatFeature(QStringLiteral("ClassroomChatEnableAll"),
-							 Feature::Flag::Action | Feature::Flag::Master,
-							 Feature::Uid("7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1202"),
-							 m_chatFeature.uid(),
-							 tr("Riattiva Classroom Chat per tutti"), {},
-							 tr("Riattiva Classroom Chat su tutti i PC studenti."),
-							 QStringLiteral(":/classroomchat/ClassroomChatLogo.png")),
-	m_features({m_chatFeature, m_disableClassChatFeature, m_enableClassChatFeature})
+	m_features({m_chatFeature})
 {
 	// Keep a bounded local transcript across Veyon restarts. Master and student
 	// histories use separate settings keys and remain local to the Windows user.
@@ -279,7 +265,8 @@ ClassroomChatFeaturePlugin::ClassroomChatFeaturePlugin(QObject* parent) :
 	}
 
 	// Restore the teacher's help-request queue and its administrative statuses.
-	m_serverChatGloballyDisabled = settings.value(QStringLiteral("classroomChat/serverGlobalDisabled"), false).toBool();
+	m_serverChatGloballyDisabled = false;
+	settings.remove(QStringLiteral("classroomChat/serverGlobalDisabled"));
 	m_serverStudentChatDisabled = false;
 	settings.remove(QStringLiteral("classroomChat/serverStudentChatDisabled"));
 	m_serverStudentWritingBlocked = false;
@@ -403,147 +390,12 @@ bool ClassroomChatFeaturePlugin::controlFeature(Feature::Uid featureUid, Operati
 	return false;
 }
 
-
-void ClassroomChatFeaturePlugin::sendGlobalClassChatStateToComputer(ComputerControlInterface* computerInterface,
-															 const QString& status)
-{
-	if (computerInterface == nullptr || computerInterface->state() != ComputerControlInterface::State::Connected)
-	{
-		return;
-	}
-
-	const auto command = m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat;
-	computerInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
-		.addArgument(Argument::Status, status));
-}
-
-
-void ClassroomChatFeaturePlugin::observeMasterComputerInterface(ComputerControlInterface* computerInterface)
-{
-	if (computerInterface == nullptr || m_observedMasterComputerInterfaces.contains(computerInterface))
-	{
-		return;
-	}
-
-	m_observedMasterComputerInterfaces.insert(computerInterface);
-	connect(computerInterface, &ComputerControlInterface::stateChanged, this, [this, computerInterface]() {
-		if (computerInterface->state() == ComputerControlInterface::State::Connected)
-		{
-			// Synchronize a PC that was offline during the class-wide policy change.
-			sendGlobalClassChatStateToComputer(computerInterface, QStringLiteral("REQUEST"));
-		}
-	});
-	connect(computerInterface, &QObject::destroyed, this, [this, computerInterface]() {
-		m_observedMasterComputerInterfaces.remove(computerInterface);
-	});
-}
-
-
-bool ClassroomChatFeaturePlugin::setMasterGlobalChatDisabled(bool disabled)
-{
-	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	const auto previousState = settings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), m_masterChatGloballyDisabled).toBool();
-	settings.setValue(QStringLiteral("classroomChat/masterGlobalDisabled"), disabled);
-	settings.sync();
-	if (settings.status() != QSettings::NoError)
-	{
-		settings.setValue(QStringLiteral("classroomChat/masterGlobalDisabled"), previousState);
-		settings.sync();
-		m_masterChatGloballyDisabled = previousState;
-		QMessageBox::warning(m_masterDialog, tr("Classroom Chat"),
-			tr("Impossibile salvare lo stato generale. Nessun comando è stato inviato agli studenti."));
-		return false;
-	}
-
-	m_masterChatGloballyDisabled = disabled;
-	int connectedComputers = 0;
-	int offlineComputers = 0;
-	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
-	{
-		if (controlInterface == nullptr)
-		{
-			continue;
-		}
-		observeMasterComputerInterface(controlInterface.data());
-		if (controlInterface->state() == ComputerControlInterface::State::Connected)
-		{
-			const auto command = disabled ? Command::DisableClassChat : Command::EnableClassChat;
-			controlInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
-				.addArgument(Argument::Status, QStringLiteral("REQUEST")));
-			++connectedComputers;
-		}
-		else
-		{
-			++offlineComputers;
-		}
-	}
-
-	if (m_masterDisableClassChatButton)
-	{
-		m_masterDisableClassChatButton->setEnabled(disabled == false);
-	}
-	if (m_masterEnableClassChatButton)
-	{
-		m_masterEnableClassChatButton->setEnabled(disabled);
-	}
-
-	const auto action = disabled ? tr("disattivazione") : tr("riattivazione");
-	appendMasterMessage(QStringLiteral("Classe"), tr("Amministrazione"),
-		tr("%1 generale di Classroom Chat: richiesta inviata a %2 PC; %3 PC non collegati verranno sincronizzati alla prossima connessione.")
-			.arg(action).arg(connectedComputers).arg(offlineComputers));
-	return true;
-}
-
-
 bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, const Feature& feature,
 											  const ComputerControlInterfaceList& computerControlInterfaces)
 {
-	if (feature.uid() != m_chatFeature.uid() &&
-		feature.uid() != m_disableClassChatFeature.uid() &&
-		feature.uid() != m_enableClassChatFeature.uid())
-	{
-		return false;
-	}
-
-	m_masterAllComputerInterfaces = master.allComputerControlInterfaces();
-	m_masterAllComputerInterfaces.removeLocalHostInterfaces();
-	QSettings masterSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	m_masterChatGloballyDisabled = masterSettings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), false).toBool();
-	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
-	{
-		if (controlInterface)
-		{
-			observeMasterComputerInterface(controlInterface.data());
-		}
-	}
-
-	if (feature.uid() == m_disableClassChatFeature.uid())
-	{
-		if (QMessageBox::question(master.mainWindow(), tr("Disattiva Classroom Chat per tutti"),
-			tr("Impedire a tutti gli studenti di usare Classroom Chat?"),
-			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
-		{
-			setMasterGlobalChatDisabled(true);
-		}
-		return true;
-	}
-	if (feature.uid() == m_enableClassChatFeature.uid())
-	{
-		setMasterGlobalChatDisabled(false);
-		return true;
-	}
 	if (feature.uid() != m_chatFeature.uid())
 	{
 		return false;
-	}
-
-	m_masterComputerInterfaces = computerControlInterfaces;
-	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
-	{
-		if (controlInterface)
-		{
-			sendGlobalClassChatStateToComputer(controlInterface.data(), QStringLiteral("REQUEST"));
-		}
 	}
 
 	if (m_masterDialog)
@@ -557,10 +409,14 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	m_masterConversationIds.clear();
 	m_masterSuspendedComputers.clear();
 	m_masterClosedComputers.clear();
+	m_masterComputerInterfaces = computerControlInterfaces;
+	QSettings masterSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	m_masterChatGloballyDisabled = false;
 	m_masterStudentChatDisabled.clear();
 	m_masterStudentWritingBlocked.clear();
 	m_masterStudentRepliesBlocked.clear();
 	m_masterTeacherMessagesBlocked.clear();
+	masterSettings.remove(QStringLiteral("classroomChat/masterGlobalDisabled"));
 	masterSettings.remove(QStringLiteral("classroomChat/masterStudentChatDisabled"));
 	masterSettings.remove(QStringLiteral("classroomChat/masterStudentWritingBlocked"));
 	masterSettings.remove(QStringLiteral("classroomChat/masterStudentRepliesBlocked"));
@@ -805,7 +661,25 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 		if (QMessageBox::question(m_masterDialog, tr("Disattiva chat per la classe"),
 			tr("Impedire agli studenti di inviare messaggi e richieste di aiuto?"),
 			QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
-		setMasterGlobalChatDisabled(true);
+		const auto previousState = m_masterChatGloballyDisabled;
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		settings.setValue(QStringLiteral("classroomChat/masterGlobalDisabled"), true);
+		settings.sync();
+		if (settings.status() != QSettings::NoError)
+		{
+			m_masterChatGloballyDisabled = previousState;
+			QMessageBox::warning(m_masterDialog, tr("Classroom Chat"),
+				tr("Impossibile salvare la disattivazione generale. Nessun comando è stato inviato agli studenti."));
+			return;
+		}
+		m_masterChatGloballyDisabled = true;
+		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			if (controlInterface) controlInterface->sendFeatureMessage(
+				FeatureMessage{m_chatFeature.uid(), Command::DisableClassChat}
+					.addArgument(Argument::Status, QStringLiteral("REQUEST")));
+		m_masterDisableClassChatButton->setEnabled(false);
+		m_masterEnableClassChatButton->setEnabled(true);
+		refreshMasterTranscript();
 	});
 	const auto persistStudentAdministration = [this]() {
 		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
@@ -959,7 +833,25 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	});
 
 	connect(enableClassChatButton, &QPushButton::clicked, this, [this]() {
-		setMasterGlobalChatDisabled(false);
+		const auto previousState = m_masterChatGloballyDisabled;
+		QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+		settings.setValue(QStringLiteral("classroomChat/masterGlobalDisabled"), false);
+		settings.sync();
+		if (settings.status() != QSettings::NoError)
+		{
+			m_masterChatGloballyDisabled = previousState;
+			QMessageBox::warning(m_masterDialog, tr("Classroom Chat"),
+				tr("Impossibile salvare la riattivazione generale. Nessun comando è stato inviato agli studenti."));
+			return;
+		}
+		m_masterChatGloballyDisabled = false;
+		for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
+			if (controlInterface) controlInterface->sendFeatureMessage(
+				FeatureMessage{m_chatFeature.uid(), Command::EnableClassChat}
+					.addArgument(Argument::Status, QStringLiteral("REQUEST")));
+		m_masterDisableClassChatButton->setEnabled(true);
+		m_masterEnableClassChatButton->setEnabled(false);
+		refreshMasterTranscript();
 	});
 
 	connect(sendButton, &QPushButton::clicked, this, &ClassroomChatFeaturePlugin::sendTeacherMessage);

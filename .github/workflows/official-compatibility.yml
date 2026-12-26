@@ -1,6 +1,9 @@
 name: Official Veyon 4.11.7 compatibility build
 
 on:
+  push:
+    branches:
+      - feature/official-veyon-compatibility
   workflow_dispatch:
 
 permissions:

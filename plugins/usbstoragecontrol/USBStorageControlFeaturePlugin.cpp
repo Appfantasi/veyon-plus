@@ -27,7 +27,7 @@ USBStorageControlFeaturePlugin::USBStorageControlFeaturePlugin(QObject* parent) 
 			  Feature::Uid(),
 			  tr("USB Storage Control"), {},
 			  tr("Block or restore USB storage devices on selected computers."),
-			  QStringLiteral(":/usbstoragecontrol/usb-storage.svg")),
+			  QStringLiteral(":/usbstoragecontrol/usb-storage.xpm")),
 	m_features({m_feature})
 {
 	connect(&m_enforcementTimer, &QTimer::timeout, this,
@@ -273,7 +273,7 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& 
 	FeatureMessage reply{m_feature.uid(), success ? Command::PolicyApplied : Command::PolicyFailed};
 	reply.addArgument(0, blocked)
 		.addArgument(1, message.argument(0).toString())
-		.addArgument(2, success ? QString() : QStringLiteral("windows-devnode-policy-failed; agent-will-retry"));
+		.addArgument(2, success ? QString() : QStringLiteral("USB storage devnode could not be disabled; see Worker log for Windows PnP error codes; retrying"));
 	worker.sendFeatureMessageReply(reply);
 	return success;
 #endif

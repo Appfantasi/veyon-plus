@@ -221,7 +221,7 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
     }
     Write-Host "Verified NSIS asset: $assetPath"
     $pattern = "(?m)^!define " + [regex]::Escape($name) + " .*$"
-    $replacement = '!define ' + $name + ' "' + $assetPath + '"'
+    $replacement = "!define $name `"$assetPath`""
     $scriptText = [IO.File]::ReadAllText($script)
     $scriptText = [regex]::Replace($scriptText, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{
       param($match)

@@ -69,7 +69,7 @@ inline QString getDeviceInstanceId(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceIn
 		return {};
 	}
 
-	std::vector<wchar_t> buffer(requiredSize, L'\\0');
+	std::vector<wchar_t> buffer(requiredSize, L'\0');
 	if (!SetupDiGetDeviceInstanceIdW(
 			deviceSet, &deviceInfo, buffer.data(), requiredSize, nullptr))
 	{
@@ -92,7 +92,7 @@ inline QString getDevNodeId(DEVINST devNode)
 		return {};
 	}
 
-	std::vector<wchar_t> buffer(static_cast<size_t>(requiredSize) + 1u, L'\\0');
+	std::vector<wchar_t> buffer(static_cast<size_t>(requiredSize) + 1u, L'\0');
 	const CONFIGRET idResult = CM_Get_Device_IDW(
 		devNode, buffer.data(), static_cast<ULONG>(buffer.size()), 0);
 	if (idResult != CR_SUCCESS)

@@ -13,7 +13,6 @@ on:
       - feature/webcam-windowcapture-wgc
       - feature/demo-native-system-audio
       - feature/classroomchat-student-admin
-      - feature/student-connect-admin
 
 concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}

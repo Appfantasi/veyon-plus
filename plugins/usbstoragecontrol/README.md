@@ -1,59 +1,54 @@
-# USB Storage Control (Veyon Plus)
+# USB Storage Control (Windows x64)
 
-## Scope
+Plugin aggiuntivo per Veyon Plus 4.11.7 / Qt 6. Espone due azioni in Veyon Master:
 
-Standalone Windows x64 Veyon feature plugin: `usbstoragecontrol.dll`.
-This plugin is developed only on `feature/usb-storage-control` and must not modify
-Classroom Chat, Student Connect, Webcam, Demo, Internet Control, or Veyon's native
-file-transfer plugin.
+- **Blocca USB**: applica il criterio Windows `Deny_All=1`, imposta `USBSTOR\\Start=4` e `UASPStor\\Start=4` quando i servizi esistono, quindi disabilita i dischi USB attualmente enumerati.
+- **Consenti USB**: imposta `Deny_All=0`, riporta i servizi presenti a `Start=3` e riabilita soltanto i devnode che il plugin aveva precedentemente disabilitato.
 
-## Required behavior
+Il messaggio del docente viene inoltrato dal server al **Managed System Worker**. Il Worker gestito viene avviato da Veyon con privilegi SYSTEM. Gli errori di registro, SetupAPI e Configuration Manager vengono registrati nel log del Worker.
 
-- Teacher can block/unblock USB mass-storage devices on all selected student PCs
-  or individually.
-- Block USB storage devices only; keyboards, mice, webcams, USB audio devices,
-  printers and other non-storage USB peripherals must continue working.
-- Cover USB flash drives and external USB hard disks/SSDs.
-- Apply to devices already connected as well as devices connected after the block.
-- Persist the requested state across service/worker restart and Windows reboot.
-- Default state is **USB storage allowed**; installation must not change existing policy.
-- Show per-computer effective state and errors; acknowledge only after Windows confirms it.
+## File
 
-## Windows enforcement design
+- `CMakeLists.txt`
+- `UsbStorageControlPlugin.h/.cpp`
+- `UsbPolicy.h`
+- `UsbControl.h`
+- `usbstoragecontrol.qrc` e `usb-storage.xpm`
 
-Use Windows-supported removable-storage access policy in the privileged service context.
-Evaluate the Removable Storage Access policy for the USB mass-storage class and the
-appropriate device-interface/class identifiers. Do not disable the USB controller,
-USB hubs, all USB devices, or generic HID devices. Do not use a blanket
-`USBSTOR\Start=4` change as the sole mechanism: it does not reliably revoke access
-to already mounted devices and may interfere with device installation/recovery.
+## Compilazione
 
-Before applying policy, capture the exact previous values and whether each value existed.
-Use a plugin-owned, versioned policy record; never overwrite unrelated administrator
-policy. If a domain Group Policy setting controls the same keys, detect and report the
-conflict instead of fighting the domain policy. Unblock must restore only the values
-owned by this plugin, preserving pre-existing policy. Provide an explicit recovery path
-and verify read/write access is actually denied after applying the policy.
+Usare la stessa toolchain x64 e la stessa versione di Veyon installata sui PC. Per questa implementazione il target di riferimento è Veyon 4.11.7 con Qt 6 e MSYS2 UCRT64.
 
-## Protocol and UI
+Da una shell MSYS2 UCRT64, dalla radice dei sorgenti Veyon Plus:
 
-- Separate plugin UID and feature UID (do not reuse any existing UID).
-- Teacher panel: global and per-computer allow/block controls, per-PC state,
-  last operation result, and domain-policy conflict warnings.
-- Agent applies the request in its privileged service context; validate sender and
-  message arguments and acknowledge the effective state. Master shows each PC result,
-  with a 30-second timeout for missing replies; server-side pending contexts also expire.
-- Reconnect/restart must re-send the teacher's current desired state to connected agents.
+```bash
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+  -DWITH_QT6=ON
 
-## Acceptance tests
+cmake --build build --target usbstoragecontrol
+```
 
-1. USB flash drive and USB external HDD/SSD are denied while blocked.
-2. Already connected and newly inserted storage devices are both denied.
-3. Keyboard, mouse, webcam, audio, printer and non-storage USB peripherals remain functional.
-4. Unblock restores the prior state and does not erase pre-existing administrator/domain policy.
-5. Test selected/all PCs, offline/reconnecting agents, service restart and Windows reboot.
-6. Verify native Veyon file transfer and all existing Veyon plugins remain unchanged.
+Per una compilazione completa del pacchetto Windows x64, usare il workflow CI del branch `feature/usb-storage-control`, che esegue anche la scansione Microsoft Defender e genera il manifest SHA-256.
 
-## Current milestone
+Il file prodotto dal target è `build/plugins/usbstoragecontrol/usbstoragecontrol.dll` (il percorso preciso può variare in base alla directory di build).
 
-Initial Windows implementation is present on this branch: the agent enumerates disk-drive devnodes, checks the USB bus-type property and also walks up to 16 PnP parent levels for USBSTOR/USB VID device IDs (covering common USB-attached SCSI/UASP topologies), then disables only matching disk-drive devnodes, records each device instance ID in system-scope settings before attempting to disable it, and retries discovery while blocked. If the disable call fails, it checks the resulting devnode state and removes an unneeded ownership record. Unblock attempts to re-enable only the devices this plugin disabled. Teacher-side per-computer status and Worker acknowledgements are now implemented, including a 30-second no-response state. This is still a prototype: 500 ms polling is not an instantaneous insertion barrier; the USBSTOR/UASP parent-chain fallback and restoration behavior must be validated on real USBSTOR and UASP devices; domain-policy conflicts, build, Defender scan and lab tests remain pending. Do not deploy in production yet.
+## Installazione e prova
+
+1. Eseguire prima una prova su un PC Windows 11 di laboratorio, non su tutti i PC del laboratorio.
+2. Copiare `usbstoragecontrol.dll` nella cartella plugin della stessa installazione Veyon (normalmente `C:\\Program Files\\Veyon\\plugins`) su Master e sui PC Worker.
+3. Riavviare il servizio Veyon sui PC studenti e riaprire Veyon Master.
+4. Collegare una chiavetta USB e verificare che Windows la mostri in Gestione dispositivi sotto **Unità disco**.
+5. Selezionare il PC di prova in Veyon Master e attivare **Blocca USB**. Controllare il log del Worker e verificare che il disco non risulti più avviato in Gestione dispositivi e che non sia accessibile da Esplora file.
+6. Provare anche un disco/SSD USB UASP, se disponibile.
+7. Attivare **Consenti USB** e verificare che i dispositivi disabilitati dal plugin vengano riattivati. Provare anche a scollegare e ricollegare una memoria dopo il ripristino.
+
+## Note operative importanti
+
+- `Deny_All` è il criterio Windows **All Removable Storage classes: Deny all access**: è più ampio delle sole chiavette USB e può impedire l'accesso anche ad altre classi di archiviazione rimovibile.
+- Il criterio è scritto nella posizione di configurazione computer in HKLM. Un criterio di dominio/GPO può riapplicare un valore diverso durante il successivo aggiornamento dei criteri.
+- I valori `Start=4` e `Start=3` seguono la strategia richiesta; il ripristino imposta il valore a 3 e non conserva un eventuale valore personalizzato precedente.
+- Il plugin memorizza gli ID dei dispositivi disabilitati da lui, così **Consenti USB** non riabilita indiscriminatamente dispositivi che erano già disabilitati da Windows o da un amministratore.
+- `CM_DISABLE_PERSIST` è disponibile da Windows 10 e mantiene la disabilitazione del devnode tra i riavvii.
+- La build compilata non costituisce da sola una verifica funzionale: occorre collaudare chiavette USB e dispositivi UASP reali, con log Worker e privilegi effettivi del servizio.

@@ -257,7 +257,7 @@ bool USBStoragePolicy::restoreDevicesDisabledByPlugin()
 			continue;
 
 		result = CM_Enable_DevNode(devNode, 0);
-		if (result != CR_SUCCESS || !isDevNodeInDesiredState(devNode, true))
+		if (!isDevNodeInDesiredState(devNode, true))
 		{
 			remaining.append(id);
 			success = false;

@@ -442,7 +442,7 @@ void ClassroomChatFeaturePlugin::observeMasterComputerInterface(ComputerControlI
 bool ClassroomChatFeaturePlugin::setMasterGlobalChatDisabled(bool disabled)
 {
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	const auto previousState = m_masterChatGloballyDisabled;
+	const auto previousState = settings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), m_masterChatGloballyDisabled).toBool();
 	settings.setValue(QStringLiteral("classroomChat/masterGlobalDisabled"), disabled);
 	settings.sync();
 	if (settings.status() != QSettings::NoError)
@@ -500,6 +500,8 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 {
 	m_masterAllComputerInterfaces = master.allComputerControlInterfaces();
 	m_masterAllComputerInterfaces.removeLocalHostInterfaces();
+	QSettings masterSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	m_masterChatGloballyDisabled = masterSettings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), false).toBool();
 	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
 	{
 		if (controlInterface)
@@ -529,8 +531,6 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	}
 
 	m_masterComputerInterfaces = computerControlInterfaces;
-	QSettings masterSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
-	m_masterChatGloballyDisabled = masterSettings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), false).toBool();
 	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
 	{
 		if (controlInterface)

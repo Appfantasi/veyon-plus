@@ -107,6 +107,11 @@ jobs:
           install -Dm644 "$RUNNER_TEMP/Interception/library/interception.h" /ucrt64/include/interception.h
           test -f /ucrt64/include/interception.h
 
+      - name: Verify Internet Control process command-line quoting
+        if: github.ref_name == 'feature/internet-control'
+        run: |
+          grep -F 'std::wstring commandLine = L"\\"" + executable + L"\\"" + arguments;' plugins/internetcontrol/InternetControl.h
+
       - name: Build Windows x64
         env:
           CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.8-demo-audio' }}

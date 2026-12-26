@@ -3803,16 +3803,10 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 
 	const auto command = message.command<Command>();
 	if (command == Command::PauseConversation || command == Command::ResumeConversation ||
-		command == Command::CloseConversation || command == Command::DisableClassChat ||
-		command == Command::EnableClassChat || command == Command::DisableStudentChat ||
-		command == Command::EnableStudentChat || command == Command::BlockStudentWriting ||
-		command == Command::UnblockStudentWriting || command == Command::BlockStudentReplies ||
-		command == Command::UnblockStudentReplies || command == Command::BlockTeacherMessages ||
-		command == Command::UnblockTeacherMessages)
+		command == Command::CloseConversation)
 	{
 		return true;
 	}
-
 	if (command == Command::TeacherAttachmentOffer || command == Command::TeacherAttachmentAccept || command == Command::TeacherAttachmentChunk || command == Command::TeacherAttachmentChunkAck || command == Command::StudentAttachmentOffer || command == Command::StudentAttachmentAccept || command == Command::StudentAttachmentChunk || command == Command::StudentAttachmentChunkAck || command == Command::AttachmentReceipt || command == Command::TeacherAttachmentFinish || command == Command::StudentAttachmentFinish || command == Command::TeacherAttachmentCancel || command == Command::StudentAttachmentCancel)
 	{
 		qWarning() << "ClassroomChat SERVER_MASTER_RX" << static_cast<int>(command)

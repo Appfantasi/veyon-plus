@@ -8,6 +8,8 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
+#include <QSettings>
 #include <QSplitter>
 
 #include "AboutDialog.h"
@@ -32,6 +34,41 @@
 #include "VeyonMaster.h"
 
 #include "ui_MainWindow.h"
+
+namespace
+{
+QIcon classroomChatStatusIcon(const QIcon& baseIcon, bool globallyDisabled)
+{
+	if (globallyDisabled == false)
+	{
+		return baseIcon;
+	}
+
+	auto pixmap = baseIcon.pixmap(QSize(32, 32));
+	if (pixmap.isNull())
+	{
+		return baseIcon;
+	}
+
+	QPainter painter(&pixmap);
+	painter.setRenderHint(QPainter::Antialiasing, true);
+	const QRectF badge(pixmap.width() - 15.0, pixmap.height() - 15.0, 14.0, 14.0);
+	painter.setPen(QPen(Qt::black, 1.2));
+	painter.setBrush(Qt::white);
+	painter.drawEllipse(badge);
+	painter.setPen(QPen(Qt::black, 2.0, Qt::SolidLine, Qt::RoundCap));
+	painter.drawLine(badge.left() + 3.2, badge.bottom() - 3.2,
+		badge.right() - 3.2, badge.top() + 3.2);
+	painter.end();
+	return QIcon(pixmap);
+}
+
+bool classroomChatGloballyDisabled()
+{
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-ClassroomChat"));
+	return settings.value(QStringLiteral("classroomChat/masterGlobalDisabled"), false).toBool();
+}
+}
 
 
 MainWindow::MainWindow(VeyonMaster& masterCore, QWidget* parent) :
@@ -452,8 +489,23 @@ void MainWindow::addFeaturesToToolBar()
 								  feature.displayNameActive(),
 								  feature.description(),
 								  feature.shortcut());
+		const auto updateClassroomChatButton = [btn, feature]() {
+			const auto disabled = classroomChatGloballyDisabled();
+			btn->setIcon(classroomChatStatusIcon(QIcon(feature.iconUrl()), disabled));
+			btn->setToolTip(disabled
+				? QObject::tr("Classroom Chat - disattivata per tutti gli studenti")
+				: feature.description());
+		};
+		if (feature.name() == QStringLiteral("ClassroomChat"))
+		{
+			updateClassroomChatButton();
+		}
 		connect(btn, &QToolButton::clicked, this, [=, this]() {
 			m_master.runFeature(feature);
+			if (feature.name() == QStringLiteral("ClassroomChat"))
+			{
+				updateClassroomChatButton();
+			}
 			updateModeButtonGroup();
 			if (feature.testFlag(Feature::Flag::Mode))
 			{
@@ -503,6 +555,14 @@ void MainWindow::addSubFeaturesToToolButton(QToolButton* button, const Feature& 
 #endif
 									  this, [=, this]() {
 			m_master.runFeature(subFeature);
+			if (parentFeature.name() == QStringLiteral("ClassroomChat"))
+			{
+				const auto disabled = classroomChatGloballyDisabled();
+				button->setIcon(classroomChatStatusIcon(QIcon(parentFeature.iconUrl()), disabled));
+				button->setToolTip(disabled
+					? tr("Classroom Chat - disattivata per tutti gli studenti")
+					: parentFeature.description());
+			}
 			if (parentFeatureIsMode)
 			{
 				if (subFeature.testFlag(Feature::Flag::Option) == false)
@@ -527,8 +587,29 @@ void MainWindow::addSubFeaturesToToolButton(QToolButton* button, const Feature& 
 		}
 	}
 
+	if (parentFeature.name() == QStringLiteral("ClassroomChat"))
+	{
+		connect(menu, &QMenu::aboutToShow, this, [menu]() {
+			const auto disabled = classroomChatGloballyDisabled();
+			for (auto* action : menu->actions())
+			{
+				if (action->objectName() == QStringLiteral("7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1201"))
+				{
+					action->setEnabled(disabled == false);
+				}
+				else if (action->objectName() == QStringLiteral("7e5d1f6c-bd5a-4b6c-8e51-a7de3c0e1202"))
+				{
+					action->setEnabled(disabled);
+				}
+			}
+		});
+		button->setPopupMode(ToolButton::MenuButtonPopup);
+	}
+	else
+	{
+		button->setPopupMode(ToolButton::InstantPopup);
+	}
 	button->setMenu(menu);
-	button->setPopupMode(ToolButton::InstantPopup);
 }
 
 

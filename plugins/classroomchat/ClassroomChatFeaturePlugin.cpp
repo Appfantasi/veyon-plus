@@ -398,8 +398,10 @@ void ClassroomChatFeaturePlugin::sendGlobalClassChatStateToComputer(ComputerCont
 	}
 
 	const auto command = m_masterChatGloballyDisabled ? Command::DisableClassChat : Command::EnableClassChat;
-	computerInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command}
-		.addArgument(Argument::Status, status));
+	Q_UNUSED(status);
+	// Keep the original, direct command protocol: the server persists the policy
+	// and forwards the command to the student worker without requiring an ACK token.
+	computerInterface->sendFeatureMessage(FeatureMessage{m_chatFeature.uid(), command});
 }
 
 
@@ -444,19 +446,24 @@ bool ClassroomChatFeaturePlugin::setMasterGlobalChatDisabled(bool disabled)
 	int connectedComputers = 0;
 	int offlineComputers = 0;
 	QSet<QString> processedComputerNames;
+	QSet<ComputerControlInterface*> processedComputerInterfaces;
 	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
 	{
-		if (controlInterface == nullptr)
+		if (controlInterface == nullptr || processedComputerInterfaces.contains(controlInterface.data()))
 		{
 			continue;
 		}
 
 		const auto computerName = controlInterface->computerName();
-		if (computerName.isEmpty() || processedComputerNames.contains(computerName))
+		if (!computerName.isEmpty() && processedComputerNames.contains(computerName))
 		{
 			continue;
 		}
-		processedComputerNames.insert(computerName);
+		processedComputerInterfaces.insert(controlInterface.data());
+		if (!computerName.isEmpty())
+		{
+			processedComputerNames.insert(computerName);
+		}
 		observeMasterComputerInterface(controlInterface.data());
 		if (controlInterface->state() == ComputerControlInterface::State::Connected)
 		{
@@ -520,20 +527,35 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	// allComputerControlInterfaces(). Merge the interfaces passed to startFeature as
 	// a fallback so class-wide administration always includes the active target PCs.
 	QSet<QString> knownComputerNames;
+	QSet<ComputerControlInterface*> knownComputerInterfaces;
 	for (const auto& controlInterface : std::as_const(m_masterAllComputerInterfaces))
 	{
-		if (controlInterface && !controlInterface->computerName().isEmpty())
+		if (controlInterface)
 		{
-			knownComputerNames.insert(controlInterface->computerName());
+			knownComputerInterfaces.insert(controlInterface.data());
+			const auto computerName = controlInterface->computerName();
+			if (!computerName.isEmpty())
+			{
+				knownComputerNames.insert(computerName);
+			}
 		}
 	}
 	for (const auto& controlInterface : std::as_const(m_masterComputerInterfaces))
 	{
-		if (controlInterface && !controlInterface->computerName().isEmpty() &&
-			!knownComputerNames.contains(controlInterface->computerName()))
+		if (controlInterface == nullptr || knownComputerInterfaces.contains(controlInterface.data()))
 		{
-			m_masterAllComputerInterfaces.append(controlInterface);
-			knownComputerNames.insert(controlInterface->computerName());
+			continue;
+		}
+		const auto computerName = controlInterface->computerName();
+		if (!computerName.isEmpty() && knownComputerNames.contains(computerName))
+		{
+			continue;
+		}
+		m_masterAllComputerInterfaces.append(controlInterface);
+		knownComputerInterfaces.insert(controlInterface.data());
+		if (!computerName.isEmpty())
+		{
+			knownComputerNames.insert(computerName);
 		}
 	}
 

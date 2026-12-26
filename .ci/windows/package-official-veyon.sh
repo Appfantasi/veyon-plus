@@ -181,24 +181,24 @@ for asset in welcome-page.bmp header.bmp installer.ico uninstaller.ico; do
   require_file "$PACKAGE_DIR/nsis/$asset"
 done
 
-# NSIS resolves MUI bitmap/icon paths using its own current-directory rules.
-# Pass explicit Windows-compatible absolute paths so resolution is independent
-# of the script's location and the MSYS2 working-directory translation.
-NSIS_ASSET_DIR="$(cygpath -m "$PACKAGE_DIR/nsis")"
+# NSIS resolves File inputs against its internal compile directory.
+# Force that directory to the directory containing the staged .nsi script;
+# this is deterministic even when makensis is launched through MSYS2 Bash.
 sed -i \
-  -e "s|\"nsis/welcome-page.bmp\"|\"$NSIS_ASSET_DIR/welcome-page.bmp\"|g" \
-  -e "s|\"nsis/header.bmp\"|\"$NSIS_ASSET_DIR/header.bmp\"|g" \
-  -e "s|\"nsis/installer.ico\"|\"$NSIS_ASSET_DIR/installer.ico\"|g" \
-  -e "s|\"nsis/uninstaller.ico\"|\"$NSIS_ASSET_DIR/uninstaller.ico\"|g" \
+  -e 's|!define MUI_WELCOMEFINISHPAGE_BITMAP .*|!define MUI_WELCOMEFINISHPAGE_BITMAP "nsis/welcome-page.bmp"|' \
+  -e 's|!define MUI_UNWELCOMEFINISHPAGE_BITMAP .*|!define MUI_UNWELCOMEFINISHPAGE_BITMAP "nsis/welcome-page.bmp"|' \
+  -e 's|!define MUI_ICON .*|!define MUI_ICON "nsis/installer.ico"|' \
+  -e 's|!define MUI_UNICON .*|!define MUI_UNICON "nsis/uninstaller.ico"|' \
+  -e 's|!define MUI_HEADERIMAGE_BITMAP .*|!define MUI_HEADERIMAGE_BITMAP "nsis/header.bmp"|' \
   "$PACKAGE_DIR/veyon.nsi"
+sed -i '1i !cd "${__FILEDIR__}"' "$PACKAGE_DIR/veyon.nsi"
 
-echo "NSIS working directory: $PACKAGE_DIR"
-echo "NSIS absolute artwork directory: $NSIS_ASSET_DIR"
-grep -nE 'MUI_.*(BITMAP|ICON)' "$PACKAGE_DIR/veyon.nsi"
+echo "NSIS script directory: $PACKAGE_DIR"
+grep -nE '^!cd|MUI_.*(BITMAP|ICON)' "$PACKAGE_DIR/veyon.nsi"
 ls -l "$PACKAGE_DIR/nsis"
 (
   cd "$PACKAGE_DIR"
-  makensis "veyon.nsi"
+  makensis /V3 "veyon.nsi"
 )
 
 shopt -s nullglob

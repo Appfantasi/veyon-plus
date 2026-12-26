@@ -69,7 +69,7 @@ InternetControlFeaturePlugin::InternetControlFeaturePlugin(QObject* parent) :
 			  Feature::Uid("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9a102"),
 			  Feature::Uid(),
 			  tr("Internet Control"), {}, tr("Block or restore Internet access on selected computers."),
-			  QStringLiteral(":/internetcontrol/internet.svg")),
+			  QStringLiteral(":/internetcontrol/internet.xpm")),
 	m_features({m_feature})
 {
 #ifdef Q_OS_WIN

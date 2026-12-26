@@ -170,7 +170,7 @@ cp "$BASEDIR/README.md" "$PACKAGE_DIR/README.TXT"
 if command -v todos >/dev/null 2>&1; then
   todos "$PACKAGE_DIR"/*.TXT
 fi
- mkdir -p "$PACKAGE_DIR/nsis"
+mkdir -p "$PACKAGE_DIR/nsis"
 cp "$BASEDIR/nsis/welcome-page.bmp" "$PACKAGE_DIR/nsis/"
 cp "$BASEDIR/nsis/header.bmp" "$PACKAGE_DIR/nsis/"
 cp "$BASEDIR/nsis/installer.ico" "$PACKAGE_DIR/nsis/"
@@ -181,8 +181,20 @@ for asset in welcome-page.bmp header.bmp installer.ico uninstaller.ico; do
   require_file "$PACKAGE_DIR/nsis/$asset"
 done
 
+# NSIS resolves MUI bitmap/icon paths using its own current-directory rules.
+# Pass explicit Windows-compatible absolute paths so resolution is independent
+# of the script's location and the MSYS2 working-directory translation.
+NSIS_ASSET_DIR="$(cygpath -m "$PACKAGE_DIR/nsis")"
+sed -i \
+  -e "s|\"nsis/welcome-page.bmp\"|\"$NSIS_ASSET_DIR/welcome-page.bmp\"|g" \
+  -e "s|\"nsis/header.bmp\"|\"$NSIS_ASSET_DIR/header.bmp\"|g" \
+  -e "s|\"nsis/installer.ico\"|\"$NSIS_ASSET_DIR/installer.ico\"|g" \
+  -e "s|\"nsis/uninstaller.ico\"|\"$NSIS_ASSET_DIR/uninstaller.ico\"|g" \
+  "$PACKAGE_DIR/veyon.nsi"
+
 echo "NSIS working directory: $PACKAGE_DIR"
-echo "Staged NSIS assets:"
+echo "NSIS absolute artwork directory: $NSIS_ASSET_DIR"
+grep -nE 'MUI_.*(BITMAP|ICON)' "$PACKAGE_DIR/veyon.nsi"
 ls -l "$PACKAGE_DIR/nsis"
 (
   cd "$PACKAGE_DIR"

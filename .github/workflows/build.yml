@@ -110,7 +110,7 @@ jobs:
       - name: Verify Internet Control process command-line quoting
         if: github.ref_name == 'feature/internet-control'
         run: |
-          grep -F 'std::wstring commandLine = L"\\"" + executable + L"\\"" + arguments;' plugins/internetcontrol/InternetControl.h
+          grep -F 'std::wstring commandLine = L"\"" + executable + L"\" " + arguments;' plugins/internetcontrol/InternetControl.h
 
       - name: Build Windows x64
         env:

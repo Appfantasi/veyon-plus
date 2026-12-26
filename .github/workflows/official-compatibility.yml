@@ -85,6 +85,7 @@ jobs:
             mingw-w64-ucrt-x86_64-opus
             mingw-w64-ucrt-x86_64-qt6-5compat
             mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-declarative
             mingw-w64-ucrt-x86_64-qt6-translations
             mingw-w64-ucrt-x86_64-qt6-websockets
             mingw-w64-ucrt-x86_64-qt6-httpserver
@@ -108,6 +109,26 @@ jobs:
           pkg-config --exists opus libavcodec libavutil libswscale
           test -f /ucrt64/bin/libopus-0.dll
           test -f /ucrt64/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll
+
+      - name: Verify Qt Linguist tools and runtime dependencies
+        run: |
+          set -euo pipefail
+          echo "Qt Linguist executable locations:"
+          command -v lupdate
+          command -v lrelease
+          lupdate -version
+          lrelease -version
+          echo "Qt Linguist runtime dependencies:"
+          ldd "$(command -v lupdate)"
+          ldd "$(command -v lrelease)"
+          if ldd "$(command -v lupdate)" | grep -q "not found"; then
+            echo "A runtime dependency of lupdate is missing." >&2
+            exit 1
+          fi
+          if ldd "$(command -v lrelease)" | grep -q "not found"; then
+            echo "A runtime dependency of lrelease is missing." >&2
+            exit 1
+          fi
 
       - name: Build Interception API import library
         run: |

@@ -155,6 +155,7 @@ void StudentConnectFeaturePlugin::loadMasterPolicy()
 	}
 
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	m_masterGlobalEnabled = settings.value(QStringLiteral("studentConnect/master/globalEnabled"), false).toBool();
 	const auto enabled = settings.value(QStringLiteral("studentConnect/master/enabledStudents")).toStringList();
 	const auto allowed = settings.value(QStringLiteral("studentConnect/master/allowedPairs")).toStringList();
 	const auto blocked = settings.value(QStringLiteral("studentConnect/master/blockedPairs")).toStringList();
@@ -189,6 +190,7 @@ bool StudentConnectFeaturePlugin::persistMasterPolicy()
 	}
 
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	settings.setValue(QStringLiteral("studentConnect/master/globalEnabled"), m_masterGlobalEnabled);
 	settings.setValue(QStringLiteral("studentConnect/master/enabledStudents"), sortedValues(m_enabledStudents));
 	settings.setValue(QStringLiteral("studentConnect/master/allowedPairs"), sortedValues(m_allowedPairs));
 	settings.setValue(QStringLiteral("studentConnect/master/blockedPairs"), sortedValues(m_blockedPairs));
@@ -303,6 +305,15 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 		tr("Abilita gli studenti singolarmente e autorizza le comunicazioni tra coppie o gruppi. "
 		   "Per impostazione iniziale tutte le autorizzazioni sono negate."), dialog));
 
+	auto* globalLayout = new QHBoxLayout;
+	m_globalStatus = new QLabel(dialog);
+	auto* enableAllButton = new QPushButton(tr("Abilita Student Connect per tutti"), dialog);
+	auto* disableAllButton = new QPushButton(tr("Disabilita Student Connect per tutti"), dialog);
+	globalLayout->addWidget(m_globalStatus, 1);
+	globalLayout->addWidget(enableAllButton);
+	globalLayout->addWidget(disableAllButton);
+	layout->addLayout(globalLayout);
+
 	m_masterRoster = new QListWidget(dialog);
 	m_masterRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_masterRoster->setMinimumHeight(150);
@@ -382,6 +393,8 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 		refreshMasterView();
 	});
 
+	connect(enableAllButton, &QPushButton::clicked, this, [this]() { setGlobalEnabled(true); });
+	connect(disableAllButton, &QPushButton::clicked, this, [this]() { setGlobalEnabled(false); });
 	connect(allowPairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(true, false); });
 	connect(blockPairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(false, true); });
 	connect(revokePairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(false, false); });
@@ -401,6 +414,12 @@ void StudentConnectFeaturePlugin::refreshMasterView()
 		return;
 	}
 
+	if (m_globalStatus)
+	{
+		m_globalStatus->setText(m_masterGlobalEnabled
+								? tr("Stato generale: ABILITATO")
+								: tr("Stato generale: DISABILITATO"));
+	}
 	const QSignalBlocker blocker(m_masterRoster);
 	m_masterRoster->clear();
 	QStringList names = m_computerDisplayNames.values();
@@ -499,7 +518,7 @@ void StudentConnectFeaturePlugin::syncPolicyToComputer(const ComputerControlInte
 	{
 		return;
 	}
-	const bool enabled = m_enabledStudents.contains(key);
+	const bool enabled = m_masterGlobalEnabled && m_enabledStudents.contains(key);
 	computer->sendFeatureMessage(
 		FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 			.addArgument(Argument::Enabled, enabled)
@@ -513,6 +532,43 @@ void StudentConnectFeaturePlugin::syncAllPolicies()
 	{
 		syncPolicyToComputer(it.value());
 	}
+}
+
+void StudentConnectFeaturePlugin::setGlobalEnabled(bool enabled)
+{
+	if (m_masterGlobalEnabled == enabled)
+	{
+		setStatus(enabled ? tr("Student Connect è già abilitato globalmente.")
+						  : tr("Student Connect è già disabilitato globalmente."));
+		return;
+	}
+
+	const bool previousGlobalState = m_masterGlobalEnabled;
+	const auto previousEnabledStudents = m_enabledStudents;
+	m_masterGlobalEnabled = enabled;
+	if (enabled)
+	{
+		for (auto it = m_computerDisplayNames.cbegin(); it != m_computerDisplayNames.cend(); ++it)
+		{
+			m_enabledStudents.insert(it.key());
+		}
+	}
+
+	if (!persistMasterPolicy())
+	{
+		m_masterGlobalEnabled = previousGlobalState;
+		m_enabledStudents = previousEnabledStudents;
+		setStatus(tr("Errore: impossibile salvare lo stato generale di Student Connect."));
+		refreshMasterView();
+		return;
+	}
+
+	// Disabling the global switch keeps individual permissions and groups intact.
+	syncAllPolicies();
+	refreshMasterView();
+	setStatus(enabled
+			  ? tr("Student Connect abilitato per tutti gli studenti presenti nel registro.")
+			  : tr("Student Connect disabilitato per tutti. Le autorizzazioni individuali sono state conservate."));
 }
 
 void StudentConnectFeaturePlugin::setStatus(const QString& status)
@@ -679,7 +735,7 @@ void StudentConnectFeaturePlugin::updatePairPermission(bool allow, bool block)
 void StudentConnectFeaturePlugin::handleStudentMessage(ComputerControlInterface::Pointer source,
 													   const FeatureMessage& message)
 {
-	if (!source || source->state() != ComputerControlInterface::State::Connected)
+	if (!m_masterGlobalEnabled || !source || source->state() != ComputerControlInterface::State::Connected)
 	{
 		return;
 	}

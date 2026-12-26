@@ -221,7 +221,7 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
     }
     Write-Host "Verified NSIS asset: $assetPath"
     $pattern = "(?m)^!define " + [regex]::Escape($name) + " .*$"
-    $replacement = "!define $name `"$assetPath`""
+    $replacement = "!define " + $name + " " + [char]34 + $assetPath + [char]34
     $scriptText = [IO.File]::ReadAllText($script)
     $scriptText = [regex]::Replace($scriptText, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{
       param($match)
@@ -230,8 +230,36 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
     [IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
   }
 
+  # Resolve every NSIS File input against the staged package directory.
+  # This makes source-file lookup independent of makensis current-directory behavior.
+  $scriptText = [IO.File]::ReadAllText($script)
+  $filePattern = "(?m)^([ \t]*File[ \t]+)\x22([^\x22]+)\x22"
+  $scriptText = [regex]::Replace($scriptText, $filePattern, [System.Text.RegularExpressions.MatchEvaluator]{
+    param($match)
+    $relative = $match.Groups[2].Value
+    $sourcePattern = Join-Path $root $relative
+    $resolvedFiles = @(Get-ChildItem -Path $sourcePattern -ErrorAction SilentlyContinue)
+    if ($resolvedFiles.Count -eq 0) {
+      throw "NSIS input pattern has no matching staged files: $sourcePattern"
+    }
+    Write-Host "NSIS input pattern: $sourcePattern ($($resolvedFiles.Count) match(es))"
+    return ($match.Groups[1].Value + [char]34 + $sourcePattern + [char]34)
+  })
+
+  # Keep the generated installer output inside the staged package directory as well.
+  $outputPattern = "(?m)^([ \t]*OutFile[ \t]+)\x22([^\x22]+)\x22"
+  $scriptText = [regex]::Replace($scriptText, $outputPattern, [System.Text.RegularExpressions.MatchEvaluator]{
+    param($match)
+    $outputPath = Join-Path $root $match.Groups[2].Value
+    Write-Host "NSIS output file: $outputPath"
+    return ($match.Groups[1].Value + [char]34 + $outputPath + [char]34)
+  })
+  [IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
+
   Write-Host "Final NSIS artwork definitions:"
   Select-String -LiteralPath $script -Pattern "^!define MUI_.*(BITMAP|ICON)"
+  Write-Host "Final NSIS file inputs:"
+  Select-String -LiteralPath $script -Pattern "^[ \t]*File "
   & $compiler $script
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 '

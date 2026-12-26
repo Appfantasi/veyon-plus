@@ -430,7 +430,7 @@ void ClassroomChatFeaturePlugin::observeMasterComputerInterface(ComputerControlI
 		if (computerInterface->state() == ComputerControlInterface::State::Connected)
 		{
 			// Synchronize a PC that was offline during the class-wide policy change.
-			sendGlobalClassChatStateToComputer(computerInterface, QStringLiteral("SYNC"));
+			sendGlobalClassChatStateToComputer(computerInterface, QStringLiteral("REQUEST"));
 		}
 	});
 	connect(computerInterface, &QObject::destroyed, this, [this, computerInterface]() {
@@ -542,7 +542,7 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 	{
 		if (controlInterface)
 		{
-			sendGlobalClassChatStateToComputer(controlInterface.data(), QStringLiteral("SYNC"));
+			sendGlobalClassChatStateToComputer(controlInterface.data(), QStringLiteral("REQUEST"));
 		}
 	}
 

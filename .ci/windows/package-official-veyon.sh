@@ -191,15 +191,37 @@ sed -i \
   -e 's|!define MUI_UNICON .*|!define MUI_UNICON "nsis/uninstaller.ico"|' \
   -e 's|!define MUI_HEADERIMAGE_BITMAP .*|!define MUI_HEADERIMAGE_BITMAP "nsis/header.bmp"|' \
   "$PACKAGE_DIR/veyon.nsi"
+# Invoke the native Windows compiler with the absolute .nsi path.
+# This avoids MSYS2's POSIX cwd/path translation affecting NSIS File lookups.
 sed -i '1i !cd "${__FILEDIR__}"' "$PACKAGE_DIR/veyon.nsi"
 
+NSIS_EXE_WIN="$(cygpath -aw "$(command -v makensis)")"
+NSIS_SCRIPT_WIN="$(cygpath -aw "$PACKAGE_DIR/veyon.nsi")"
+export NSIS_EXE_WIN NSIS_SCRIPT_WIN
+
 echo "NSIS script directory: $PACKAGE_DIR"
+echo "Native NSIS executable: $NSIS_EXE_WIN"
+echo "Native NSIS script: $NSIS_SCRIPT_WIN"
 grep -nE '^!cd|MUI_.*(BITMAP|ICON)' "$PACKAGE_DIR/veyon.nsi"
 ls -l "$PACKAGE_DIR/nsis"
-(
-  cd "$PACKAGE_DIR"
-  makensis "veyon.nsi"
-)
+
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
+  $ErrorActionPreference = "Stop"
+  $script = $env:NSIS_SCRIPT_WIN
+  $compiler = $env:NSIS_EXE_WIN
+  $root = Split-Path -Parent $script
+  Set-Location -LiteralPath $root
+  Write-Host "Native PowerShell working directory: $(Get-Location)"
+  foreach ($asset in @("welcome-page.bmp", "header.bmp", "installer.ico", "uninstaller.ico")) {
+    $assetPath = Join-Path (Join-Path $root "nsis") $asset
+    if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf)) {
+      throw "NSIS artwork missing from native Windows path: $assetPath"
+    }
+    Write-Host "Verified NSIS asset: $assetPath"
+  }
+  & $compiler $script
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+'
 
 shopt -s nullglob
 installers=( "$PACKAGE_DIR"/veyon-*setup.exe )

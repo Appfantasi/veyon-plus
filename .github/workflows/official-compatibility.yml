@@ -187,8 +187,28 @@ jobs:
           if ($installers.Count -eq 0 -or $files.Count -lt 5) { throw 'Expected one or more official installers and all four plugin DLLs.' }
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
-          & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -FilePath $report -Append
-          if ($LASTEXITCODE -ne 0) { throw "Microsoft Defender signature update failed (exit code $LASTEXITCODE)." }
+          $updateExitCode = 1
+          $maxUpdateAttempts = 6
+          for ($attempt = 1; $attempt -le $maxUpdateAttempts; $attempt++) {
+            "Signature update attempt $attempt/$maxUpdateAttempts" | Add-Content -Path $report
+            $updateOutput = @(& $mpCmdRun -SignatureUpdate 2>&1)
+            $updateExitCode = $LASTEXITCODE
+            $updateOutput | Tee-Object -FilePath $report -Append
+            if ($updateExitCode -eq 0) { break }
+
+            $updateText = ($updateOutput | Out-String)
+            $installerBusy = ($updateText -match '0x80070652|Another installation is already in progress')
+            if (-not $installerBusy) {
+              throw "Microsoft Defender signature update failed with a non-retryable error (exit code $updateExitCode)."
+            }
+            if ($attempt -lt $maxUpdateAttempts) {
+              "Windows Installer is busy; waiting 20 seconds before retry." | Tee-Object -FilePath $report -Append
+              Start-Sleep -Seconds 20
+            }
+          }
+          if ($updateExitCode -ne 0) {
+            throw "Microsoft Defender signature update still fails because another installation is in progress after $maxUpdateAttempts attempts."
+          }
 
           $failures = @()
           foreach ($file in $files) {

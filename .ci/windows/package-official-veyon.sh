@@ -209,83 +209,86 @@ echo "Native NSIS script: $NSIS_SCRIPT_WIN"
 echo "Native NSIS artwork directory: $NSIS_ASSET_DIR_WIN"
 ls -l "$PACKAGE_DIR/nsis"
 
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
-  $ErrorActionPreference = "Stop"
-  $script = $env:NSIS_SCRIPT_WIN
-  $compiler = $env:NSIS_EXE_WIN
-  $assetDir = $env:NSIS_ASSET_DIR_WIN
-  $root = Split-Path -Parent $script
-  Set-Location -LiteralPath $root
-  Write-Host "Native PowerShell working directory: $(Get-Location)"
+NSIS_HELPER_MSYS="$RUNNER_TEMP/veyon-package-nsis.ps1"
+NSIS_HELPER_WIN="$(cygpath -aw "$NSIS_HELPER_MSYS")"
+cat > "$NSIS_HELPER_MSYS" <<'VEYON_NSIS_POWERSHELL'
+$ErrorActionPreference = "Stop"
+$script = $env:NSIS_SCRIPT_WIN
+$compiler = $env:NSIS_EXE_WIN
+$assetDir = $env:NSIS_ASSET_DIR_WIN
+$root = Split-Path -Parent $script
+Set-Location -LiteralPath $root
+Write-Host "Native PowerShell working directory: $(Get-Location)"
 
-  $artwork = @{
-    MUI_WELCOMEFINISHPAGE_BITMAP = (Join-Path $assetDir "welcome-page.bmp")
-    MUI_UNWELCOMEFINISHPAGE_BITMAP = (Join-Path $assetDir "welcome-page.bmp")
-    MUI_ICON = (Join-Path $assetDir "installer.ico")
-    MUI_UNICON = (Join-Path $assetDir "uninstaller.ico")
-    MUI_HEADERIMAGE_BITMAP = (Join-Path $assetDir "header.bmp")
+$artwork = @{
+  MUI_WELCOMEFINISHPAGE_BITMAP = (Join-Path $assetDir "welcome-page.bmp")
+  MUI_UNWELCOMEFINISHPAGE_BITMAP = (Join-Path $assetDir "welcome-page.bmp")
+  MUI_ICON = (Join-Path $assetDir "installer.ico")
+  MUI_UNICON = (Join-Path $assetDir "uninstaller.ico")
+  MUI_HEADERIMAGE_BITMAP = (Join-Path $assetDir "header.bmp")
+}
+
+foreach ($name in $artwork.Keys) {
+  $assetPath = $artwork[$name]
+  if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf)) {
+    throw "NSIS artwork missing from native Windows path: $assetPath"
   }
-
-  foreach ($name in $artwork.Keys) {
-    $assetPath = $artwork[$name]
-    if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf)) {
-      throw "NSIS artwork missing from native Windows path: $assetPath"
-    }
-    Write-Host "Verified NSIS asset: $assetPath"
-    $pattern = "(?m)^!define " + [regex]::Escape($name) + " .*$"
-    $replacement = "!define " + $name + " " + [char]34 + $assetPath + [char]34
-    $scriptText = [IO.File]::ReadAllText($script)
-    $scriptText = [regex]::Replace($scriptText, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{
-      param($match)
-      return $replacement
-    })
-    [IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
-  }
-
-  # Include the Qt Multimedia backend in Veyon's Qt plugin path. The upstream
-  # template installs only flat Veyon plugin DLLs by default.
+  Write-Host "Verified NSIS asset: $assetPath"
+  $pattern = "(?m)^!define " + [regex]::Escape($name) + " .*$"
+  $replacement = "!define " + $name + " " + [char]34 + $assetPath + [char]34
   $scriptText = [IO.File]::ReadAllText($script)
-  $pluginFileLine = 'File "plugins\\*.dll"'
-  $multimediaPluginFileLine = 'File "plugins\\multimedia\\*.dll"'
-  if (-not $scriptText.Contains($pluginFileLine)) {
-    throw "Could not locate the upstream NSIS plugin installation line."
-  }
-  if (-not $scriptText.Contains($multimediaPluginFileLine)) {
-    $multimediaSetOutPath = 'SetOutPath ' + [char]34 + '$INSTDIR\plugins\multimedia' + [char]34
-    $multimediaInstallBlock = $pluginFileLine + [Environment]::NewLine +
-      $multimediaSetOutPath + [Environment]::NewLine + $multimediaPluginFileLine
-    $scriptText = $scriptText.Replace($pluginFileLine, $multimediaInstallBlock)
-  }
-  $filePattern = "(?m)^([ \t]*File[ \t]+)\x22([^\x22]+)\x22"
-  $scriptText = [regex]::Replace($scriptText, $filePattern, [System.Text.RegularExpressions.MatchEvaluator]{
+  $scriptText = [regex]::Replace($scriptText, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{
     param($match)
-    $relative = $match.Groups[2].Value.Replace('\\', '\')
-    $sourcePattern = Join-Path $root $relative
-    $resolvedFiles = @(Get-ChildItem -Path $sourcePattern -ErrorAction SilentlyContinue)
-    if ($resolvedFiles.Count -eq 0) {
-      throw "NSIS input pattern has no matching staged files: $sourcePattern"
-    }
-    Write-Host "NSIS input pattern: $sourcePattern ($($resolvedFiles.Count) match(es))"
-    return ($match.Groups[1].Value + [char]34 + $sourcePattern + [char]34)
-  })
-
-  # Keep the generated installer output inside the staged package directory as well.
-  $outputPattern = "(?m)^([ \t]*OutFile[ \t]+)\x22([^\x22]+)\x22"
-  $scriptText = [regex]::Replace($scriptText, $outputPattern, [System.Text.RegularExpressions.MatchEvaluator]{
-    param($match)
-    $outputPath = Join-Path $root $match.Groups[2].Value
-    Write-Host "NSIS output file: $outputPath"
-    return ($match.Groups[1].Value + [char]34 + $outputPath + [char]34)
+    return $replacement
   })
   [IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
+}
 
-  Write-Host "Final NSIS artwork definitions:"
-  Select-String -LiteralPath $script -Pattern "^!define MUI_.*(BITMAP|ICON)"
-  Write-Host "Final NSIS file inputs:"
-  Select-String -LiteralPath $script -Pattern "^[ \t]*File "
-  & $compiler $script
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-'
+# Include the Qt Multimedia backend in Veyon's Qt plugin path. The upstream
+# template installs only flat Veyon plugin DLLs by default.
+$scriptText = [IO.File]::ReadAllText($script)
+$pluginFileLine = 'File "plugins\\*.dll"'
+$multimediaPluginFileLine = 'File "plugins\\multimedia\\*.dll"'
+if (-not $scriptText.Contains($pluginFileLine)) {
+  throw "Could not locate the upstream NSIS plugin installation line."
+}
+if (-not $scriptText.Contains($multimediaPluginFileLine)) {
+  $multimediaSetOutPath = 'SetOutPath ' + [char]34 + '$INSTDIR\plugins\multimedia' + [char]34
+  $multimediaInstallBlock = $pluginFileLine + [Environment]::NewLine +
+    $multimediaSetOutPath + [Environment]::NewLine + $multimediaPluginFileLine
+  $scriptText = $scriptText.Replace($pluginFileLine, $multimediaInstallBlock)
+}
+$filePattern = "(?m)^([ \t]*File[ \t]+)\x22([^\x22]+)\x22"
+$scriptText = [regex]::Replace($scriptText, $filePattern, [System.Text.RegularExpressions.MatchEvaluator]{
+  param($match)
+  $relative = $match.Groups[2].Value.Replace('\\', '\')
+  $sourcePattern = Join-Path $root $relative
+  $resolvedFiles = @(Get-ChildItem -Path $sourcePattern -ErrorAction SilentlyContinue)
+  if ($resolvedFiles.Count -eq 0) {
+    throw "NSIS input pattern has no matching staged files: $sourcePattern"
+  }
+  Write-Host "NSIS input pattern: $sourcePattern ($($resolvedFiles.Count) match(es))"
+  return ($match.Groups[1].Value + [char]34 + $sourcePattern + [char]34)
+})
+
+# Keep the generated installer output inside the staged package directory as well.
+$outputPattern = "(?m)^([ \t]*OutFile[ \t]+)\x22([^\x22]+)\x22"
+$scriptText = [regex]::Replace($scriptText, $outputPattern, [System.Text.RegularExpressions.MatchEvaluator]{
+  param($match)
+  $outputPath = Join-Path $root $match.Groups[2].Value
+  Write-Host "NSIS output file: $outputPath"
+  return ($match.Groups[1].Value + [char]34 + $outputPath + [char]34)
+})
+[IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
+
+Write-Host "Final NSIS artwork definitions:"
+Select-String -LiteralPath $script -Pattern "^!define MUI_.*(BITMAP|ICON)"
+Write-Host "Final NSIS file inputs:"
+Select-String -LiteralPath $script -Pattern "^[ \t]*File "
+& $compiler $script
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+VEYON_NSIS_POWERSHELL
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$NSIS_HELPER_WIN"
 
 shopt -s nullglob
 installers=( "$PACKAGE_DIR"/veyon-*setup.exe )

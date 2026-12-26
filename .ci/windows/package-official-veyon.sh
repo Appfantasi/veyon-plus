@@ -181,45 +181,57 @@ for asset in welcome-page.bmp header.bmp installer.ico uninstaller.ico; do
   require_file "$PACKAGE_DIR/nsis/$asset"
 done
 
-# NSIS resolves File inputs against its internal compile directory.
-# Force that directory to the directory containing the staged .nsi script;
-# this is deterministic even when makensis is launched through MSYS2 Bash.
-NSIS_ASSET_DIR_WIN="$(cygpath -am "$PACKAGE_DIR/nsis")"
-sed -i \
-  -e "s|^!define MUI_WELCOMEFINISHPAGE_BITMAP .*|!define MUI_WELCOMEFINISHPAGE_BITMAP \"$NSIS_ASSET_DIR_WIN/welcome-page.bmp\"|" \
-  -e "s|^!define MUI_UNWELCOMEFINISHPAGE_BITMAP .*|!define MUI_UNWELCOMEFINISHPAGE_BITMAP \"$NSIS_ASSET_DIR_WIN/welcome-page.bmp\"|" \
-  -e "s|^!define MUI_ICON .*|!define MUI_ICON \"$NSIS_ASSET_DIR_WIN/installer.ico\"|" \
-  -e "s|^!define MUI_UNICON .*|!define MUI_UNICON \"$NSIS_ASSET_DIR_WIN/uninstaller.ico\"|" \
-  -e "s|^!define MUI_HEADERIMAGE_BITMAP .*|!define MUI_HEADERIMAGE_BITMAP \"$NSIS_ASSET_DIR_WIN/header.bmp\"|" \
-  "$PACKAGE_DIR/veyon.nsi"
-# Invoke the native Windows compiler with the absolute .nsi path.
-# This avoids MSYS2's POSIX cwd/path translation affecting NSIS File lookups.
-sed -i '1i !cd "${__FILEDIR__}"' "$PACKAGE_DIR/veyon.nsi"
-
+# NSIS resolves the MUI artwork through its File instruction. Keep the artwork
+# paths in native Windows form (drive letter + backslashes), not MSYS mixed form.
+NSIS_ASSET_DIR_WIN="$(cygpath -aw "$PACKAGE_DIR/nsis")"
 NSIS_EXE_WIN="$(cygpath -aw "$(command -v makensis)")"
 NSIS_SCRIPT_WIN="$(cygpath -aw "$PACKAGE_DIR/veyon.nsi")"
-export NSIS_EXE_WIN NSIS_SCRIPT_WIN
+export NSIS_ASSET_DIR_WIN NSIS_EXE_WIN NSIS_SCRIPT_WIN
+
+# Anchor other relative installer inputs at the .nsi file location.
+sed -i '1i !cd "${__FILEDIR__}"' "$PACKAGE_DIR/veyon.nsi"
 
 echo "NSIS script directory: $PACKAGE_DIR"
 echo "Native NSIS executable: $NSIS_EXE_WIN"
 echo "Native NSIS script: $NSIS_SCRIPT_WIN"
-grep -nE '^!cd|MUI_.*(BITMAP|ICON)' "$PACKAGE_DIR/veyon.nsi"
+echo "Native NSIS artwork directory: $NSIS_ASSET_DIR_WIN"
 ls -l "$PACKAGE_DIR/nsis"
 
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
   $ErrorActionPreference = "Stop"
   $script = $env:NSIS_SCRIPT_WIN
   $compiler = $env:NSIS_EXE_WIN
+  $assetDir = $env:NSIS_ASSET_DIR_WIN
   $root = Split-Path -Parent $script
   Set-Location -LiteralPath $root
   Write-Host "Native PowerShell working directory: $(Get-Location)"
-  foreach ($asset in @("welcome-page.bmp", "header.bmp", "installer.ico", "uninstaller.ico")) {
-    $assetPath = Join-Path (Join-Path $root "nsis") $asset
+
+  $artwork = @{
+    MUI_WELCOMEFINISHPAGE_BITMAP = (Join-Path $assetDir "welcome-page.bmp")
+    MUI_UNWELCOMEFINISHPAGE_BITMAP = (Join-Path $assetDir "welcome-page.bmp")
+    MUI_ICON = (Join-Path $assetDir "installer.ico")
+    MUI_UNICON = (Join-Path $assetDir "uninstaller.ico")
+    MUI_HEADERIMAGE_BITMAP = (Join-Path $assetDir "header.bmp")
+  }
+
+  foreach ($name in $artwork.Keys) {
+    $assetPath = $artwork[$name]
     if (-not (Test-Path -LiteralPath $assetPath -PathType Leaf)) {
       throw "NSIS artwork missing from native Windows path: $assetPath"
     }
     Write-Host "Verified NSIS asset: $assetPath"
+    $pattern = "(?m)^!define " + [regex]::Escape($name) + " .*$"
+    $replacement = '!define ' + $name + ' "' + $assetPath + '"'
+    $scriptText = [IO.File]::ReadAllText($script)
+    $scriptText = [regex]::Replace($scriptText, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{
+      param($match)
+      return $replacement
+    })
+    [IO.File]::WriteAllText($script, $scriptText, [Text.Encoding]::Default)
   }
+
+  Write-Host "Final NSIS artwork definitions:"
+  Select-String -LiteralPath $script -Pattern "^!define MUI_.*(BITMAP|ICON)"
   & $compiler $script
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 '

@@ -27,6 +27,8 @@ jobs:
   build-windows-x86_64:
     name: Build veyon_plus for Windows x64
     runs-on: windows-latest
+    env:
+      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
     defaults:
       run:
         shell: msys2 {0}
@@ -111,7 +113,6 @@ jobs:
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
-          VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
         run: .ci/windows/build.sh x86_64
 
       - name: Scan release files with Microsoft Defender
@@ -146,7 +147,11 @@ jobs:
             $extraPluginNames = @($env:VEYON_PLUS_EXTRA_PLUGINS -split '[,\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
           }
           foreach ($pluginName in $extraPluginNames) {
-            $pluginPaths += Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$pluginName.dll"
+            $pluginPath = Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$pluginName.dll"
+            if (-not (Test-Path -LiteralPath $pluginPath -PathType Leaf)) {
+              throw "Plugin aggiuntivo richiesto non trovato prima della scansione Defender: $pluginPath"
+            }
+            $pluginPaths += $pluginPath
           }
           $pluginFiles = @($pluginPaths | ForEach-Object {
             if (-not (Test-Path $_ -PathType Leaf)) { throw "Artefatto richiesto non trovato: $_" }
@@ -200,6 +205,12 @@ jobs:
             $source = Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$plugin"
             if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Plugin mancante: $source" }
             Copy-Item -LiteralPath $source -Destination (Join-Path $packageRoot 'plugins')
+          }
+          foreach ($pluginName in $extraPluginNames) {
+            $packagedPlugin = Join-Path $packageRoot "plugins\$pluginName.dll"
+            if (-not (Test-Path -LiteralPath $packagedPlugin -PathType Leaf)) {
+              throw "Plugin aggiuntivo non incluso nel pacchetto: $packagedPlugin"
+            }
           }
           Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'security-scan-report.txt') -Destination $packageRoot
           @'

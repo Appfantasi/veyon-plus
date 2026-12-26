@@ -81,6 +81,15 @@ mv "${vnchooks[0]}" "$PACKAGE_DIR/"
 mkdir -p "$PACKAGE_DIR/translations"
 copy_glob "$BUILDDIR/translations/"'*.qm' "$PACKAGE_DIR/translations/"
 
+# Qt image/text rendering runtime dependencies. Keep these beside the installer
+# because NSIS packages the staged root DLL set; omitting them makes setup fail
+# before Veyon can be installed on a clean Windows machine.
+copy_glob "$DLLDIR/libturbojpeg.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libz-1.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libfreetype-6.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libharfbuzz-0.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libbrotlidec.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libbrotlicommon.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libjpeg-8.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libpng16-16.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libcrypto-"'*.dll' "$PACKAGE_DIR/"

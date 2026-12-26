@@ -264,7 +264,8 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& 
 	if (command != Command::BlockStorage && command != Command::AllowStorage)
 		return false;
 	const bool blocked = command == Command::BlockStorage;
-	const bool success = USBStoragePolicy::setBlocked(blocked);
+	QString operationDetails;
+	const bool success = USBStoragePolicy::setBlocked(blocked, &operationDetails);
 	if (blocked || !success)
 		m_enforcementTimer.start();
 	else
@@ -273,7 +274,7 @@ bool USBStorageControlFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& 
 	FeatureMessage reply{m_feature.uid(), success ? Command::PolicyApplied : Command::PolicyFailed};
 	reply.addArgument(0, blocked)
 		.addArgument(1, message.argument(0).toString())
-		.addArgument(2, success ? QString() : QStringLiteral("USB storage devnode could not be disabled; see Worker log for Windows PnP error codes; retrying"));
+		.addArgument(2, operationDetails);
 	worker.sendFeatureMessageReply(reply);
 	return success;
 #endif

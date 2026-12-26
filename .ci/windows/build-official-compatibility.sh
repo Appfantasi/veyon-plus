@@ -26,6 +26,16 @@ if grep -R -n --include="*.cpp" --include="*.h" "isMessageContextAuthorized" \
 fi
 
 "$BASEDIR/.ci/common/strip-ultravnc-sources.sh"
+
+# Upstream Veyon passes hundreds of source paths to lupdate in one command.
+# On Windows this exceeds cmd.exe's command-line limit; Qt supports @list-file.
+TRANSLATIONS_MODULE_SOURCE="$BASEDIR/../veyon-plus-source/.ci/windows/CreateTranslations.cmake"
+if [[ ! -s "$TRANSLATIONS_MODULE_SOURCE" ]]; then
+  echo "Translation command-line compatibility helper is missing: $TRANSLATIONS_MODULE_SOURCE" >&2
+  exit 2
+fi
+cp "$TRANSLATIONS_MODULE_SOURCE" "$BASEDIR/cmake/modules/CreateTranslations.cmake"
+
 rm -rf "$BUILDDIR"
 mkdir -p "$BUILDDIR"
 

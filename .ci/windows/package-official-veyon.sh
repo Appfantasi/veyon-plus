@@ -79,7 +79,7 @@ mv "${vnchooks[0]}" "$PACKAGE_DIR/"
 mkdir -p "$PACKAGE_DIR/translations"
 copy_glob "$BUILDDIR/translations/"'*.qm' "$PACKAGE_DIR/translations/"
 
-copy_glob "$DLLDIR/libjpeg-62.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libjpeg-8.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libpng16-16.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libcrypto-3"'*.dll' "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libssl-3"'*.dll' "$PACKAGE_DIR/"
@@ -89,7 +89,9 @@ copy_glob "$DLLDIR/libldap.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/liblber.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/interception.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/liblzo2-2.dll" "$PACKAGE_DIR/"
-copy_glob "$DLLDIR_LIB/zlib1.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/zlib1.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libvncclient.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/libvncserver.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR_LIB/libwinpthread-1.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR_GCC/libstdc++-6.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR_GCC/libssp-0.dll" "$PACKAGE_DIR/"
@@ -106,12 +108,14 @@ copy_glob "$DLLDIR/Qt6Network.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/Qt6Concurrent.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/Qt6HttpServer.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/Qt6WebSockets.dll" "$PACKAGE_DIR/"
+copy_glob "$DLLDIR/Qt6Multimedia.dll" "$PACKAGE_DIR/"
 
-mkdir -p "$PACKAGE_DIR/imageformats" "$PACKAGE_DIR/platforms" "$PACKAGE_DIR/styles" "$PACKAGE_DIR/tls"
+mkdir -p "$PACKAGE_DIR/imageformats" "$PACKAGE_DIR/platforms" "$PACKAGE_DIR/styles" "$PACKAGE_DIR/tls" "$PACKAGE_DIR/multimedia"
 copy_glob "/ucrt64/plugins/imageformats/qjpeg.dll" "$PACKAGE_DIR/imageformats/"
 copy_glob "/ucrt64/plugins/platforms/qwindows.dll" "$PACKAGE_DIR/platforms/"
 copy_glob "/ucrt64/plugins/styles/"'*.dll' "$PACKAGE_DIR/styles/"
 copy_glob "/ucrt64/plugins/tls/qopensslbackend.dll" "$PACKAGE_DIR/tls/"
+copy_glob "/ucrt64/share/qt6/plugins/multimedia/ffmpegmediaplugin.dll" "$PACKAGE_DIR/multimedia/"
 
 require_file "$STRIP"
 "$STRIP" \
@@ -120,6 +124,7 @@ require_file "$STRIP"
   "$PACKAGE_DIR"/plugins/*.dll \
   "$PACKAGE_DIR"/platforms/*.dll \
   "$PACKAGE_DIR"/styles/*.dll \
+  "$PACKAGE_DIR"/multimedia/*.dll \
   "$PACKAGE_DIR"/crypto/*.dll
 
 cp "$BASEDIR/COPYING" "$PACKAGE_DIR/"

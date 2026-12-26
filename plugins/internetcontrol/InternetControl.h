@@ -215,7 +215,7 @@ inline bool runNetsh(const std::wstring& arguments, DWORD* exitCode, QString* de
 	std::wstring executable;
 	if (!systemNetshPath(&executable, details)) return false;
 
-	std::wstring commandLine = L"\\"" + executable + L"\\" " + arguments;
+	std::wstring commandLine = L"\"" + executable + L"\" " + arguments;
 	std::vector<wchar_t> mutableLine(commandLine.begin(), commandLine.end());
 	mutableLine.push_back(L'\0');
 

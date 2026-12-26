@@ -540,6 +540,10 @@ bool ClassroomChatFeaturePlugin::startFeature(VeyonMasterInterface& master, cons
 
 	auto transcriptControls = new QHBoxLayout;
 	auto clearTranscriptButton = new QPushButton(tr("Pulisci finestra"), dialog);
+	// This is a one-shot command, never a persistent/toggle state.
+	clearTranscriptButton->setCheckable(false);
+	clearTranscriptButton->setAutoDefault(false);
+	clearTranscriptButton->setDefault(false);
 	clearTranscriptButton->setToolTip(tr("Nasconde i messaggi visualizzati senza eliminare la cronologia salvata."));
 	auto showHistoryButton = new QPushButton(tr("Cronologia per questa chat"), dialog);
 	showHistoryButton->setToolTip(tr("Mostra di nuovo tutta la cronologia salvata dello studente selezionato."));
@@ -3092,6 +3096,14 @@ void ClassroomChatFeaturePlugin::appendStudentMessage(const QString& sender, con
 		{
 			--m_studentTranscriptHiddenHistoryEntries;
 		}
+	}
+	// The view-only clear action hides only entries that existed at that moment.
+	// Clamp the boundary so a newly appended message can never remain hidden if
+	// the stored history changed between the clear and this append.
+	if (!history.isEmpty())
+	{
+		m_studentTranscriptHiddenHistoryEntries =
+			qBound(0, m_studentTranscriptHiddenHistoryEntries, history.size() - 1);
 	}
 	settings.setValue(studentHistorySettingsKey(), history);
 	settings.sync();

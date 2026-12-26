@@ -184,12 +184,13 @@ done
 # NSIS resolves File inputs against its internal compile directory.
 # Force that directory to the directory containing the staged .nsi script;
 # this is deterministic even when makensis is launched through MSYS2 Bash.
+NSIS_ASSET_DIR_WIN="$(cygpath -am "$PACKAGE_DIR/nsis")"
 sed -i \
-  -e 's|!define MUI_WELCOMEFINISHPAGE_BITMAP .*|!define MUI_WELCOMEFINISHPAGE_BITMAP "nsis/welcome-page.bmp"|' \
-  -e 's|!define MUI_UNWELCOMEFINISHPAGE_BITMAP .*|!define MUI_UNWELCOMEFINISHPAGE_BITMAP "nsis/welcome-page.bmp"|' \
-  -e 's|!define MUI_ICON .*|!define MUI_ICON "nsis/installer.ico"|' \
-  -e 's|!define MUI_UNICON .*|!define MUI_UNICON "nsis/uninstaller.ico"|' \
-  -e 's|!define MUI_HEADERIMAGE_BITMAP .*|!define MUI_HEADERIMAGE_BITMAP "nsis/header.bmp"|' \
+  -e "s|^!define MUI_WELCOMEFINISHPAGE_BITMAP .*|!define MUI_WELCOMEFINISHPAGE_BITMAP \"$NSIS_ASSET_DIR_WIN/welcome-page.bmp\"|" \
+  -e "s|^!define MUI_UNWELCOMEFINISHPAGE_BITMAP .*|!define MUI_UNWELCOMEFINISHPAGE_BITMAP \"$NSIS_ASSET_DIR_WIN/welcome-page.bmp\"|" \
+  -e "s|^!define MUI_ICON .*|!define MUI_ICON \"$NSIS_ASSET_DIR_WIN/installer.ico\"|" \
+  -e "s|^!define MUI_UNICON .*|!define MUI_UNICON \"$NSIS_ASSET_DIR_WIN/uninstaller.ico\"|" \
+  -e "s|^!define MUI_HEADERIMAGE_BITMAP .*|!define MUI_HEADERIMAGE_BITMAP \"$NSIS_ASSET_DIR_WIN/header.bmp\"|" \
   "$PACKAGE_DIR/veyon.nsi"
 # Invoke the native Windows compiler with the absolute .nsi path.
 # This avoids MSYS2's POSIX cwd/path translation affecting NSIS File lookups.

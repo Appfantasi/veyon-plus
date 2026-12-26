@@ -93,9 +93,26 @@ copy_glob "$DLLDIR/zlib1.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libvncclient.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libvncserver.dll" "$PACKAGE_DIR/"
 copy_glob "$DLLDIR/libwinpthread-1.dll" "$PACKAGE_DIR/"
-copy_glob "$DLLDIR_GCC/libstdc++-6.dll" "$PACKAGE_DIR/"
-copy_glob "$DLLDIR_GCC/libssp-0.dll" "$PACKAGE_DIR/"
-copy_glob "$DLLDIR_GCC/libgcc_s_seh-1.dll" "$PACKAGE_DIR/"
+# Resolve GCC runtime DLLs from the active compiler first, then search the
+# installed UCRT64/GCC trees. MSYS2 package layouts can move these files
+# between /ucrt64/bin and the versioned GCC runtime directory.
+copy_gcc_runtime() {
+  local name="$1"
+  local candidate
+  candidate="$(g++ -print-file-name="$name")"
+  if [[ ! -s "$candidate" ]]; then
+    candidate="$(find /ucrt64 /usr/lib/gcc -type f -name "$name" -print -quit 2>/dev/null || true)"
+  fi
+  if [[ -z "$candidate" || ! -s "$candidate" ]]; then
+    echo "Required GCC runtime DLL was not found: $name" >&2
+    exit 1
+  fi
+  cp -f -- "$candidate" "$PACKAGE_DIR/"
+}
+
+copy_gcc_runtime "libstdc++-6.dll"
+copy_gcc_runtime "libssp-0.dll"
+copy_gcc_runtime "libgcc_s_seh-1.dll"
 
 mkdir -p "$PACKAGE_DIR/crypto"
 copy_glob "$DLLDIR_LIB/qca-qt6/crypto/libqca-ossl.dll" "$PACKAGE_DIR/crypto/"

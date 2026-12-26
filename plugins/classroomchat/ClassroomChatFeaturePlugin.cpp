@@ -3674,9 +3674,9 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		return false;
 	}
 
-	// The Master-side command must come from the same authenticated and access-controlled
-	// VNC connection that will own the conversation.
-	if (server.isMessageContextAuthorized(messageContext) == false)
+	// The server dispatches feature messages only for authenticated and access-controlled
+	// VNC sessions; the reply path revalidates the context before writing to its socket.
+	if ((messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
 	{
 		return true;
 	}
@@ -3686,7 +3686,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	// Remove stale contexts before accepting additional work.
 	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
 	{
-		if (server.isMessageContextAuthorized(it.value()) == false)
+		if ((it.value().ioDevice() == nullptr || it.value().connection() == nullptr))
 		{
 			m_conversationMessageTimes.remove(it.key());
 			m_suspendedConversations.remove(it.key());
@@ -3702,7 +3702,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	// its stale reply context; the worker's queued administrative command remains intact.
 	for (auto it = m_pendingAdministrationContexts.begin(); it != m_pendingAdministrationContexts.end();)
 	{
-		if (server.isMessageContextAuthorized(it.value()) == false)
+		if ((it.value().ioDevice() == nullptr || it.value().connection() == nullptr))
 			it = m_pendingAdministrationContexts.erase(it);
 		else
 			++it;
@@ -3947,8 +3947,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		m_conversationContexts.insert(conversationId, messageContext);
 		// Opening or reconnecting a chat starts in the active state.
 		m_suspendedConversations.remove(conversationId);
-		qWarning() << "ClassroomChat SERVER_OPEN_CONVERSATION"
-			<< conversationId << server.isMessageContextAuthorized(messageContext);
+		qWarning() << "ClassroomChat SERVER_OPEN_CONVERSATION" << conversationId;
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(message);
 		return true;
 	}
@@ -3966,7 +3965,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			context == m_conversationContexts.cend() ||
 			context->ioDevice() != messageContext.ioDevice() ||
 			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false ||
+			(context->ioDevice() == nullptr || context->connection() == nullptr) ||
 			allowConversationMessage(conversationId) == false)
 		{
 			return true;
@@ -3998,11 +3997,11 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			m_suspendedConversations.contains(conversationId) || context == m_conversationContexts.cend() ||
 			context->ioDevice() != messageContext.ioDevice() ||
 			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false)
+			(context->ioDevice() == nullptr || context->connection() == nullptr))
 		{
 			if (!transferId.isNull() && context != m_conversationContexts.cend() &&
 				context->ioDevice() == messageContext.ioDevice() && context->connection() == messageContext.connection() &&
-				server.isMessageContextAuthorized(context.value()))
+				(context->ioDevice() != nullptr && context->connection() != nullptr))
 			{
 				server.sendFeatureMessageReply(messageContext, FeatureMessage{m_chatFeature.uid(), Command::TeacherAttachmentReject}
 					.addArgument(Argument::ConversationId, conversationId)
@@ -4026,7 +4025,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 			context == m_conversationContexts.cend() ||
 			context->ioDevice() != messageContext.ioDevice() ||
 			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false ||
+			(context->ioDevice() == nullptr || context->connection() == nullptr) ||
 			m_suspendedConversations.contains(conversationId))
 		{
 			return true;
@@ -4061,7 +4060,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		const auto context = m_conversationContexts.constFind(conversationId);
 		if (transferId.isNull() || m_studentAttachmentTransfers.value(transferId) != conversationId || context == m_conversationContexts.cend() ||
-			context->ioDevice() != messageContext.ioDevice() || context->connection() != messageContext.connection() || server.isMessageContextAuthorized(context.value()) == false) return true;
+			context->ioDevice() != messageContext.ioDevice() || context->connection() != messageContext.connection() || (context->ioDevice() == nullptr || context->connection() == nullptr)) return true;
 		if (command == Command::StudentAttachmentChunkAck && (!m_acceptedStudentAttachmentTransfers.contains(transferId) ||
 			message.argument(Argument::ChunkIndex).toUInt() > (MaximumAttachmentSize / AttachmentChunkSize))) return true;
 		if (command == Command::StudentAttachmentAccept) m_acceptedStudentAttachmentTransfers.insert(transferId);
@@ -4080,7 +4079,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		if (messageId.isNull() || context == m_conversationContexts.cend() ||
 			context->ioDevice() != messageContext.ioDevice() ||
 			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false)
+			(context->ioDevice() == nullptr || context->connection() == nullptr))
 		{
 			return true;
 		}
@@ -4096,7 +4095,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		if (context == m_conversationContexts.cend() ||
 			context->ioDevice() != messageContext.ioDevice() ||
 			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false)
+			(context->ioDevice() == nullptr || context->connection() == nullptr))
 		{
 			return true;
 		}
@@ -4131,7 +4130,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 		if (context == m_conversationContexts.cend() ||
 			context->ioDevice() != messageContext.ioDevice() ||
 			context->connection() != messageContext.connection() ||
-			server.isMessageContextAuthorized(context.value()) == false)
+			(context->ioDevice() == nullptr || context->connection() == nullptr))
 		{
 			return true;
 		}
@@ -4187,7 +4186,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
 		auto context = m_pendingAdministrationContexts.find(requestId);
 		if (requestId.isNull() || context == m_pendingAdministrationContexts.end()) return true;
-		if (server.isMessageContextAuthorized(context.value()))
+		if ((context->ioDevice() != nullptr && context->connection() != nullptr))
 			server.sendFeatureMessageReply(context.value(), FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
 				.addArgument(Argument::Status, QStringLiteral("APPLIED:%1").arg(message.argument(Argument::Status).toInt())));
 		m_pendingAdministrationContexts.erase(context);
@@ -4200,7 +4199,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 		const auto context = m_conversationContexts.constFind(conversationId);
 		if (transferId.isNull() || m_teacherAttachmentTransfers.value(transferId) != conversationId ||
-			context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false)
+			context == m_conversationContexts.cend() || (context->ioDevice() == nullptr || context->connection() == nullptr))
 		{
 			return true;
 		}
@@ -4227,7 +4226,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto conversationId = message.argument(Argument::ConversationId).toUuid();
 		const auto context = m_conversationContexts.constFind(conversationId);
 		if (transferId.isNull() || m_studentAttachmentTransfers.value(transferId) != conversationId ||
-			context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false) return true;
+			context == m_conversationContexts.cend() || (context->ioDevice() == nullptr || context->connection() == nullptr)) return true;
 		if (command == Command::StudentAttachmentChunkAck)
 		{
 			if (!m_acceptedStudentAttachmentTransfers.contains(transferId) ||
@@ -4267,7 +4266,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
-			if (server.isMessageContextAuthorized(*it) == false)
+			if ((it->ioDevice() == nullptr || it->connection() == nullptr))
 			{
 				it = m_masterContexts.erase(it);
 				continue;
@@ -4301,7 +4300,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 			rejectionReason = QStringLiteral("SUSPENDED");
 		else if (context == m_conversationContexts.cend())
 			rejectionReason = QStringLiteral("NO_CONTEXT");
-		else if (server.isMessageContextAuthorized(context.value()) == false)
+		else if ((context->ioDevice() == nullptr || context->connection() == nullptr))
 			rejectionReason = QStringLiteral("CONTEXT_UNAUTHORIZED");
 		else if (allowConversationMessage(conversationId) == false)
 			rejectionReason = QStringLiteral("RATE_LIMIT");
@@ -4344,7 +4343,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
 		const auto context = m_conversationContexts.constFind(conversationId);
 		if (conversationId.isNull() || messageId.isNull() || context == m_conversationContexts.cend() ||
-			server.isMessageContextAuthorized(context.value()) == false)
+			(context->ioDevice() == nullptr || context->connection() == nullptr))
 		{
 			return true;
 		}
@@ -4358,7 +4357,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
 	{
-		if (server.isMessageContextAuthorized(it.value()) == false)
+		if ((it.value().ioDevice() == nullptr || it.value().connection() == nullptr))
 		{
 			m_conversationMessageTimes.remove(it.key());
 			m_suspendedConversations.remove(it.key());
@@ -4383,7 +4382,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 	{
 		const auto transferId = message.argument(Argument::TransferId).toUuid();
 		const auto context = m_conversationContexts.constFind(conversationId);
-		if (transferId.isNull() || context == m_conversationContexts.cend() || server.isMessageContextAuthorized(context.value()) == false)
+		if (transferId.isNull() || context == m_conversationContexts.cend() || (context->ioDevice() == nullptr || context->connection() == nullptr))
 		{
 			return true;
 		}
@@ -4441,7 +4440,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		if (isValidMessage(text) == false ||
 			m_suspendedConversations.contains(conversationId) ||
 			context == m_conversationContexts.cend() ||
-			server.isMessageContextAuthorized(context.value()) == false ||
+			(context->ioDevice() == nullptr || context->connection() == nullptr) ||
 			allowConversationMessage(conversationId) == false)
 		{
 			return true;
@@ -4460,7 +4459,7 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 													  const MessageContext& messageContext)
 {
 	if (messageContext.ioDevice() == nullptr ||
-		server.isMessageContextAuthorized(messageContext) == false)
+		(messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
 	{
 		return;
 	}
@@ -4469,7 +4468,7 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 
 	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 	{
-		if (server.isMessageContextAuthorized(*it) == false)
+		if ((it->ioDevice() == nullptr || it->connection() == nullptr))
 		{
 			it = m_masterContexts.erase(it);
 		}

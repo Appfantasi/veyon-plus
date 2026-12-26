@@ -91,6 +91,12 @@ VncProxyConnection* ComputerControlServer::createVncProxyConnection(QTcpSocket* 
 bool ComputerControlServer::handleFeatureMessage(ComputerControlClient* client)
 {
 	auto socket = client->proxyClientSocket();
+	const MessageContext context{socket, client};
+	if (isMessageContextAuthorized(context) == false)
+	{
+		vWarning() << "ignoring feature message from unauthenticated or unauthorized connection";
+		return false;
+	}
 
 	char messageType;
 	if (socket->getChar(&messageType) == false)
@@ -112,7 +118,7 @@ bool ComputerControlServer::handleFeatureMessage(ComputerControlClient* client)
 		return false;
 	}
 
-	VeyonCore::featureManager().handleFeatureMessage(*this, MessageContext{socket, client}, featureMessage);
+	VeyonCore::featureManager().handleFeatureMessage(*this, context, featureMessage);
 
 	return true;
 }
@@ -123,7 +129,7 @@ bool ComputerControlServer::sendFeatureMessageReply(const MessageContext& contex
 {
 	vDebug() << reply;
 
-	if (context.ioDevice())
+	if (isMessageContextAuthorized(context) && context.ioDevice())
 	{
 		return reply.sendAsRfbMessage(context.ioDevice());
 	}
@@ -143,6 +149,7 @@ bool ComputerControlServer::isMessageContextAuthorized(const MessageContext& con
 
 	const auto serverClient = client->serverClient();
 	return serverClient != nullptr &&
+		serverClient->protocolState() == VncServerProtocol::State::Running &&
 		serverClient->authState() == VncServerClient::AuthState::Successful &&
 		serverClient->accessControlState() == VncServerClient::AccessControlState::Successful;
 }
@@ -151,6 +158,11 @@ bool ComputerControlServer::isMessageContextAuthorized(const MessageContext& con
 
 void ComputerControlServer::setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval)
 {
+	if (isMessageContextAuthorized(context) == false)
+	{
+		return;
+	}
+
 	auto client = qobject_cast<ComputerControlClient*>(context.connection());
 	if (client)
 	{
@@ -299,8 +311,19 @@ QFutureWatcher<QMap<QString, QString>>* ComputerControlServer::resolveFQDNs(cons
 
 void ComputerControlServer::sendAsyncFeatureMessages(VncProxyConnection* connection)
 {
-	VeyonCore::featureManager().sendAsyncFeatureMessages(*this,
-			MessageContext{connection->proxyClientSocket(), connection});
+	auto client = qobject_cast<ComputerControlClient*>(connection);
+	if (client == nullptr)
+	{
+		return;
+	}
+
+	const MessageContext context{client->proxyClientSocket(), client};
+	if (isMessageContextAuthorized(context) == false)
+	{
+		return;
+	}
+
+	VeyonCore::featureManager().sendAsyncFeatureMessages(*this, context);
 }
 
 

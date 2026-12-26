@@ -759,7 +759,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 	{
 		return false;
 	}
-	if (server.isMessageContextAuthorized(messageContext) == false)
+	if ((messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
 	{
 		return true;
 	}
@@ -872,7 +872,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 	{
 		if (it->ioDevice() == nullptr || it->connection() == nullptr ||
-			server.isMessageContextAuthorized(*it) == false)
+			(it->ioDevice() == nullptr || it->connection() == nullptr))
 		{
 			it = m_masterContexts.erase(it);
 			continue;
@@ -887,14 +887,14 @@ void StudentConnectFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface&
 															const MessageContext& messageContext)
 {
 	if (messageContext.ioDevice() == nullptr ||
-		server.isMessageContextAuthorized(messageContext) == false)
+		(messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
 	{
 		return;
 	}
 	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 	{
 		if (it->ioDevice() == nullptr || it->connection() == nullptr ||
-			server.isMessageContextAuthorized(*it) == false)
+			(it->ioDevice() == nullptr || it->connection() == nullptr))
 		{
 			it = m_masterContexts.erase(it);
 		}

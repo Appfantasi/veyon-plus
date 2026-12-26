@@ -46,7 +46,6 @@ public:
 	bool handleFeatureMessage(ComputerControlClient* client);
 
 	bool sendFeatureMessageReply(const MessageContext& context, const FeatureMessage& reply) override;
-	bool isMessageContextAuthorized(const MessageContext& context) const override;
 
 	FeatureWorkerManager& featureWorkerManager() override
 	{
@@ -61,6 +60,9 @@ public:
 	void setMinimumFramebufferUpdateInterval(const MessageContext& context, int interval) override;
 
 private:
+	// Internal server-side authorization check; non-virtual to preserve the official Veyon ABI.
+	bool isMessageContextAuthorized(const MessageContext& context) const;
+
 	void checkForIncompleteAuthentication(VncServerClient* client);
 	void showAuthenticationMessage(VncServerClient* client);
 	void showAccessControlMessage(VncServerClient* client);

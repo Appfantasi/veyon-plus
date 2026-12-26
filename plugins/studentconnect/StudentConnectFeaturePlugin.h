@@ -80,6 +80,7 @@ private:
 	void refreshMasterView();
 	void refreshGroupSelector();
 	void syncAllPolicies();
+	void setGlobalEnabled(bool enabled);
 	void syncPolicyToComputer(const ComputerControlInterface::Pointer& computer);
 	QStringList allowedRecipientsFor(const QString& student) const;
 	QStringList allowedSendersFor(const QString& student) const;
@@ -104,6 +105,7 @@ private:
 	QPointer<QComboBox> m_recipientSelector;
 	QPointer<QComboBox> m_groupSelector;
 	QPointer<QLabel> m_masterStatus;
+	QPointer<QLabel> m_globalStatus;
 	QPointer<QTextEdit> m_masterTranscript;
 
 	ComputerControlInterfaceList m_masterComputerInterfaces;
@@ -115,6 +117,7 @@ private:
 	QMap<QString, QStringList> m_groups;
 	QSet<QObject*> m_observedComputerInterfaces;
 	bool m_masterPolicyLoaded{false};
+	bool m_masterGlobalEnabled{false};
 
 	QPointer<QDialog> m_studentDialog;
 	QPointer<QListWidget> m_studentRoster;

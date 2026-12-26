@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/usbstoragecontrol">
+        <file>usb-storage.svg</file>
+    </qresource>
+</RCC>

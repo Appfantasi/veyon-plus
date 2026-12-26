@@ -1,0 +1,43 @@
+# Veyon Plus compatibility-build override of upstream CreateTranslations.cmake.
+# Keep the upstream translation behavior, but avoid Windows cmd.exe command-line limits:
+# Qt lupdate accepts @list-file, one source path per line, instead of hundreds of
+# source paths embedded in a single generated Ninja batch command.
+
+function(create_translations name ts_files source_files)
+
+	if(NOT WITH_TRANSLATIONS)
+		add_custom_target("${name}-translations")
+		return()
+	endif()
+
+	set(lupdate_sources_file "${CMAKE_CURRENT_BINARY_DIR}/${name}_lupdate_sources.lst")
+	file(WRITE "${lupdate_sources_file}" "")
+	foreach(source_file IN LISTS source_files)
+		file(APPEND "${lupdate_sources_file}" "${source_file}\n")
+	endforeach()
+
+	set(qm_targets "")
+	foreach(ts_file ${ts_files})
+		string(REPLACE "${CMAKE_CURRENT_SOURCE_DIR}/" "" ts_filename "${ts_file}")
+		string(REPLACE ".ts" "" basename "${ts_filename}")
+		set(ts_target "${basename}_ts")
+		set(qm_target "${basename}_qm")
+		set(qm_file "${CMAKE_CURRENT_BINARY_DIR}/${basename}.qm")
+		add_custom_command(OUTPUT ${ts_file}
+			COMMAND Qt${QT_MAJOR_VERSION}::lupdate -locations none -no-obsolete "@${lupdate_sources_file}" -ts ${ts_file}
+			DEPENDS ${source_files} "${lupdate_sources_file}")
+		add_custom_target(${ts_target} DEPENDS ${ts_file})
+		# Preserve upstream behavior: generate each QM file from its matching TS file.
+		add_custom_command(OUTPUT ${qm_file}
+			COMMAND Qt${QT_MAJOR_VERSION}::lrelease ${ts_file} -qm ${qm_file}
+			DEPENDS ${ts_file})
+		add_custom_target(${qm_target} DEPENDS ${qm_file})
+
+		list(APPEND qm_targets "${qm_target}")
+
+		install(FILES ${qm_file} DESTINATION ${VEYON_INSTALL_DATA_DIR}/translations)
+	endforeach()
+
+	add_custom_target("${name}-translations" ALL DEPENDS "${qm_targets}")
+
+endfunction()

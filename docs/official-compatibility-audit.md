@@ -93,3 +93,24 @@ compatibility build now passes `-Wno-error=old-style-definition` through
 that C warning; the build retains `-Werror` for all other diagnostics and
 does not edit upstream UltraVNC source. The next complete build must validate
 the change. Defender scanning and packaging remain mandatory.
+
+
+## Windows packaging shell correction (2026-12-26)
+
+Official compatibility run #8 completed all 394 compile/link steps, including the
+four add-on DLLs and translations. The C and C++ UltraVNC diagnostics were warnings
+after the narrowly-scoped `-Wno-error` options took effect. The failure occurred
+after compilation: upstream `cmake/modules/WindowsInstaller.cmake` defines
+`windows-binaries` as many Unix shell commands (`rm`, `mkdir -p`, `cp`,
+`find -exec`, `mv`, `todos`) chained into one custom command. Under the
+Windows Ninja generator this command was dispatched through `cmd.exe`, which
+ended with `The syntax of the command is incorrect.`
+
+The compatibility build no longer calls that upstream custom target. It builds
+the normal Ninja default targets, then invokes a dedicated MSYS2 Bash packaging
+helper (`.ci/windows/package-official-veyon.sh`) which stages the same upstream
+Windows runtime layout and invokes the generated NSIS script with `makensis`.
+The original upstream Veyon source tree is not edited apart from the existing
+build-only translation-helper overlay. The next run must prove that DLL staging,
+NSIS installer creation, Defender scanning and ZIP/manifest packaging all pass.
+No installer or package is considered produced until that run succeeds.

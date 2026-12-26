@@ -61,8 +61,18 @@ cmake -S "$BASEDIR" -B "$BUILDDIR" \
   -DCMAKE_C_FLAGS=-Wno-error=old-style-definition \
   -DCMAKE_CXX_FLAGS=-Wno-error=unused-but-set-variable
 
-# Use the official Veyon 4.11.7 Windows packaging target.
-ninja -C "$BUILDDIR" windows-binaries
+# Build the normal default target with Ninja. Do not invoke the upstream
+# "windows-binaries" custom target: it combines Bash/MSYS commands (cp/find/rm)
+# into a Windows cmd.exe command line and fails with "The syntax of the command
+# is incorrect." Stage the official binary layout and NSIS installer from Bash.
+ninja -C "$BUILDDIR"
+
+PACKAGE_SCRIPT="$BASEDIR/../veyon-plus-source/.ci/windows/package-official-veyon.sh"
+if [[ ! -s "$PACKAGE_SCRIPT" ]]; then
+  echo "Official Windows package helper is missing: $PACKAGE_SCRIPT" >&2
+  exit 2
+fi
+bash "$PACKAGE_SCRIPT" "$BASEDIR" "$BUILDDIR"
 
 PLUGIN_ARTIFACT_DIR="$ARTIFACT_ROOT/veyon-plus-plugin-dlls"
 rm -rf "$PLUGIN_ARTIFACT_DIR"
@@ -77,9 +87,13 @@ for plugin in webcam classroomchat studentconnect demo; do
   cp "$plugin_dll" "$PLUGIN_ARTIFACT_DIR/$plugin.dll"
 done
 
-if ! compgen -G "$BUILDDIR/veyon-*win*" >/dev/null; then
-  echo "Official Veyon Windows x64 installer/package was not produced." >&2
+shopt -s nullglob
+installers=( "$BUILDDIR"/veyon-*win*-setup.exe )
+shopt -u nullglob
+if (( ${#installers[@]} == 0 )); then
+  echo "Official Veyon Windows x64 setup installer was not produced." >&2
   exit 1
 fi
-cp "$BUILDDIR"/veyon-*win* "$ARTIFACT_ROOT"/
-echo "Official Veyon 4.11.7 plugin build completed."
+cp "${installers[@]}" "$ARTIFACT_ROOT/"
+
+echo "Official Veyon 4.11.7 add-on build and Bash-based Windows package staging completed."

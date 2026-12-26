@@ -48,3 +48,21 @@ A manual-only workflow, `.github/workflows/official-compatibility.yml`, checks o
 ## File-transfer requirements checked
 
 The Classroom Chat attachment implementation in this branch declares a 2 GiB maximum in both sender and receiver and exposes Adobe-related file filters (including PSD/PSB, AI/AIT/EPS, INDD/INDT/IDML, PRPROJ/AEP/AEPX and PDF). The official-source compatibility package includes this Classroom Chat plugin. The native `plugins/filetransfer` directory has the same file set as official Veyon 4.11.7; the principal transfer/controller/worker sources checked against upstream were identical. The package does not replace the native FileTransfer plugin.
+
+
+## Windows translation generation fix (2026-12-26)
+
+The first two official-source build attempts failed while generating upstream
+`translations/*.ts`, even though the MSYS2 `lupdate` and `lrelease` preflight
+checks passed. Inspection of upstream `translations/CMakeLists.txt` and
+`cmake/modules/CreateTranslations.cmake` showed that the upstream helper puts
+all 558 C++/header/UI/QML source paths into a single `lupdate` command. The
+expanded command is approximately 88,000 characters, which exceeds the Windows
+`cmd.exe` command-line limit when Ninja invokes the generated batch file.
+
+The compatibility workflow now overlays a build-only copy of
+`CreateTranslations.cmake` which writes the same source paths to a line-based
+list file and invokes Qt `lupdate` with its documented `@list-file` syntax.
+The translation-generation targets and `lrelease` steps remain enabled; this
+does not alter Veyon's runtime source code or disable translations. This fix
+must be validated by a new Windows build before compatibility can be claimed.

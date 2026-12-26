@@ -759,7 +759,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 	{
 		return false;
 	}
-	if ((messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
+	if (messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr)
 	{
 		return true;
 	}
@@ -872,7 +872,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 	{
 		if (it->ioDevice() == nullptr || it->connection() == nullptr ||
-			(it->ioDevice() == nullptr || it->connection() == nullptr))
+			it->ioDevice() == nullptr || it->connection() == nullptr)
 		{
 			it = m_masterContexts.erase(it);
 			continue;
@@ -886,15 +886,14 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 void StudentConnectFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
 															const MessageContext& messageContext)
 {
-	if (messageContext.ioDevice() == nullptr ||
-		(messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
+	if (messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr)
 	{
 		return;
 	}
 	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 	{
 		if (it->ioDevice() == nullptr || it->connection() == nullptr ||
-			(it->ioDevice() == nullptr || it->connection() == nullptr))
+			it->ioDevice() == nullptr || it->connection() == nullptr)
 		{
 			it = m_masterContexts.erase(it);
 		}

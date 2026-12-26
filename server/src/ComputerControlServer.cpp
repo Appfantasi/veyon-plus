@@ -94,7 +94,9 @@ bool ComputerControlServer::handleFeatureMessage(ComputerControlClient* client)
 	const MessageContext context{socket, client};
 	if (isMessageContextAuthorized(context) == false)
 	{
-		vWarning() << "ignoring feature message from unauthenticated or unauthorized connection";
+		vWarning() << "closing feature channel for unauthenticated or unauthorized connection";
+		client->proxyClientSocket()->close();
+		client->vncServerSocket()->close();
 		return false;
 	}
 

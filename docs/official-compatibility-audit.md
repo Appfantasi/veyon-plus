@@ -13,14 +13,23 @@ This branch is an isolated compatibility track. It must not change existing Veyo
 - Because the added method is virtual, compiling these plugins against the fork and loading them into the official binary is unsafe: the interface ABI/vtable layout differs.
 - Webcam does not call the added authorization method in the inspected implementation, but still requires a full dependency/API and runtime compatibility review.
 
-## Required implementation work
+## Implemented: ABI-safe message authorization
 
-1. Keep all work on this branch and base the compatibility target on the official Veyon 4.11.7 source/API.
-2. Remove plugin dependencies on fork-only virtual methods without weakening authentication or access-control checks.
-3. Review every plugin's CMake linkage, exported symbols, Qt/Veyon dependencies, worker protocol, and runtime file requirements.
-4. Build against the exact official Veyon 4.11.7 toolchain and verify plugin loading on an unmodified official installation.
-5. Test teacher/student communication and authorization boundaries before declaring any plugin compatible.
+- Restored `core/src/VeyonServerInterface.h` to the exact official Veyon 4.11.7 header, removing the fork-only virtual method.
+- Moved the authorization predicate into a private, non-virtual `ComputerControlServer` helper. This does not add a slot to the public `VeyonServerInterface` vtable.
+- The server now checks the exact client/socket pair and requires protocol state `Running`, successful authentication, and successful access control before dispatching a feature message.
+- Replies, asynchronous feature notifications, and framebuffer update interval changes are revalidated in the server. Invalid feature channels are closed fail-closed.
+- Classroom Chat and Student Connect no longer call the fork-only virtual method. Their stored contexts are checked for object lifetime; the server remains the authority for whether a socket may be used.
+- This branch's current baseline contains Classroom Chat, Student Connect, Demo, Webcam, and native FileTransfer. Internet Control and USB Storage Control are developed on separate branches and still need to be ported/reviewed independently.
+
+## Remaining implementation and verification
+
+1. Compare all plugin-facing Veyon headers and symbols with official tag `v4.11.7`, not only `VeyonServerInterface`.
+2. Review every included plugin's CMake linkage, exported symbols, Qt/Veyon dependencies, worker protocol, and runtime file requirements.
+3. Build against the exact official Veyon 4.11.7 toolchain and verify plugin loading on an unmodified official installation.
+4. Test teacher/student communication, revocation of access, stale connection handling, asynchronous replies, and authorization boundaries.
+5. Port Internet Control and USB Storage Control on their own branches after the shared server-side design is validated.
 
 ## Status
 
-Audit/branch initialization only. No plugin has yet been certified or modified for official compatibility. No build or installer has been produced by this branch.
+Phase 1 (ABI-safe authorization refactor) is committed. No CI build, installer, or runtime compatibility test has been produced by this branch. No plugin is certified as compatible yet.

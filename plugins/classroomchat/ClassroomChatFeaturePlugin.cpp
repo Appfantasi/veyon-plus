@@ -3676,7 +3676,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 
 	// The server dispatches feature messages only for authenticated and access-controlled
 	// VNC sessions; the reply path revalidates the context before writing to its socket.
-	if ((messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
+	if (messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr)
 	{
 		return true;
 	}
@@ -3686,7 +3686,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	// Remove stale contexts before accepting additional work.
 	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
 	{
-		if ((it.value().ioDevice() == nullptr || it.value().connection() == nullptr))
+		if (it.value().ioDevice() == nullptr || it.value().connection() == nullptr)
 		{
 			m_conversationMessageTimes.remove(it.key());
 			m_suspendedConversations.remove(it.key());
@@ -3702,7 +3702,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessage(VeyonServerInterface& serv
 	// its stale reply context; the worker's queued administrative command remains intact.
 	for (auto it = m_pendingAdministrationContexts.begin(); it != m_pendingAdministrationContexts.end();)
 	{
-		if ((it.value().ioDevice() == nullptr || it.value().connection() == nullptr))
+		if (it.value().ioDevice() == nullptr || it.value().connection() == nullptr)
 			it = m_pendingAdministrationContexts.erase(it);
 		else
 			++it;
@@ -4186,7 +4186,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 		const auto requestId = message.argument(Argument::RequestId).toUuid();
 		auto context = m_pendingAdministrationContexts.find(requestId);
 		if (requestId.isNull() || context == m_pendingAdministrationContexts.end()) return true;
-		if ((context->ioDevice() != nullptr && context->connection() != nullptr))
+		if (context->ioDevice() != nullptr && context->connection() != nullptr)
 			server.sendFeatureMessageReply(context.value(), FeatureMessage{m_chatFeature.uid(), Command::AdministrationReceipt}
 				.addArgument(Argument::Status, QStringLiteral("APPLIED:%1").arg(message.argument(Argument::Status).toInt())));
 		m_pendingAdministrationContexts.erase(context);
@@ -4266,7 +4266,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
-			if ((it->ioDevice() == nullptr || it->connection() == nullptr))
+			if (it->ioDevice() == nullptr || it->connection() == nullptr)
 			{
 				it = m_masterContexts.erase(it);
 				continue;
@@ -4357,7 +4357,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 
 	for (auto it = m_conversationContexts.begin(); it != m_conversationContexts.end();)
 	{
-		if ((it.value().ioDevice() == nullptr || it.value().connection() == nullptr))
+		if (it.value().ioDevice() == nullptr || it.value().connection() == nullptr)
 		{
 			m_conversationMessageTimes.remove(it.key());
 			m_suspendedConversations.remove(it.key());
@@ -4458,8 +4458,7 @@ bool ClassroomChatFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInter
 void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& server,
 													  const MessageContext& messageContext)
 {
-	if (messageContext.ioDevice() == nullptr ||
-		(messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr))
+	if (messageContext.ioDevice() == nullptr || messageContext.connection() == nullptr)
 	{
 		return;
 	}
@@ -4468,7 +4467,7 @@ void ClassroomChatFeaturePlugin::sendAsyncFeatureMessages(VeyonServerInterface& 
 
 	for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 	{
-		if ((it->ioDevice() == nullptr || it->connection() == nullptr))
+		if (it->ioDevice() == nullptr || it->connection() == nullptr)
 		{
 			it = m_masterContexts.erase(it);
 		}

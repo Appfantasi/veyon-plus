@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <QTimer>
+
 #include "Feature.h"
 #include "FeatureProviderInterface.h"
 
@@ -76,4 +78,5 @@ private:
 	const Feature m_blockUsbFeature;
 	const Feature m_allowUsbFeature;
 	const FeatureList m_features;
+	QTimer m_enforcementTimer;
 };

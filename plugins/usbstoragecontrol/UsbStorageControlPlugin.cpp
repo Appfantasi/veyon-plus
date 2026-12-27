@@ -3,11 +3,11 @@
 #include "UsbStorageControlPlugin.h"
 
 #include <QDebug>
+#include <QTimer>
 
 #include "ComputerControlInterface.h"
 #include "FeatureWorkerManager.h"
 #include "UsbControl.h"
-#include "UsbPolicy.h"
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
 #include "VeyonWorkerInterface.h"
@@ -34,6 +34,16 @@ UsbStorageControlPlugin::UsbStorageControlPlugin(QObject* parent) :
 		QStringLiteral(":/usbstoragecontrol/usb-storage-allowed.xpm")),
 	m_features({m_blockUsbFeature, m_allowUsbFeature})
 {
+	m_enforcementTimer.setInterval(3000);
+	connect(&m_enforcementTimer, &QTimer::timeout, this, []() {
+#ifdef _WIN32
+		if (UsbControl::isBlockActive())
+		{
+			if (!UsbControl::blockPresentUsbStorage())
+				qWarning() << "USB Storage Control: periodic enforcement completed with errors";
+		}
+#endif
+	});
 }
 
 const FeatureList& UsbStorageControlPlugin::featureList() const
@@ -54,7 +64,6 @@ bool UsbStorageControlPlugin::controlFeature(
 	const ComputerControlInterfaceList& computerControlInterfaces)
 {
 	Q_UNUSED(arguments)
-
 	if (operation != Operation::Start || !isUsbFeature(featureUid))
 		return false;
 
@@ -69,9 +78,7 @@ bool UsbStorageControlPlugin::startFeature(
 	const ComputerControlInterfaceList& computerControlInterfaces)
 {
 	Q_UNUSED(master)
-
-	return controlFeature(
-		feature.uid(), Operation::Start, {}, computerControlInterfaces);
+	return controlFeature(feature.uid(), Operation::Start, {}, computerControlInterfaces);
 }
 
 bool UsbStorageControlPlugin::handleFeatureMessage(
@@ -97,7 +104,6 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 	const FeatureMessage& message)
 {
 	Q_UNUSED(worker)
-
 	if (!isUsbFeature(message.featureUid()))
 		return false;
 
@@ -105,19 +111,25 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 	const bool block = message.featureUid() ==
 			Feature::Uid("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9b102");
 
-	const bool policyOk = UsbPolicy::apply(block);
-	const bool pnpOk = UsbControl::apply(block);
-
-	if (policyOk && pnpOk)
+	if (block)
 	{
-		qInfo() << "USB Storage Control:" << (block ? "USB storage blocked" : "USB storage allowed");
+		const bool ok = UsbControl::apply(true);
+		if (ok)
+			qInfo() << "USB Storage Control: blocking enabled";
+		else
+			qWarning() << "USB Storage Control: initial block scan reported errors";
+		if (!m_enforcementTimer.isActive())
+			m_enforcementTimer.start();
 	}
 	else
 	{
-		qWarning() << "USB Storage Control: operation completed with errors."
-				   << "policyOk=" << policyOk << "pnpOk=" << pnpOk;
+		m_enforcementTimer.stop();
+		const bool ok = UsbControl::apply(false);
+		if (ok)
+			qInfo() << "USB Storage Control: blocking disabled and owned devices restored";
+		else
+			qWarning() << "USB Storage Control: restore completed with errors; owned IDs retained for retry";
 	}
-
 	return true;
 #else
 	qWarning() << "USB Storage Control is only supported on Windows.";

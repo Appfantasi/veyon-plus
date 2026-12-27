@@ -83,7 +83,7 @@ inline QString getDeviceInstanceId(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceIn
 		return {};
 	}
 
-	std::vector<wchar_t> buffer(requiredSize, L'\\0');
+	std::vector<wchar_t> buffer(requiredSize, L'\0');
 	if (!SetupDiGetDeviceInstanceIdW(deviceSet, &deviceInfo, buffer.data(), requiredSize, nullptr))
 	{
 		qWarning() << "USB Storage Control: cannot read device instance ID:" << GetLastError();

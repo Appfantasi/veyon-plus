@@ -98,8 +98,7 @@ inline QString getDeviceService(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
 	DWORD propertyType = 0;
 	SetupDiGetDeviceRegistryPropertyW(
 		deviceSet, &deviceInfo, SPDRP_SERVICE, &propertyType, nullptr, 0, &requiredSize);
-	if (requiredSize == 0 || GetLastError() != ERROR_INSUFFICIENT_BUFFER ||
-		propertyType != REG_SZ)
+	if (requiredSize == 0 || GetLastError() != ERROR_INSUFFICIENT_BUFFER)
 	{
 		return {};
 	}
@@ -107,7 +106,7 @@ inline QString getDeviceService(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo)
 	std::vector<BYTE> buffer(requiredSize + sizeof(wchar_t), 0);
 	if (!SetupDiGetDeviceRegistryPropertyW(
 			deviceSet, &deviceInfo, SPDRP_SERVICE, &propertyType,
-			buffer.data(), static_cast<DWORD>(buffer.size()), nullptr))
+			buffer.data(), static_cast<DWORD>(buffer.size()), nullptr) || propertyType != REG_SZ)
 	{
 		qWarning() << "USB Storage Control: cannot read device service:" << GetLastError();
 		return {};

@@ -36,4 +36,5 @@ static const char * blocked_usb_xpm[] = {
 "          ............     .    ",
 "            ........            ",
 "                                "
+"                                "
 };

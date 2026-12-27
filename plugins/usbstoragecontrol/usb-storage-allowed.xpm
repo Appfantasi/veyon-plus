@@ -37,4 +37,5 @@ static const char * allowed_usb_xpm[] = {
 "          ..........@. @        ",
 "            ........            ",
 "                                "
+"                                "
 };

@@ -22,7 +22,7 @@ UsbStorageControlPlugin::UsbStorageControlPlugin(QObject* parent) :
 		tr("Blocca USB"),
 		{},
 		tr("Blocca i dispositivi di archiviazione USB sui computer selezionati."),
-		QStringLiteral(":/usbstoragecontrol/usb-storage.xpm")),
+		QStringLiteral(":/usbstoragecontrol/usb-storage-blocked.xpm")),
 	m_allowUsbFeature(
 		QStringLiteral("UsbStorageAllow"),
 		Feature::Flag::Action | Feature::Flag::AllComponents,
@@ -31,7 +31,7 @@ UsbStorageControlPlugin::UsbStorageControlPlugin(QObject* parent) :
 		tr("Consenti USB"),
 		{},
 		tr("Consente nuovamente l'uso dei dispositivi di archiviazione USB sui computer selezionati."),
-		QStringLiteral(":/usbstoragecontrol/usb-storage.xpm")),
+		QStringLiteral(":/usbstoragecontrol/usb-storage-allowed.xpm")),
 	m_features({m_blockUsbFeature, m_allowUsbFeature})
 {
 }
@@ -82,14 +82,12 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 	if (!isUsbFeature(message.featureUid()))
 		return false;
 
-	// Reject feature requests that do not originate from an authorized client.
 	if (!server.isMessageContextAuthorized(messageContext))
 	{
 		qWarning() << "USB Storage Control: rejected unauthorised feature request";
 		return true;
 	}
 
-	// This starts the managed system Worker when required. It runs with SYSTEM privileges.
 	server.featureWorkerManager().sendMessageToManagedSystemWorker(message);
 	return true;
 }
@@ -107,7 +105,6 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 	const bool block = message.featureUid() ==
 			Feature::Uid("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9b102");
 
-	// Apply both layers even if one reports an error, so the logs identify all failures.
 	const bool policyOk = UsbPolicy::apply(block);
 	const bool pnpOk = UsbControl::apply(block);
 

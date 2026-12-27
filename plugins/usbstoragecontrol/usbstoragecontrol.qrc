@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/usbstoragecontrol">
-        <file>usb-storage.xpm</file>
+        <file>usb-storage-blocked.xpm</file>
+        <file>usb-storage-allowed.xpm</file>
     </qresource>
 </RCC>

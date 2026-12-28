@@ -4,6 +4,9 @@
 
 #include <QDebug>
 #include <QTimer>
+#include <QToolButton>
+#include <QAction>
+#include <QWidget>
 
 #include "ComputerControlInterface.h"
 #include "FeatureWorkerManager.h"
@@ -77,8 +80,63 @@ bool UsbStorageControlPlugin::startFeature(
 	const Feature& feature,
 	const ComputerControlInterfaceList& computerControlInterfaces)
 {
-	Q_UNUSED(master)
-	return controlFeature(feature.uid(), Operation::Start, {}, computerControlInterfaces);
+	const bool isBlock = feature.uid() ==
+			Feature::Uid("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9b102");
+	const bool isAllow = feature.uid() ==
+			Feature::Uid("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9b103");
+	if (!isBlock && !isAllow)
+		return false;
+
+	const bool sent = controlFeature(feature.uid(), Operation::Start, {}, computerControlInterfaces);
+	if (!sent)
+		return false;
+
+	// Highlight the last USB command in the teacher's toolbar. Keep the
+	// original stylesheet so the inactive button returns to its native look.
+	if (QWidget* window = master.mainWindow())
+	{
+		const auto buttons = window->findChildren<QToolButton*>();
+		for (QToolButton* button : buttons)
+		{
+			QString description = button->text() + QLatin1Char(' ') +
+					button->toolTip() + QLatin1Char(' ') + button->accessibleName();
+			if (QAction* action = button->defaultAction())
+				description += QLatin1Char(' ') + action->text() +
+						QLatin1Char(' ') + action->toolTip();
+
+			const bool isBlockButton =
+					description.contains(QStringLiteral("Blocca USB"), Qt::CaseInsensitive) ||
+					description.contains(QStringLiteral("Disattiva USB"), Qt::CaseInsensitive) ||
+					description.contains(QStringLiteral("Block USB"), Qt::CaseInsensitive) ||
+					description.contains(QStringLiteral("Disable USB"), Qt::CaseInsensitive);
+			const bool isAllowButton =
+					description.contains(QStringLiteral("Consenti USB"), Qt::CaseInsensitive) ||
+					description.contains(QStringLiteral("Attiva USB"), Qt::CaseInsensitive) ||
+					description.contains(QStringLiteral("Allow USB"), Qt::CaseInsensitive) ||
+					description.contains(QStringLiteral("Enable USB"), Qt::CaseInsensitive);
+			if (!isBlockButton && !isAllowButton)
+				continue;
+
+			const char originalStyleProperty[] = "usbStorageOriginalStyleSheet";
+			if (!button->property(originalStyleProperty).isValid())
+				button->setProperty(originalStyleProperty, button->styleSheet());
+
+			if ((isBlock && isBlockButton) || (isAllow && isAllowButton))
+			{
+				button->setStyleSheet(QStringLiteral(
+					"QToolButton { background-color: #c9eaff; "
+					"border: 1px solid #78bfe6; border-radius: 4px; }"));
+				button->setProperty("usbStorageLastCommand", true);
+			}
+			else
+			{
+				button->setStyleSheet(button->property(originalStyleProperty).toString());
+				button->setProperty("usbStorageLastCommand", false);
+			}
+		}
+	}
+
+	return true;
 }
 
 bool UsbStorageControlPlugin::handleFeatureMessage(

@@ -629,38 +629,82 @@ void StudentConnectFeaturePlugin::applySelectedGroup()
 		setStatus(tr("Seleziona prima un gruppo."));
 		return;
 	}
+
 	const auto previousAllowed = m_allowedPairs;
 	const auto previousBlocked = m_blockedPairs;
+	const auto previousEnabled = m_enabledStudents;
 	const auto members = m_groups.value(m_groupSelector->currentText());
-	int granted = 0;
-	for (const auto& sender : members)
+
+	// Applying a group is an explicit teacher authorization: enable every
+	// current group member as an individual Student Connect participant.
+	QSet<QString> activeMembers;
+	for (const auto& member : members)
 	{
-		if (m_enabledStudents.contains(sender) == false)
+		if (m_computerDisplayNames.contains(member) == false)
 		{
 			continue;
 		}
-		for (const auto& recipient : members)
+		activeMembers.insert(member);
+		m_enabledStudents.insert(member);
+	}
+
+	if (activeMembers.size() < 2)
+	{
+		m_enabledStudents = previousEnabled;
+		setStatus(tr("Il gruppo deve contenere almeno due PC presenti nel registro docente."));
+		return;
+	}
+
+	// A group grant is always mutual. Remove any older one-way block for
+	// each member pair and write both directed permissions explicitly.
+	int grantedDirections = 0;
+	const auto orderedMembers = sortedValues(activeMembers);
+	for (int first = 0; first < orderedMembers.size(); ++first)
+	{
+		for (int second = first + 1; second < orderedMembers.size(); ++second)
 		{
-			if (sender != recipient && m_enabledStudents.contains(recipient))
+			const auto& left = orderedMembers.at(first);
+			const auto& right = orderedMembers.at(second);
+			const auto leftToRight = pairKey(left, right);
+			const auto rightToLeft = pairKey(right, left);
+
+			m_blockedPairs.remove(leftToRight);
+			m_blockedPairs.remove(rightToLeft);
+
+			if (m_allowedPairs.contains(leftToRight) == false)
 			{
-				const auto key = pairKey(sender, recipient);
-				if (m_blockedPairs.contains(key) == false && !m_allowedPairs.contains(key))
-				{
-					m_allowedPairs.insert(key);
-					++granted;
-				}
+				m_allowedPairs.insert(leftToRight);
+				++grantedDirections;
+			}
+			if (m_allowedPairs.contains(rightToLeft) == false)
+			{
+				m_allowedPairs.insert(rightToLeft);
+				++grantedDirections;
 			}
 		}
 	}
+
 	if (!persistMasterPolicy())
 	{
 		m_allowedPairs = previousAllowed;
 		m_blockedPairs = previousBlocked;
-		setStatus(tr("Errore: impossibile salvare le autorizzazioni del gruppo."));
+		m_enabledStudents = previousEnabled;
+		setStatus(tr("Errore: impossibile salvare le abilitazioni e le autorizzazioni del gruppo."));
+		refreshMasterView();
 		return;
 	}
+
 	syncAllPolicies();
-	setStatus(tr("Autorizzazioni del gruppo aggiornate. Nuovi collegamenti consentiti: %1.").arg(granted));
+	refreshMasterView();
+	if (m_masterGlobalEnabled)
+	{
+		setStatus(tr("Gruppo autorizzato in entrambe le direzioni. Membri abilitati: %1; direzioni autorizzate: %2.")
+					  .arg(activeMembers.size()).arg(grantedDirections));
+	}
+	else
+	{
+		setStatus(tr("Gruppo autorizzato in entrambe le direzioni e membri abilitati. Per attivare la chat, abilita Student Connect globalmente."));
+	}
 }
 
 void StudentConnectFeaturePlugin::deleteSelectedGroup()

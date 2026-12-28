@@ -1097,8 +1097,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 		const auto sender = canonicalName(message.argument(Argument::Sender).toString());
 		const auto text = boundedMessage(message.argument(Argument::Text).toString());
 		const auto messageId = message.argument(Argument::MessageId).toUuid();
-		if (m_serviceEnabled == false || sender.isEmpty() ||
-			m_serviceAllowedSenders.contains(sender) == false || text.isEmpty() || messageId.isNull())
+		if (m_serviceEnabled == false || sender.isEmpty() || text.isEmpty() || messageId.isNull())
 		{
 			return true;
 		}

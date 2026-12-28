@@ -129,6 +129,7 @@ private:
 	VeyonWorkerInterface* m_worker{nullptr};
 	bool m_studentEnabled{false};
 	QSet<QString> m_studentAllowedRecipients;
+	QMap<QString, QString> m_studentRecipientDisplayNames;
 	QSet<QString> m_studentAllowedSenders;
 
 	bool m_serviceEnabled{false};

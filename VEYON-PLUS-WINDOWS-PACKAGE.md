@@ -1,11 +1,17 @@
 # Veyon Plus - Windows x64 package
 
-Windows x64 CI creates a consolidated package containing the Veyon Plus
-installer and the standalone Webcam, Classroom Chat and native Demo plugins.
-It also includes the Microsoft Defender scan report and SHA-256 manifest.
+Il pacchetto Windows x64 comprende l'installer Veyon Plus e i plugin aggiuntivi compilati per la stessa versione e toolchain:
 
-See [Windows code signing and package verification](.signpath/README.md) for
-SignPath setup, signing conditions and verification.
+- **Classroom Chat**: chat docente-studente, comandi globali, cronologia persistente e allegati bidirezionali fino a 2 GiB per file, inclusi i formati Adobe supportati.
+- **Student Connect**: messaggistica separata tra studenti, con autorizzazioni e gestione di coppie e gruppi controllate dal docente.
+- **USB Storage Control**: blocco/consenso delle memorie USB; le tavolette grafiche e le periferiche HID devono restare utilizzabili.
+- **Webcam**: plugin webcam Veyon Plus.
+- **Demo con audio**: trasmissione Demo con audio di sistema.
 
-The upstream Veyon project and its original GPLv2 license remain acknowledged;
-see [COPYING](COPYING).
+Il plugin nativo **File Transfer** di Veyon resta incluso nell'installer. I plugin aggiuntivi vengono inoltre raccolti nella cartella `veyon-plus-plugin-dlls` dell'artefatto CI.
+
+La pipeline deve eseguire Microsoft Defender su installer e DLL, generare il report antivirus e il manifest SHA-256. Se SignPath non è configurato, il pacchetto viene pubblicato come **UNSIGNED** e non deve essere presentato come firmato.
+
+La compilazione CI e la scansione antivirus non sostituiscono i test funzionali sui PC docente e studente.
+
+Veyon e le sue componenti originali restano soggetti alla licenza GPLv2; vedere [COPYING](COPYING).

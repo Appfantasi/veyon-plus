@@ -226,6 +226,10 @@ Section "Interception driver" SEC_INTERCEPTION
 ${INSTALL_TYPE}
 SetOutPath "$INSTDIR\interception"
 File "interception\\*"
+IfFileExists "$INSTDIR\interception\install-interception.exe" interception_installer_present
+MessageBox MB_OK|MB_ICONSTOP "Il pacchetto non contiene install-interception.exe. Interception non può essere installato."
+Abort
+interception_installer_present:
 SectionEnd
 
 Function RunConfigurator
@@ -287,7 +291,11 @@ ${INSTALL_TYPE}
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Service/SoftwareSASEnabled 0'
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Network/FirewallExceptionEnabled 0'
 ExecWait '"$INSTDIR\veyon-wcli.exe" service unregister'
+IfFileExists "$INSTDIR\interception\install-interception.exe" un_interception_installer_present
+Goto un_interception_installer_missing
+un_interception_installer_present:
 ExecWait '"$INSTDIR\interception\install-interception.exe" /uninstall'
+un_interception_installer_missing:
 # make sure the service is stopped and all file handles are released
 Sleep 2000
 

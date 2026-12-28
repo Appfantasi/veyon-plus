@@ -360,61 +360,17 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	layout->addWidget(new QLabel(
 		tr("Modalità di prova: tutti gli studenti presenti nel registro possono vedere e contattare tutti gli altri."), dialog));
 
-	auto* globalLayout = new QHBoxLayout;
-	m_globalStatus = new QLabel(dialog);
-	auto* enableAllButton = new QPushButton(tr("Abilita Student Connect per tutti"), dialog);
-	auto* disableAllButton = new QPushButton(tr("Disabilita Student Connect per tutti"), dialog);
-	globalLayout->addWidget(m_globalStatus, 1);
-	globalLayout->addWidget(enableAllButton);
-	globalLayout->addWidget(disableAllButton);
-	layout->addLayout(globalLayout);
+	m_globalStatus = new QLabel(tr("Chat libera attiva: tutti gli studenti possono contattarsi."), dialog);
+	layout->addWidget(m_globalStatus);
 
 	m_masterRoster = new QListWidget(dialog);
 	m_masterRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_masterRoster->setMinimumHeight(150);
 	layout->addWidget(m_masterRoster);
 
-	auto pairLayout = new QHBoxLayout;
-	m_senderSelector = new QComboBox(dialog);
-	m_recipientSelector = new QComboBox(dialog);
-	m_senderSelector->setMinimumWidth(140);
-	m_recipientSelector->setMinimumWidth(140);
-	pairLayout->addWidget(new QLabel(tr("Mittente:"), dialog));
-	pairLayout->addWidget(m_senderSelector, 1);
-	pairLayout->addWidget(new QLabel(tr("Destinatario:"), dialog));
-	pairLayout->addWidget(m_recipientSelector, 1);
-	layout->addLayout(pairLayout);
-	m_senderSelector->hide();
-	m_recipientSelector->hide();
 
-	auto pairButtons = new QHBoxLayout;
-	auto allowPairButton = new QPushButton(tr("Autorizza coppia"), dialog);
-	auto blockPairButton = new QPushButton(tr("Blocca direzione"), dialog);
-	auto revokePairButton = new QPushButton(tr("Revoca autorizzazione"), dialog);
-	pairButtons->addWidget(allowPairButton);
-	pairButtons->addWidget(blockPairButton);
-	pairButtons->addWidget(revokePairButton);
-	layout->addLayout(pairButtons);
-	allowPairButton->hide();
-	blockPairButton->hide();
-	revokePairButton->hide();
 
-	auto groupLayout = new QHBoxLayout;
-	m_groupSelector = new QComboBox(dialog);
-	auto saveGroupButton = new QPushButton(tr("Salva gruppo dalla selezione"), dialog);
-	auto applyGroupButton = new QPushButton(tr("Autorizza comunicazione nel gruppo"), dialog);
-	auto deleteGroupButton = new QPushButton(tr("Elimina gruppo"), dialog);
-	groupLayout->addWidget(m_groupSelector, 1);
-	groupLayout->addWidget(saveGroupButton);
-	groupLayout->addWidget(applyGroupButton);
-	groupLayout->addWidget(deleteGroupButton);
-	layout->addLayout(groupLayout);
-	m_groupSelector->hide();
-	saveGroupButton->hide();
-	applyGroupButton->hide();
-	deleteGroupButton->hide();
-
-	m_masterStatus = new QLabel(tr("Le autorizzazioni non sono ancora state concesse."), dialog);
+		m_masterStatus = new QLabel(tr("Chat libera attiva: nessuna autorizzazione individuale o di gruppo è richiesta."), dialog);
 	m_masterStatus->setWordWrap(true);
 	layout->addWidget(m_masterStatus);
 
@@ -433,46 +389,6 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 
 	m_masterDialog = dialog;
 
-	connect(m_masterRoster, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
-		if (item == nullptr)
-		{
-			return;
-		}
-		const auto name = canonicalName(item->data(Qt::UserRole).toString());
-		if (name.isEmpty())
-		{
-			return;
-		}
-		const auto previous = m_enabledStudents;
-		if (item->checkState() == Qt::Checked)
-		{
-			m_enabledStudents.insert(name);
-		}
-		else
-		{
-			m_enabledStudents.remove(name);
-		}
-		if (!persistMasterPolicy())
-		{
-			m_enabledStudents = previous;
-			setStatus(tr("Errore: impossibile salvare le abilitazioni."));
-			refreshMasterView();
-			return;
-		}
-		setStatus(tr("Elenco aggiornato. In modalità di prova tutti gli studenti possono chattare tra loro."));
-		syncAllPolicies();
-		refreshMasterView();
-	});
-
-	connect(enableAllButton, &QPushButton::clicked, this, [this]() { setGlobalEnabled(true); });
-	connect(disableAllButton, &QPushButton::clicked, this, [this]() { setGlobalEnabled(false); });
-	connect(allowPairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(true, false); });
-	connect(blockPairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(false, true); });
-	connect(revokePairButton, &QPushButton::clicked, this, [this]() { updatePairPermission(false, false); });
-	connect(saveGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::saveSelectedGroup);
-	connect(applyGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::applySelectedGroup);
-	connect(deleteGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::deleteSelectedGroup);
-
 	refreshMasterView();
 	syncAllPolicies();
 	dialog->show();
@@ -487,9 +403,7 @@ void StudentConnectFeaturePlugin::refreshMasterView()
 
 	if (m_globalStatus)
 	{
-		m_globalStatus->setText(m_masterGlobalEnabled
-								? tr("Stato generale: ABILITATO")
-								: tr("Stato generale: DISABILITATO"));
+		m_globalStatus->setText(tr("Chat libera attiva: tutti gli studenti possono contattarsi."));
 	}
 	const QSignalBlocker blocker(m_masterRoster);
 	m_masterRoster->clear();
@@ -1434,43 +1348,11 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		const auto peers = sortedValues(m_studentVisiblePeers);
 		for (const auto& peer : peers)
 		{
-			const bool canSend = m_studentAllowedRecipients.contains(peer);
-			const bool canReceive = m_studentAllowedSenders.contains(peer);
-			const bool authorized = canSend;
-			auto displayName = m_studentPeerDisplayNames.value(peer, peer);
-			if (canSend && canReceive)
-			{
-				displayName += tr(" (reciproco)");
-			}
-			else if (canSend)
-			{
-				displayName += tr(" (solo invio)");
-			}
-			else if (canReceive)
-			{
-				displayName += tr(" (solo ricezione)");
-			}
-			else
-			{
-				displayName += tr(" (non autorizzato)");
-			}
-			auto* item = new QListWidgetItem(displayName, m_studentRoster);
+			auto* item = new QListWidgetItem(m_studentPeerDisplayNames.value(peer, peer), m_studentRoster);
 			item->setData(Qt::UserRole, peer);
-			if (authorized)
-			{
-				item->setFlags(item->flags() | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-				item->setToolTip(canReceive
-					? tr("Comunicazione reciproca autorizzata dal docente: puoi inviare e ricevere messaggi.")
-					: tr("Puoi inviare messaggi a questo PC, ma non è autorizzato a risponderti."));
-			}
-			else
-			{
-				item->setFlags(Qt::ItemFlags(Qt::ItemIsEnabled));
-				item->setToolTip(canReceive
-					? tr("Questo PC può inviarti messaggi, ma tu non sei autorizzato a rispondergli.")
-					: tr("Comunicazione non autorizzata dal docente in nessuna direzione."));
-			}
-			if (authorized && previousSelection.contains(peer))
+			item->setFlags(item->flags() | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+			item->setToolTip(tr("Chat libera: puoi inviare e ricevere messaggi da questo studente."));
+			if (previousSelection.contains(peer))
 			{
 				item->setSelected(true);
 			}
@@ -1493,7 +1375,7 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		}
 		else
 		{
-			m_studentStatus->setText(tr("Modalità di prova: tutti gli studenti possono chattare tra loro."));
+			m_studentStatus->setText(tr("Chat libera attiva: puoi contattare qualsiasi studente nell'elenco."));
 		}
 	}
 	if (m_studentSendButton)

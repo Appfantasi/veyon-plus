@@ -825,35 +825,45 @@ void StudentConnectFeaturePlugin::updatePairPermission(bool allow, bool block)
 	}
 
 	const auto previousAllowed = m_allowedPairs;
+	const auto previousIndividual = m_individualAllowedPairs;
+	const auto previousGroupAllowed = m_groupAllowedPairs;
 	const auto previousBlocked = m_blockedPairs;
 	const auto key = pairKey(sender, recipient);
 	if (allow)
 	{
 		m_blockedPairs.remove(key);
-		m_allowedPairs.insert(key);
+		m_individualAllowedPairs.insert(key);
 		setStatus(tr("Comunicazione autorizzata da %1 a %2.").arg(m_computerDisplayNames.value(sender), m_computerDisplayNames.value(recipient)));
 	}
 	else if (block)
 	{
-		m_allowedPairs.remove(key);
+		m_individualAllowedPairs.remove(key);
 		m_blockedPairs.insert(key);
-		setStatus(tr("Comunicazione bloccata tra %1 e %2.").arg(m_computerDisplayNames.value(sender), m_computerDisplayNames.value(recipient)));
+		setStatus(tr("Comunicazione bloccata da %1 a %2.").arg(m_computerDisplayNames.value(sender), m_computerDisplayNames.value(recipient)));
 	}
 	else
 	{
-		m_allowedPairs.remove(key);
+		m_individualAllowedPairs.remove(key);
+		for (auto it = m_groupAllowedPairs.begin(); it != m_groupAllowedPairs.end(); ++it)
+		{
+			it.value().remove(key);
+		}
 		m_blockedPairs.remove(key);
-		setStatus(tr("Autorizzazione revocata per la coppia selezionata."));
+		setStatus(tr("Autorizzazione revocata per la direzione selezionata."));
 	}
+	rebuildAllowedPairsFromSources();
 
 	if (!persistMasterPolicy())
 	{
 		m_allowedPairs = previousAllowed;
+		m_individualAllowedPairs = previousIndividual;
+		m_groupAllowedPairs = previousGroupAllowed;
 		m_blockedPairs = previousBlocked;
 		setStatus(tr("Errore: impossibile salvare la modifica alle autorizzazioni."));
 		return;
 	}
 	syncAllPolicies();
+	refreshMasterView();
 }
 
 void StudentConnectFeaturePlugin::handleStudentMessage(ComputerControlInterface::Pointer source,

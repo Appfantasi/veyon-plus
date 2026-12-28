@@ -161,6 +161,9 @@ private:
 	static constexpr int MaximumHelpRequestsPerWindow = 5;
 	static constexpr qint64 HelpRateWindowMs = 60000;
 
+	bool setMasterGlobalChatDisabled(bool disabled);
+	void sendGlobalClassChatStateToComputer(ComputerControlInterface* computerInterface, const QString& status);
+	void observeMasterComputerInterface(ComputerControlInterface* computerInterface);
 	void appendMasterMessage(const QString& computerName, const QString& sender, const QString& text,
 							 const QUuid& deliveryMessageId = QUuid{}, const QString& deliveryStatus = QString());
 	void updateMasterMessageDeliveryStatus(const QString& computerName, const QUuid& messageId,
@@ -248,9 +251,13 @@ private:
 	QSet<QUuid> m_masterAcceptedAttachmentTransfers;
 	QSet<QUuid> m_pendingStudentDeliveryReceipts;
 	ComputerControlInterfaceList m_masterComputerInterfaces;
+	ComputerControlInterfaceList m_masterAllComputerInterfaces;
+	QSet<ComputerControlInterface*> m_observedMasterComputerInterfaces;
 
 	QPointer<QDialog> m_studentDialog;
 	QPointer<QTextEdit> m_studentTranscript;
+	// Number of persisted student-history entries hidden by the view-only clear action.
+	int m_studentTranscriptHiddenHistoryEntries{0};
 	QPointer<QLineEdit> m_studentInput;
 	QPointer<QPushButton> m_studentSendButton;
 	QPointer<QPushButton> m_studentHelpButton;

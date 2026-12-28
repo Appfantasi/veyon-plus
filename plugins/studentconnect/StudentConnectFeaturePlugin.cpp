@@ -204,11 +204,24 @@ void StudentConnectFeaturePlugin::loadServicePolicy()
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
 	m_serviceEnabled = settings.value(QStringLiteral("studentConnect/service/enabled"), false).toBool();
 
+	const auto visiblePeers = settings.value(QStringLiteral("studentConnect/service/visiblePeers")).toStringList();
 	const auto recipients = settings.value(QStringLiteral("studentConnect/service/allowedRecipients")).toStringList();
 	const auto senders = settings.value(QStringLiteral("studentConnect/service/allowedSenders")).toStringList();
+	m_serviceVisiblePeers.clear();
 	m_serviceAllowedRecipients.clear();
 	m_serviceAllowedSenders.clear();
 
+	if (validNameList(visiblePeers))
+	{
+		for (const auto& name : visiblePeers)
+		{
+			m_serviceVisiblePeers.insert(canonicalName(name));
+		}
+	}
+	else
+	{
+		m_serviceEnabled = false;
+	}
 	if (validNameList(recipients))
 	{
 		for (const auto& name : recipients)
@@ -237,6 +250,7 @@ bool StudentConnectFeaturePlugin::persistServicePolicy()
 {
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
 	settings.setValue(QStringLiteral("studentConnect/service/enabled"), m_serviceEnabled);
+	settings.setValue(QStringLiteral("studentConnect/service/visiblePeers"), sortedValues(m_serviceVisiblePeers));
 	settings.setValue(QStringLiteral("studentConnect/service/allowedRecipients"), sortedValues(m_serviceAllowedRecipients));
 	settings.setValue(QStringLiteral("studentConnect/service/allowedSenders"), sortedValues(m_serviceAllowedSenders));
 	settings.sync();
@@ -358,6 +372,13 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	m_masterTranscript->setReadOnly(true);
 	m_masterTranscript->setMaximumHeight(120);
 	m_masterTranscript->setPlaceholderText(tr("Qui compariranno gli eventi di Student Connect."));
+	QSettings teacherMessageSettings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	const auto savedTeacherMessages =
+		teacherMessageSettings.value(QStringLiteral("studentConnect/master/teacherMessages")).toStringList();
+	for (const auto& savedMessage : savedTeacherMessages)
+	{
+		m_masterTranscript->append(savedMessage);
+	}
 	layout->addWidget(m_masterTranscript);
 
 	m_masterDialog = dialog;
@@ -477,6 +498,23 @@ void StudentConnectFeaturePlugin::refreshGroupSelector()
 	}
 }
 
+QStringList StudentConnectFeaturePlugin::visiblePeersFor(const QString& student) const
+{
+	QStringList result;
+	for (const auto& peer : m_enabledStudents)
+	{
+		if (peer != student)
+		{
+			result.append(m_computerDisplayNames.value(peer, peer));
+		}
+	}
+	// The teacher is a virtual endpoint on the authenticated Veyon Master
+	// connection, not a regular student computer in the Veyon roster.
+	result.append(QStringLiteral("__veyon_teacher__"));
+	result.sort(Qt::CaseInsensitive);
+	return result;
+}
+
 QStringList StudentConnectFeaturePlugin::allowedRecipientsFor(const QString& student) const
 {
 	QStringList result;
@@ -488,6 +526,9 @@ QStringList StudentConnectFeaturePlugin::allowedRecipientsFor(const QString& stu
 			result.append(m_computerDisplayNames.value(recipient, recipient));
 		}
 	}
+	// Every enabled student can contact the teacher; peer-to-peer contacts
+	// remain individually controlled by the directed pair permissions.
+	result.append(QStringLiteral("__veyon_teacher__"));
 	result.sort(Qt::CaseInsensitive);
 	return result;
 }
@@ -503,6 +544,9 @@ QStringList StudentConnectFeaturePlugin::allowedSendersFor(const QString& studen
 			result.append(m_computerDisplayNames.value(sender, sender));
 		}
 	}
+	// Allow the teacher endpoint as a sender as well, so the same policy
+	// can support teacher-to-student messages on this authenticated channel.
+	result.append(QStringLiteral("__veyon_teacher__"));
 	result.sort(Qt::CaseInsensitive);
 	return result;
 }
@@ -522,6 +566,7 @@ void StudentConnectFeaturePlugin::syncPolicyToComputer(const ComputerControlInte
 	computer->sendFeatureMessage(
 		FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 			.addArgument(Argument::Enabled, enabled)
+			.addArgument(Argument::VisiblePeers, enabled ? visiblePeersFor(key) : QStringList{})
 			.addArgument(Argument::AllowedRecipients, enabled ? allowedRecipientsFor(key) : QStringList{})
 			.addArgument(Argument::AllowedSenders, enabled ? allowedSendersFor(key) : QStringList{}));
 }
@@ -802,6 +847,28 @@ void StudentConnectFeaturePlugin::handleStudentMessage(ComputerControlInterface:
 	for (const auto& recipientName : recipients)
 	{
 		const auto recipient = canonicalName(recipientName);
+		if (recipient == QStringLiteral("__veyon_teacher__"))
+		{
+			const auto teacherLine = QStringLiteral("[%1] %2 → Docente: %3")
+				.arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")),
+					 source->computerName().toHtmlEscaped(), text.toHtmlEscaped());
+			QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+			auto teacherMessages = settings.value(QStringLiteral("studentConnect/master/teacherMessages")).toStringList();
+			teacherMessages.append(teacherLine);
+			while (teacherMessages.size() > 300)
+			{
+				teacherMessages.removeFirst();
+			}
+			settings.setValue(QStringLiteral("studentConnect/master/teacherMessages"), teacherMessages);
+			settings.sync();
+			if (m_masterTranscript)
+			{
+				m_masterTranscript->append(teacherLine);
+			}
+			++delivered;
+			continue;
+		}
+
 		const auto key = pairKey(sender, recipient);
 		if (recipient == sender || m_enabledStudents.contains(recipient) == false ||
 			m_allowedPairs.contains(key) == false || m_blockedPairs.contains(key) ||
@@ -867,19 +934,24 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 	const auto command = message.command<Command>();
 	if (command == Command::ApplyPolicy)
 	{
+		const auto visiblePeers = message.argument(Argument::VisiblePeers).toStringList();
 		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
 		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
 		if (!message.hasArgument(Argument::Enabled) ||
+			validNameList(visiblePeers) == false ||
 			validNameList(recipients) == false || validNameList(senders) == false)
 		{
 			return true;
 		}
 
 		const auto previousEnabled = m_serviceEnabled;
+		const auto previousVisiblePeers = m_serviceVisiblePeers;
 		const auto previousRecipients = m_serviceAllowedRecipients;
 		const auto previousSenders = m_serviceAllowedSenders;
 
 		m_serviceEnabled = message.argument(Argument::Enabled).toBool();
+		m_serviceVisiblePeers.clear();
+		for (const auto& name : visiblePeers) m_serviceVisiblePeers.insert(canonicalName(name));
 		m_serviceAllowedRecipients.clear();
 		m_serviceAllowedSenders.clear();
 		for (const auto& name : recipients) m_serviceAllowedRecipients.insert(canonicalName(name));
@@ -888,6 +960,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 		if (!persistServicePolicy())
 		{
 			m_serviceEnabled = previousEnabled;
+			m_serviceVisiblePeers = previousVisiblePeers;
 			m_serviceAllowedRecipients = previousRecipients;
 			m_serviceAllowedSenders = previousSenders;
 			return true;
@@ -900,6 +973,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 			FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 				.addArgument(Argument::Enabled, m_serviceEnabled)
+				.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
 				.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
 				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
 		return true;
@@ -922,6 +996,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 			server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 				FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 					.addArgument(Argument::Enabled, m_serviceEnabled)
+					.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
 					.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
 					.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
 		}
@@ -1029,6 +1104,7 @@ bool StudentConnectFeaturePlugin::isFeatureActive(VeyonServerInterface& server, 
 		server.featureWorkerManager().sendMessageToUnmanagedSessionWorker(
 			FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 				.addArgument(Argument::Enabled, m_serviceEnabled)
+				.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
 				.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
 				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
 	}
@@ -1052,18 +1128,26 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wor
 	if (command == Command::ApplyPolicy)
 	{
 		m_studentEnabled = message.argument(Argument::Enabled).toBool();
+		const auto visiblePeers = message.argument(Argument::VisiblePeers).toStringList();
 		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
 		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
+		m_studentVisiblePeers.clear();
+		m_studentPeerDisplayNames.clear();
 		m_studentAllowedRecipients.clear();
-		m_studentRecipientDisplayNames.clear();
 		m_studentAllowedSenders.clear();
-		if (validNameList(recipients) && validNameList(senders))
+		if (validNameList(visiblePeers) && validNameList(recipients) && validNameList(senders))
 		{
-			for (const auto& name : recipients)
+			for (const auto& name : visiblePeers)
 			{
 				const auto canonical = canonicalName(name);
-				m_studentAllowedRecipients.insert(canonical);
-				m_studentRecipientDisplayNames.insert(canonical, name.trimmed());
+				m_studentVisiblePeers.insert(canonical);
+				m_studentPeerDisplayNames.insert(
+					canonical,
+					canonical == QStringLiteral("__veyon_teacher__") ? tr("Docente") : name.trimmed());
+			}
+			for (const auto& name : recipients)
+			{
+				m_studentAllowedRecipients.insert(canonicalName(name));
 			}
 			for (const auto& name : senders)
 			{
@@ -1214,14 +1298,28 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 	{
 		const QSignalBlocker blocker(m_studentRoster);
 		m_studentRoster->clear();
-		const auto recipients = sortedValues(m_studentAllowedRecipients);
-		for (const auto& recipient : recipients)
+		const auto peers = sortedValues(m_studentVisiblePeers);
+		for (const auto& peer : peers)
 		{
-			const auto displayName = m_studentRecipientDisplayNames.value(recipient, recipient);
+			const bool authorized = m_studentAllowedRecipients.contains(peer);
+			auto displayName = m_studentPeerDisplayNames.value(peer, peer);
+			if (!authorized)
+			{
+				displayName += tr(" (non autorizzato)");
+			}
 			auto* item = new QListWidgetItem(displayName, m_studentRoster);
-			item->setData(Qt::UserRole, recipient);
-			item->setToolTip(tr("PC autorizzato dal docente"));
-			if (previousSelection.contains(recipient))
+			item->setData(Qt::UserRole, peer);
+			if (authorized)
+			{
+				item->setFlags(item->flags() | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+				item->setToolTip(tr("Autorizzato dal docente: puoi inviare messaggi."));
+			}
+			else
+			{
+				item->setFlags(item->flags() & ~Qt::ItemIsSelectable & ~Qt::ItemIsUserCheckable);
+				item->setToolTip(tr("PC abilitato a Student Connect, ma la comunicazione con questo PC non è stata autorizzata."));
+			}
+			if (authorized && previousSelection.contains(peer))
 			{
 				item->setSelected(true);
 			}
@@ -1238,13 +1336,13 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		{
 			m_studentStatus->setText(tr("Chat disabilitata dal docente."));
 		}
-		else if (m_studentAllowedRecipients.isEmpty())
+		else if (m_studentVisiblePeers.isEmpty())
 		{
-			m_studentStatus->setText(tr("Chat abilitata, ma al momento non ci sono altri PC autorizzati. Attendi l'aggiornamento delle autorizzazioni del docente."));
+			m_studentStatus->setText(tr("Chat abilitata. In attesa dell'elenco dei PC abilitati e del docente."));
 		}
 		else
 		{
-			m_studentStatus->setText(tr("Chat abilitata. Seleziona uno o più PC autorizzati e premi Invio per inviare il messaggio."));
+			m_studentStatus->setText(tr("Elenco dei PC abilitati e del docente. Puoi selezionare solo i contatti autorizzati dal docente."));
 		}
 	}
 	if (m_studentSendButton)

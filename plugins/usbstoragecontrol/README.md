@@ -13,7 +13,7 @@ The implementation does not set the global `RemovableStorageDevices\\Deny_All` p
 
 PnP service-name targeting is intentionally fail-closed: if Windows does not expose a device node with service `USBSTOR` or `UASPStor`, that node is not disabled. UASP device trees differ between controller and device vendors; validate the actual service property and node hierarchy on representative Windows 11 hardware before classroom deployment.
 
-The periodic scan is performed by the managed system worker under the Veyon service context. It retries every 3 seconds while the block action remains active. Allow stops enforcement and restores only the device instance IDs recorded as disabled by this plugin. Restoration also locates phantom/non-present PnP nodes, retains IDs that cannot yet be found, and retries every 3 seconds until Windows confirms the device is no longer disabled. Pending restoration is resumed after a Veyon Service restart.
+The periodic scan is performed by the managed system worker under the Veyon service context. It retries every 3 seconds while the block action remains active. Allow stops enforcement and restores only the device instance IDs recorded as disabled by this plugin. Restoration also locates phantom/non-present PnP nodes, retains IDs that cannot yet be found, and retries every 3 seconds in the managed system worker until Windows confirms the device is no longer disabled. If Veyon Service is restarted while restoration is pending, the next USB action rechecks the pending restore state.
 
 ## Build and security
 

@@ -36,10 +36,12 @@ A transfer consists of:
 Do not place the entire file in one FeatureMessage. Use bounded chunks (initial target:
 64 KiB) and allow only a small bounded number of outstanding chunks per transfer.
 
-## Initial safety limits
+## Implemented safety limits
 
-- Initial per-file maximum: 100 MiB; make this a named constant so it can later become
-  a managed configuration setting.
+- Per-file maximum: 2 GiB (2,147,483,648 bytes). The limit is checked by the
+  feature protocol, the sender and the receiver.
+- Transfer chunk size: 64 KiB. File contents are never sent as one unbounded
+  FeatureMessage.
 - Reject empty names, path separators, dot segments, control characters, and invalid
   metadata. Store using a generated transfer ID and a sanitized basename, never a
   sender-supplied path.
@@ -55,6 +57,12 @@ Do not place the entire file in one FeatureMessage. Use bounded chunks (initial 
   A teacher upload is accepted only from the Master connection that owns that context.
 - Validate all IDs, direction, conversation ownership, sequence numbers, byte counts,
   and digest before accepting data.
+
+The user-facing file selectors list common text/data formats, PDF and Office/OpenDocument
+files, ZIP and other common archives, Adobe project/design formats, images, and common
+audio/video formats. A separate "All files" selector remains available. The file extension
+is not an acceptance allowlist: any extension may be sent when the filename and transfer
+metadata pass validation and the file is within the 2 GiB size limit.
 
 ## Destination policy
 

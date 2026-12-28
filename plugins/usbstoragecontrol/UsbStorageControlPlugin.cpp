@@ -66,11 +66,6 @@ UsbStorageControlPlugin::UsbStorageControlPlugin(QObject* parent) :
 #endif
 	});
 
-#ifdef _WIN32
-	// Recover a block or an unfinished Allow operation after Veyon Service restarts.
-	if (UsbControl::isBlockActive() || UsbControl::hasPendingRestore())
-		m_enforcementTimer.start();
-#endif
 }
 
 const FeatureList& UsbStorageControlPlugin::featureList() const
@@ -190,6 +185,11 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 		return false;
 
 #ifdef _WIN32
+	// This handler runs in the managed system worker (LocalSystem), so PnP
+	// operations and recovery retries are never started from the Master UI.
+	if (UsbControl::isBlockActive() || UsbControl::hasPendingRestore())
+		m_enforcementTimer.start();
+
 	const bool block = message.featureUid() ==
 			Feature::Uid("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9b102");
 

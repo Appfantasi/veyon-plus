@@ -596,7 +596,7 @@ void StudentConnectFeaturePlugin::saveSelectedGroup()
 	members.removeDuplicates();
 	if (members.size() < 2)
 	{
-		setStatus(tr("Seleziona almeno due studenti abilitati per creare un gruppo."));
+		setStatus(tr("Seleziona almeno due PC nel registro per creare un gruppo."));
 		return;
 	}
 	bool accepted = false;

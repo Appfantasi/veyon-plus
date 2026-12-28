@@ -15,6 +15,7 @@ on:
       - feature/usb-storage-control
       - feature/complete-windows-package
       - feature/internet-control
+      - feature/classroomchat-common-file-formats-2gib
 
 concurrency:
   group: veyon-plus-windows-x64-${{ github.ref }}
@@ -29,7 +30,7 @@ jobs:
     name: Build veyon_plus for Windows x64
     runs-on: windows-latest
     env:
-      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || github.ref_name == 'feature/complete-windows-package' && 'usbstoragecontrol studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
+      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || github.ref_name == 'feature/complete-windows-package' && 'usbstoragecontrol studentconnect' || github.ref_name == 'feature/classroomchat-common-file-formats-2gib' && 'usbstoragecontrol studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
     defaults:
       run:
         shell: msys2 {0}
@@ -110,7 +111,7 @@ jobs:
 
       - name: Build Windows x64
         env:
-          CI_COMMIT_TAG: ${{ inputs.version_tag || 'veyon-plus-4.11.7.13-complete-lab' }}
+          CI_COMMIT_TAG: ${{ inputs.version_tag || (github.ref_name == 'feature/classroomchat-common-file-formats-2gib' && 'veyon-plus-4.11.7.16-classroomchat-common-formats-2gib') || 'veyon-plus-4.11.7.13-complete-lab' }}
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
@@ -198,7 +199,7 @@ jobs:
           $installer = Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -File -Filter 'veyon-*-win64-setup.exe' | Sort-Object Name | Select-Object -First 1
           if (-not $installer) { throw 'Installer Windows x64 non trovato.' }
           Copy-Item -LiteralPath $installer.FullName -Destination $packageRoot
-          $packagePlugins = @('webcam.dll','classroomchat.dll','demo.dll')
+          $packagePlugins = @('webcam.dll','classroomchat.dll','demo.dll','filetransfer.dll')
           if (-not [string]::IsNullOrWhiteSpace($env:VEYON_PLUS_EXTRA_PLUGINS)) {
             $extraPluginNames = @($env:VEYON_PLUS_EXTRA_PLUGINS -split '[,\s]+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             foreach ($pluginName in $extraPluginNames) { $packagePlugins += "$pluginName.dll" }
@@ -220,14 +221,16 @@ jobs:
           ========================
           Package contents:
           - Windows x64 installer
-          - Standalone Webcam, Classroom Chat and native Demo plugins
+          - Standalone Webcam, Classroom Chat, native File Transfer and Demo plugins
           - Branch-specific standalone plugin (USB Storage Control or Internet Control)
           - Microsoft Defender scan report
           - SHA256SUMS.txt with hashes for every package file except the manifest itself
 
           Extract this archive before using its contents. Run the installer to install
           Veyon Plus. The standalone plugin DLLs are supplied for controlled maintenance
-          and troubleshooting; do not overwrite Veyon's native FileTransfer plugin.
+          and troubleshooting. The included filetransfer.dll is the same-build native
+          File Transfer plugin; do not overwrite an installed plugin outside a planned
+          maintenance operation.
           '@ | Set-Content -LiteralPath (Join-Path $packageRoot 'README.txt') -Encoding UTF8
           $manifest = Join-Path $packageRoot 'SHA256SUMS.txt'
           $lines = Get-ChildItem -LiteralPath $packageRoot -File -Recurse | Where-Object { $_.FullName -ne $manifest } | Sort-Object FullName | ForEach-Object {

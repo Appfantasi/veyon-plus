@@ -26,7 +26,7 @@ class StudentConnectFeaturePlugin final : public QObject, FeatureProviderInterfa
 	Q_INTERFACES(PluginInterface FeatureProviderInterface)
 
 public:
-	enum class Argument { Enabled, AllowedRecipients, AllowedSenders, Recipients, Sender, Text, MessageId };
+	enum class Argument { Enabled, VisiblePeers, AllowedRecipients, AllowedSenders, Recipients, Sender, Text, MessageId };
 	Q_ENUM(Argument)
 
 	enum class Command { Initialize = 1, ApplyPolicy, StudentMessage, DeliverMessage };
@@ -82,6 +82,7 @@ private:
 	void syncAllPolicies();
 	void setGlobalEnabled(bool enabled);
 	void syncPolicyToComputer(const ComputerControlInterface::Pointer& computer);
+	QStringList visiblePeersFor(const QString& student) const;
 	QStringList allowedRecipientsFor(const QString& student) const;
 	QStringList allowedSendersFor(const QString& student) const;
 	void setStatus(const QString& status);
@@ -128,11 +129,13 @@ private:
 	QPointer<QSystemTrayIcon> m_studentTrayIcon;
 	VeyonWorkerInterface* m_worker{nullptr};
 	bool m_studentEnabled{false};
+	QSet<QString> m_studentVisiblePeers;
+	QMap<QString, QString> m_studentPeerDisplayNames;
 	QSet<QString> m_studentAllowedRecipients;
-	QMap<QString, QString> m_studentRecipientDisplayNames;
 	QSet<QString> m_studentAllowedSenders;
 
 	bool m_serviceEnabled{false};
+	QSet<QString> m_serviceVisiblePeers;
 	QSet<QString> m_serviceAllowedRecipients;
 	QSet<QString> m_serviceAllowedSenders;
 	QList<MessageContext> m_masterContexts;

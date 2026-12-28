@@ -1316,7 +1316,7 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 			}
 			else
 			{
-				item->setFlags(item->flags() & ~Qt::ItemIsSelectable & ~Qt::ItemIsUserCheckable);
+				item->setFlags(Qt::ItemFlags(Qt::ItemIsEnabled));
 				item->setToolTip(tr("PC abilitato a Student Connect, ma la comunicazione con questo PC non è stata autorizzata."));
 			}
 			if (authorized && previousSelection.contains(peer))

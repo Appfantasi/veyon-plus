@@ -60,7 +60,7 @@ StudentConnectFeaturePlugin::StudentConnectFeaturePlugin(QObject* parent) :
 							Feature::Uid(QStringLiteral("e36f4a8f-28d3-4f2e-8e21-7d7a80e5be0c")),
 							Feature::Uid(),
 							tr("Student Connect"), {},
-							tr("Allow teacher-controlled private and group messaging between students."),
+							tr("Allow all connected students to message one another."),
 							QStringLiteral(":/studentconnect/studentconnect.png")),
 	m_features({m_studentConnectFeature})
 {
@@ -334,6 +334,14 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 		}
 	}
 
+	// Temporary open-chat test: enable every computer in the current roster.
+	m_masterGlobalEnabled = true;
+	for (auto it = m_computerDisplayNames.cbegin(); it != m_computerDisplayNames.cend(); ++it)
+	{
+		m_enabledStudents.insert(it.key());
+	}
+	persistMasterPolicy();
+
 	auto dialog = new StudentConnectDialog(master.mainWindow());
 	dialog->setWindowTitle(tr("Veyon Plus - Student Connect"));
 	dialog->setMinimumSize(680, 520);
@@ -350,8 +358,7 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	layout->addWidget(title);
 
 	layout->addWidget(new QLabel(
-		tr("Abilita gli studenti singolarmente e autorizza le comunicazioni tra coppie o gruppi. "
-		   "Per impostazione iniziale tutte le autorizzazioni sono negate."), dialog));
+		tr("Modalità di prova: tutti gli studenti presenti nel registro possono vedere e contattare tutti gli altri."), dialog));
 
 	auto* globalLayout = new QHBoxLayout;
 	m_globalStatus = new QLabel(dialog);
@@ -543,15 +550,10 @@ void StudentConnectFeaturePlugin::refreshGroupSelector()
 QStringList StudentConnectFeaturePlugin::visiblePeersFor(const QString& student) const
 {
 	QStringList result;
-	for (const auto& peer : m_enabledStudents)
+	for (auto it = m_computerDisplayNames.cbegin(); it != m_computerDisplayNames.cend(); ++it)
 	{
-		if (peer != student)
-		{
-			result.append(m_computerDisplayNames.value(peer, peer));
-		}
+		if (it.key() != student) result.append(it.value());
 	}
-	// The teacher is a virtual endpoint on the authenticated Veyon Master
-	// connection, not a regular student computer in the Veyon roster.
 	result.append(QStringLiteral("__veyon_teacher__"));
 	result.sort(Qt::CaseInsensitive);
 	return result;
@@ -560,16 +562,10 @@ QStringList StudentConnectFeaturePlugin::visiblePeersFor(const QString& student)
 QStringList StudentConnectFeaturePlugin::allowedRecipientsFor(const QString& student) const
 {
 	QStringList result;
-	for (const auto& recipient : m_enabledStudents)
+	for (auto it = m_computerDisplayNames.cbegin(); it != m_computerDisplayNames.cend(); ++it)
 	{
-		const auto key = pairKey(student, recipient);
-		if (student != recipient && m_allowedPairs.contains(key) && m_blockedPairs.contains(key) == false)
-		{
-			result.append(m_computerDisplayNames.value(recipient, recipient));
-		}
+		if (it.key() != student) result.append(it.value());
 	}
-	// Every enabled student can contact the teacher; peer-to-peer contacts
-	// remain individually controlled by the directed pair permissions.
 	result.append(QStringLiteral("__veyon_teacher__"));
 	result.sort(Qt::CaseInsensitive);
 	return result;
@@ -578,16 +574,10 @@ QStringList StudentConnectFeaturePlugin::allowedRecipientsFor(const QString& stu
 QStringList StudentConnectFeaturePlugin::allowedSendersFor(const QString& student) const
 {
 	QStringList result;
-	for (const auto& sender : m_enabledStudents)
+	for (auto it = m_computerDisplayNames.cbegin(); it != m_computerDisplayNames.cend(); ++it)
 	{
-		const auto key = pairKey(sender, student);
-		if (sender != student && m_allowedPairs.contains(key) && m_blockedPairs.contains(key) == false)
-		{
-			result.append(m_computerDisplayNames.value(sender, sender));
-		}
+		if (it.key() != student) result.append(it.value());
 	}
-	// Allow the teacher endpoint as a sender as well, so the same policy
-	// can support teacher-to-student messages on this authenticated channel.
 	result.append(QStringLiteral("__veyon_teacher__"));
 	result.sort(Qt::CaseInsensitive);
 	return result;
@@ -604,7 +594,7 @@ void StudentConnectFeaturePlugin::syncPolicyToComputer(const ComputerControlInte
 	{
 		return;
 	}
-	const bool enabled = m_masterGlobalEnabled && m_enabledStudents.contains(key);
+	const bool enabled = m_masterGlobalEnabled;
 	computer->sendFeatureMessage(
 		FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 			.addArgument(Argument::Enabled, enabled)
@@ -916,10 +906,7 @@ void StudentConnectFeaturePlugin::handleStudentMessage(ComputerControlInterface:
 		return;
 	}
 	const auto sender = canonicalName(source->computerName());
-	if (!m_enabledStudents.contains(sender))
-	{
-		return;
-	}
+	if (sender.isEmpty()) return;
 
 	const auto recipients = message.argument(Argument::Recipients).toStringList();
 	const auto text = boundedMessage(message.argument(Argument::Text).toString());
@@ -956,10 +943,7 @@ void StudentConnectFeaturePlugin::handleStudentMessage(ComputerControlInterface:
 			continue;
 		}
 
-		const auto key = pairKey(sender, recipient);
-		if (recipient == sender || m_enabledStudents.contains(recipient) == false ||
-			m_allowedPairs.contains(key) == false || m_blockedPairs.contains(key) ||
-			m_computersByName.contains(recipient) == false)
+		if (recipient == sender || m_computersByName.contains(recipient) == false)
 		{
 			continue;
 		}
@@ -1316,8 +1300,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wor
 		const auto senderName = message.argument(Argument::Sender).toString().left(255);
 		const auto sender = canonicalName(senderName);
 		const auto text = boundedMessage(message.argument(Argument::Text).toString());
-		if (m_studentEnabled && m_studentAllowedSenders.contains(sender) &&
-			sender.isEmpty() == false && text.isEmpty() == false)
+		if (m_studentEnabled && sender.isEmpty() == false && text.isEmpty() == false)
 		{
 			appendStudentText(senderName, text);
 			if (m_studentDialog)
@@ -1374,7 +1357,7 @@ void StudentConnectFeaturePlugin::showStudentDialog()
 	m_studentSendButton = new QPushButton(tr("Invia"), dialog);
 	m_studentSendButton->setDefault(true);
 	m_studentSendButton->setAutoDefault(true);
-	m_studentRoster->setToolTip(tr("Seleziona uno o più PC autorizzati per inviare loro un messaggio."));
+	m_studentRoster->setToolTip(tr("Seleziona uno o più studenti per inviare loro un messaggio."));
 	inputLayout->addWidget(m_studentInput, 1);
 	inputLayout->addWidget(m_studentSendButton);
 	layout->addLayout(inputLayout);

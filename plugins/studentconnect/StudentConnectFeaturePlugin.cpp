@@ -377,6 +377,8 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	pairLayout->addWidget(new QLabel(tr("Destinatario:"), dialog));
 	pairLayout->addWidget(m_recipientSelector, 1);
 	layout->addLayout(pairLayout);
+	m_senderSelector->hide();
+	m_recipientSelector->hide();
 
 	auto pairButtons = new QHBoxLayout;
 	auto allowPairButton = new QPushButton(tr("Autorizza coppia"), dialog);
@@ -386,6 +388,9 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	pairButtons->addWidget(blockPairButton);
 	pairButtons->addWidget(revokePairButton);
 	layout->addLayout(pairButtons);
+	allowPairButton->hide();
+	blockPairButton->hide();
+	revokePairButton->hide();
 
 	auto groupLayout = new QHBoxLayout;
 	m_groupSelector = new QComboBox(dialog);
@@ -397,6 +402,10 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	groupLayout->addWidget(applyGroupButton);
 	groupLayout->addWidget(deleteGroupButton);
 	layout->addLayout(groupLayout);
+	m_groupSelector->hide();
+	saveGroupButton->hide();
+	applyGroupButton->hide();
+	deleteGroupButton->hide();
 
 	m_masterStatus = new QLabel(tr("Le autorizzazioni non sono ancora state concesse."), dialog);
 	m_masterStatus->setWordWrap(true);
@@ -443,7 +452,7 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 			refreshMasterView();
 			return;
 		}
-		setStatus(tr("Abilitazioni aggiornate. Le coppie non autorizzate restano bloccate."));
+		setStatus(tr("Elenco aggiornato. In modalità di prova tutti gli studenti possono chattare tra loro."));
 		syncAllPolicies();
 		refreshMasterView();
 	});
@@ -484,8 +493,7 @@ void StudentConnectFeaturePlugin::refreshMasterView()
 		const auto key = canonicalName(displayName);
 		auto* item = new QListWidgetItem(displayName, m_masterRoster);
 		item->setData(Qt::UserRole, key);
-		item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable | Qt::ItemIsEnabled);
-		item->setCheckState(m_enabledStudents.contains(key) ? Qt::Checked : Qt::Unchecked);
+		item->setFlags(item->flags() | Qt::ItemIsSelectable | Qt::ItemIsEnabled);
 		const auto computer = m_computersByName.value(key);
 		item->setToolTip(computer && computer->state() == ComputerControlInterface::State::Connected
 							 ? tr("Connesso") : tr("Non connesso"));
@@ -1502,7 +1510,7 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		}
 		else
 		{
-			m_studentStatus->setText(tr("Elenco dei PC abilitati e del docente. Puoi selezionare solo i contatti autorizzati dal docente."));
+			m_studentStatus->setText(tr("Modalità di prova: tutti gli studenti possono chattare tra loro."));
 		}
 	}
 	if (m_studentSendButton)

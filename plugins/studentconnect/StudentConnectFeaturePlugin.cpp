@@ -693,12 +693,28 @@ void StudentConnectFeaturePlugin::saveSelectedGroup()
 		return;
 	}
 	const auto previous = m_groups;
+	const auto previousAllowed = m_allowedPairs;
+	const auto previousGroupAllowed = m_groupAllowedPairs;
+	const bool replacingAuthorizedGroup = m_groupAllowedPairs.contains(name);
 	m_groups.insert(name, members);
+	if (replacingAuthorizedGroup)
+	{
+		// Changing membership invalidates the old group-derived grant set
+		// immediately. The teacher must explicitly authorize the new roster.
+		m_groupAllowedPairs.remove(name);
+		rebuildAllowedPairsFromSources();
+	}
 	if (!persistMasterPolicy())
 	{
 		m_groups = previous;
+		m_allowedPairs = previousAllowed;
+		m_groupAllowedPairs = previousGroupAllowed;
 		setStatus(tr("Errore: impossibile salvare il gruppo."));
 		return;
+	}
+	if (replacingAuthorizedGroup)
+	{
+		syncAllPolicies();
 	}
 	refreshGroupSelector();
 	if (m_groupSelector)

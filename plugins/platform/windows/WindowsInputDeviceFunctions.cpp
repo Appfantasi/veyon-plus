@@ -5,6 +5,8 @@
 
 #include <QCoreApplication>
 #include <QProcess>
+#include <QDir>
+#include <QFileInfo>
 
 #include "ConfigurationManager.h"
 #include "PlatformServiceFunctions.h"
@@ -304,5 +306,12 @@ bool WindowsInputDeviceFunctions::uninstallInterception()
 
 int WindowsInputDeviceFunctions::interceptionInstaller(const QString& argument)
 {
-	return QProcess::execute(QCoreApplication::applicationDirPath() + QStringLiteral("/interception/install-interception.exe"), {argument});
+	const auto installerPath = QDir::cleanPath(
+		QCoreApplication::applicationDirPath() + QStringLiteral("/interception/install-interception.exe"));
+	if (QFileInfo::exists(installerPath) == false)
+	{
+		qCritical() << "Interception installer is missing:" << QDir::toNativeSeparators(installerPath);
+		return -1;
+	}
+	return QProcess::execute(installerPath, {argument});
 }

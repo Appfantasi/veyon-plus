@@ -1055,11 +1055,20 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wor
 		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
 		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
 		m_studentAllowedRecipients.clear();
+		m_studentRecipientDisplayNames.clear();
 		m_studentAllowedSenders.clear();
 		if (validNameList(recipients) && validNameList(senders))
 		{
-			for (const auto& name : recipients) m_studentAllowedRecipients.insert(canonicalName(name));
-			for (const auto& name : senders) m_studentAllowedSenders.insert(canonicalName(name));
+			for (const auto& name : recipients)
+			{
+				const auto canonical = canonicalName(name);
+				m_studentAllowedRecipients.insert(canonical);
+				m_studentRecipientDisplayNames.insert(canonical, name.trimmed());
+			}
+			for (const auto& name : senders)
+			{
+				m_studentAllowedSenders.insert(canonicalName(name));
+			}
 		}
 		else
 		{
@@ -1129,6 +1138,9 @@ void StudentConnectFeaturePlugin::showStudentDialog()
 	m_studentInput->setMaxLength(MaximumMessageLength);
 	m_studentInput->setPlaceholderText(tr("Scrivi un messaggio..."));
 	m_studentSendButton = new QPushButton(tr("Invia"), dialog);
+	m_studentSendButton->setDefault(true);
+	m_studentSendButton->setAutoDefault(true);
+	m_studentRoster->setToolTip(tr("Seleziona uno o più PC autorizzati per inviare loro un messaggio."));
 	inputLayout->addWidget(m_studentInput, 1);
 	inputLayout->addWidget(m_studentSendButton);
 	layout->addLayout(inputLayout);
@@ -1204,8 +1216,10 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		m_studentRoster->clear();		const auto recipients = sortedValues(m_studentAllowedRecipients);
 		for (const auto& recipient : recipients)
 		{
-			auto* item = new QListWidgetItem(recipient, m_studentRoster);
+			const auto displayName = m_studentRecipientDisplayNames.value(recipient, recipient);
+			auto* item = new QListWidgetItem(displayName, m_studentRoster);
 			item->setData(Qt::UserRole, recipient);
+			item->setToolTip(tr("PC autorizzato dal docente"));
 			if (previousSelection.contains(recipient))
 			{
 				item->setSelected(true);
@@ -1218,19 +1232,29 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 											 : tr("Student Connect - disabilitato"));
 	}
 	if (m_studentStatus)
-	{		m_studentStatus->setText(m_studentEnabled
-								 ? tr("Chat abilitata. Puoi contattare solo gli studenti autorizzati.")
-									 : tr("Chat disabilitata dal docente."));
+	{
+		if (!m_studentEnabled)
+		{
+			m_studentStatus->setText(tr("Chat disabilitata dal docente."));
+		}
+		else if (m_studentAllowedRecipients.isEmpty())
+		{
+			m_studentStatus->setText(tr("Chat abilitata, ma al momento non ci sono altri PC autorizzati. Attendi l'aggiornamento delle autorizzazioni del docente."));
+		}
+		else
+		{
+			m_studentStatus->setText(tr("Chat abilitata. Seleziona uno o più PC autorizzati e premi Invio per inviare il messaggio."));
+		}
 	}
 	if (m_studentSendButton)
 	{
-		m_studentSendButton->setEnabled((m_studentEnabled && m_worker) &&
+		m_studentSendButton->setEnabled((m_studentEnabled && m_worker && !m_studentAllowedRecipients.isEmpty()) &&
 										m_studentRoster->selectedItems().isEmpty() == false &&
 										m_studentInput && m_studentInput->text().trimmed().isEmpty() == false);
 	}
 	if (m_studentInput)
 	{
-		m_studentInput->setEnabled(m_studentEnabled);
+		m_studentInput->setEnabled(m_studentEnabled && !m_studentAllowedRecipients.isEmpty());
 	}
 }
 

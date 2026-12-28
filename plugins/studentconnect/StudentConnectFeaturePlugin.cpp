@@ -884,7 +884,7 @@ void StudentConnectFeaturePlugin::handleStudentMessage(ComputerControlInterface:
 	}
 	if (m_masterStatus)
 	{
-		setStatus(tr("Messaggio da %1 instradato a %2 destinatari autorizzati.")
+		setStatus(tr("Messaggio da %1 instradato a %2 contatti.")
 					  .arg(source->computerName().toHtmlEscaped()).arg(delivered));
 	}
 }

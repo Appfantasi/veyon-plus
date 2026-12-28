@@ -588,7 +588,7 @@ void StudentConnectFeaturePlugin::saveSelectedGroup()
 	QStringList members;
 	for (const auto* item : m_masterRoster->selectedItems())
 	{
-		if (item && item->checkState() == Qt::Checked)
+		if (item)
 		{
 			members.append(canonicalName(item->data(Qt::UserRole).toString()));
 		}
@@ -1145,8 +1145,8 @@ void StudentConnectFeaturePlugin::showStudentDialog()
 	inputLayout->addWidget(m_studentSendButton);
 	layout->addLayout(inputLayout);
 
-	m_studentDialog = dialog;	connect(m_studentSendButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::sendStudentMessage);
-	connect(m_studentInput, &QLineEdit::returnPressed, this, &StudentConnectFeaturePlugin::sendStudentMessage);
+	m_studentDialog = dialog;
+	connect(m_studentSendButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::sendStudentMessage);
 	connect(m_studentRoster, &QListWidget::itemSelectionChanged, this, &StudentConnectFeaturePlugin::refreshStudentControls);
 	connect(m_studentInput, &QLineEdit::textChanged, this, &StudentConnectFeaturePlugin::refreshStudentControls);
 
@@ -1213,7 +1213,8 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 
 	{
 		const QSignalBlocker blocker(m_studentRoster);
-		m_studentRoster->clear();		const auto recipients = sortedValues(m_studentAllowedRecipients);
+		m_studentRoster->clear();
+		const auto recipients = sortedValues(m_studentAllowedRecipients);
 		for (const auto& recipient : recipients)
 		{
 			const auto displayName = m_studentRecipientDisplayNames.value(recipient, recipient);
@@ -1263,7 +1264,8 @@ void StudentConnectFeaturePlugin::sendStudentMessage()
 	if (!m_studentRoster || !m_studentInput)
 	{
 		return;
-	}	if (!m_worker || !m_studentEnabled)
+	}
+	if (!m_worker || !m_studentEnabled)
 	{
 		return;
 	}

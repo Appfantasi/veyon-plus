@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/studentconnect">
+        <file>studentconnect.png</file>
+    </qresource>
+</RCC>

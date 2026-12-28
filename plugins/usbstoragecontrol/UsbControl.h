@@ -123,20 +123,38 @@ inline bool isUsbStorageFunction(HDEVINFO deviceSet, SP_DEVINFO_DATA& deviceInfo
 			service.compare(QStringLiteral("UASPStor"), Qt::CaseInsensitive) == 0;
 }
 
-inline bool queryDevNodeStarted(DEVINST devNode, bool* started)
+inline bool queryDevNodeState(DEVINST devNode, ULONG* status, ULONG* problem)
 {
-	ULONG status = 0;
-	ULONG problem = 0;
-	const CONFIGRET result = CM_Get_DevNode_Status(&status, &problem, devNode, 0);
+	ULONG localStatus = 0;
+	ULONG localProblem = 0;
+	const CONFIGRET result = CM_Get_DevNode_Status(&localStatus, &localProblem, devNode, 0);
 	if (result != CR_SUCCESS)
 	{
 		qWarning() << "USB Storage Control: CM_Get_DevNode_Status failed:"
 				   << static_cast<unsigned long>(result);
 		return false;
 	}
+	if (status)
+		*status = localStatus;
+	if (problem)
+		*problem = localProblem;
+	return true;
+}
+
+inline bool queryDevNodeStarted(DEVINST devNode, bool* started)
+{
+	ULONG status = 0;
+	if (!queryDevNodeState(devNode, &status, nullptr))
+		return false;
 	if (started)
 		*started = (status & DN_STARTED) != 0;
 	return true;
+}
+
+inline bool hasPendingRestore()
+{
+	auto settings = createStateSettings();
+	return !loadOwnedDeviceIds(settings).isEmpty();
 }
 
 inline bool disableStorageFunction(
@@ -247,17 +265,24 @@ inline bool restoreUsbStorageDisabledByPlugin()
 	bool success = true;
 	unsigned int restored = 0;
 	unsigned int alreadyEnabled = 0;
-	unsigned int noLongerPresent = 0;
+	unsigned int pendingLookup = 0;
 
 	for (const QString& id : ownedIds)
 	{
 		const std::wstring wideId = id.toStdWString();
 		DEVINST devNode = 0;
-		const CONFIGRET locateResult = CM_Locate_DevNodeW(
-			&devNode, const_cast<DEVINSTID_W>(wideId.c_str()), CM_LOCATE_DEVNODE_NORMAL);
+
+		// PHANTOM also locates a device instance that was disconnected while
+		// storage blocking was active. NORMAL would miss it and could discard
+		// the ownership record before the same USB device is plugged back in.
+		CONFIGRET locateResult = CM_Locate_DevNodeW(
+			&devNode, const_cast<DEVINSTID_W>(wideId.c_str()), CM_LOCATE_DEVNODE_PHANTOM);
 		if (locateResult == CR_NO_SUCH_DEVNODE)
 		{
-			++noLongerPresent;
+			qWarning() << "USB Storage Control: owned device is not currently in the PnP tree; keep restore pending:" << id;
+			remainingIds.append(id);
+			++pendingLookup;
+			success = false;
 			continue;
 		}
 		if (locateResult != CR_SUCCESS)
@@ -269,37 +294,84 @@ inline bool restoreUsbStorageDisabledByPlugin()
 			continue;
 		}
 
-		bool started = false;
-		if (!queryDevNodeStarted(devNode, &started))
+		ULONG nodeStatus = 0;
+		ULONG problem = 0;
+		if (!queryDevNodeState(devNode, &nodeStatus, &problem))
 		{
 			remainingIds.append(id);
 			success = false;
 			continue;
 		}
-		if (started)
+		if ((nodeStatus & DN_STARTED) != 0)
 		{
 			++alreadyEnabled;
 			continue;
 		}
 
-		const CONFIGRET enableResult = CM_Enable_DevNode(devNode, 0);
+		// CM_Enable_DevNode returns before the device stack is necessarily
+		// started. Re-enumerate and poll the PnP state. A non-present phantom
+		// device is considered restored once Windows no longer marks it
+		// CM_PROB_DISABLED; it cannot report DN_STARTED until reconnected.
+		CONFIGRET enableResult = CM_Enable_DevNode(devNode, 0);
 		if (enableResult != CR_SUCCESS)
 		{
-			qWarning() << "USB Storage Control: CM_Enable_DevNode failed for" << id
-					   << static_cast<unsigned long>(enableResult);
+			qWarning() << "USB Storage Control: first CM_Enable_DevNode attempt failed for"
+					   << id << static_cast<unsigned long>(enableResult);
+		}
+
+		const CONFIGRET reenumerateResult =
+			CM_Reenumerate_DevNode(devNode, CM_REENUMERATE_SYNCHRONOUS);
+		if (reenumerateResult != CR_SUCCESS)
+		{
+			qWarning() << "USB Storage Control: CM_Reenumerate_DevNode reported"
+					   << static_cast<unsigned long>(reenumerateResult) << "for" << id;
+		}
+
+		bool restoredDevice = false;
+		for (unsigned int attempt = 0; attempt < 30; ++attempt)
+		{
+			devNode = 0;
+			locateResult = CM_Locate_DevNodeW(
+				&devNode, const_cast<DEVINSTID_W>(wideId.c_str()), CM_LOCATE_DEVNODE_PHANTOM);
+			if (locateResult == CR_SUCCESS)
+			{
+				if (queryDevNodeState(devNode, &nodeStatus, &problem))
+				{
+					const bool stillDisabled =
+						(nodeStatus & DN_HAS_PROBLEM) != 0 && problem == CM_PROB_DISABLED;
+					if ((nodeStatus & DN_STARTED) != 0 || !stillDisabled)
+					{
+						restoredDevice = true;
+						break;
+					}
+				}
+
+				// Retry while Windows still reports the device as disabled.
+				enableResult = CM_Enable_DevNode(devNode, 0);
+				if (enableResult != CR_SUCCESS && attempt == 0)
+				{
+					qWarning() << "USB Storage Control: CM_Enable_DevNode retry failed for"
+							   << id << static_cast<unsigned long>(enableResult);
+				}
+			}
+			else if (locateResult != CR_NO_SUCH_DEVNODE && attempt == 0)
+			{
+				qWarning() << "USB Storage Control: device lookup during restore failed for"
+						   << id << static_cast<unsigned long>(locateResult);
+			}
+
+			Sleep(200);
+		}
+
+		if (!restoredDevice)
+		{
+			qWarning() << "USB Storage Control: device still disabled or not verifiable after enable/re-enumeration:"
+					   << id;
 			remainingIds.append(id);
 			success = false;
 			continue;
 		}
 
-		started = false;
-		if (!queryDevNodeStarted(devNode, &started) || !started)
-		{
-			qWarning() << "USB Storage Control: enable not yet confirmed for" << id;
-			remainingIds.append(id);
-			success = false;
-			continue;
-		}
 		++restored;
 		qInfo() << "USB Storage Control: restored storage function" << id;
 	}
@@ -307,7 +379,7 @@ inline bool restoreUsbStorageDisabledByPlugin()
 	const bool stateSaved = saveOwnedDeviceIds(settings, remainingIds);
 	qInfo() << "USB Storage Control: restored=" << restored
 			<< "already enabled=" << alreadyEnabled
-			<< "no longer present=" << noLongerPresent
+			<< "not currently located=" << pendingLookup
 			<< "pending restoration=" << remainingIds.size();
 	return success && stateSaved;
 }

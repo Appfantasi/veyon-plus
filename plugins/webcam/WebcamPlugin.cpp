@@ -245,8 +245,10 @@ public:
         m_modeSelector->addItem(tr("Solo video"), 0);
         m_modeSelector->addItem(tr("Solo audio"), 1);
         m_modeSelector->addItem(tr("Video più audio"), 2);
+        m_modeSelector->setCurrentIndex(2);
         controls->addWidget(m_modeSelector, 0, 1);
-        controls->addWidget(new QLabel(tr("Ingresso audio:"), this), 0, 2);
+        m_audioInputLabel = new QLabel(tr("Ingresso audio:"), this);
+        controls->addWidget(m_audioInputLabel, 0, 2);
         controls->addWidget(m_audioInputSelector, 0, 3);
 
         controls->addWidget(m_cameraLabel, 1, 0);
@@ -254,7 +256,8 @@ public:
         controls->addWidget(m_resolutionLabel, 1, 2);
         controls->addWidget(m_resolutionSelector, 1, 3);
 
-        controls->addWidget(new QLabel(tr("Visualizzazione studenti:"), this), 2, 0);
+        m_displayModeLabel = new QLabel(tr("Visualizzazione studenti:"), this);
+        controls->addWidget(m_displayModeLabel, 2, 0);
         m_displayModeSelector->addItem(tr("Riquadro"), 0);
         m_displayModeSelector->addItem(tr("Schermo intero"), 1);
         controls->addWidget(m_displayModeSelector, 2, 1);
@@ -458,6 +461,8 @@ private:
         const bool audioOnly = !videoEnabled;
         const bool running = m_camera || m_audioSource;
 
+        m_audioInputLabel->setVisible(audioEnabled);
+        m_audioInputSelector->setVisible(audioEnabled);
         m_audioInputSelector->setEnabled(audioEnabled && !running &&
                                          m_audioInputSelector->count() > 0);
         m_cameraLabel->setVisible(videoEnabled);
@@ -468,6 +473,8 @@ private:
         m_resolutionSelector->setVisible(videoEnabled);
         m_resolutionSelector->setEnabled(videoEnabled && !running &&
                                          m_resolutionSelector->count() > 0);
+        m_displayModeLabel->setVisible(videoEnabled);
+        m_displayModeSelector->setVisible(videoEnabled);
         m_displayModeSelector->setEnabled(videoEnabled && !running);
         m_preview->setVisible(videoEnabled);
 
@@ -839,6 +846,8 @@ private:
     QLabel* m_preview;
     QLabel* m_cameraLabel = nullptr;
     QLabel* m_resolutionLabel = nullptr;
+    QLabel* m_audioInputLabel = nullptr;
+    QLabel* m_displayModeLabel = nullptr;
     QPushButton* m_startButton;
     QPushButton* m_stopButton;
     QLabel* m_status;

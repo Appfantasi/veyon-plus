@@ -16,6 +16,7 @@ on:
       - feature/complete-windows-package
       - feature/student-connect-bidirectional-fix
       - feature/student-connect-roster-teacher-fix
+      - feature/student-connect-open-chat-test
       - feature/internet-control
 
 concurrency:

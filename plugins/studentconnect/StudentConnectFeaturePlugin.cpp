@@ -1210,7 +1210,8 @@ bool StudentConnectFeaturePlugin::isFeatureActive(VeyonServerInterface& server, 
 				.addArgument(Argument::Enabled, m_serviceEnabled)
 				.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
 				.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
-				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
+				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders))
+				.addArgument(Argument::PolicyVersion, m_servicePolicyVersion));
 	}
 	return server.featureWorkerManager().isWorkerRunning(m_studentConnectFeature.uid());
 }

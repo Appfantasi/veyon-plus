@@ -1107,7 +1107,6 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 		{
 			return true;
 		}
-		FeatureMessage acknowledgement{m_studentConnectFeature.uid(), Command::PolicyApplied};
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
 			if (it->ioDevice() == nullptr || it->connection() == nullptr ||

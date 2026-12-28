@@ -156,6 +156,7 @@ void StudentConnectFeaturePlugin::loadMasterPolicy()
 
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
 	m_masterGlobalEnabled = settings.value(QStringLiteral("studentConnect/master/globalEnabled"), false).toBool();
+	m_masterPolicyVersion = settings.value(QStringLiteral("studentConnect/master/policyVersion"), 0).toLongLong();
 	const auto enabled = settings.value(QStringLiteral("studentConnect/master/enabledStudents")).toStringList();
 	const auto allowed = settings.value(QStringLiteral("studentConnect/master/allowedPairs")).toStringList();
 	const auto individualAllowed = settings.value(QStringLiteral("studentConnect/master/individualAllowedPairs"));
@@ -219,6 +220,7 @@ bool StudentConnectFeaturePlugin::persistMasterPolicy()
 
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
 	settings.setValue(QStringLiteral("studentConnect/master/globalEnabled"), m_masterGlobalEnabled);
+	settings.setValue(QStringLiteral("studentConnect/master/policyVersion"), m_masterPolicyVersion);
 	settings.setValue(QStringLiteral("studentConnect/master/enabledStudents"), sortedValues(m_enabledStudents));
 	settings.setValue(QStringLiteral("studentConnect/master/allowedPairs"), sortedValues(m_allowedPairs));
 	settings.setValue(QStringLiteral("studentConnect/master/individualAllowedPairs"), sortedValues(m_individualAllowedPairs));
@@ -233,6 +235,7 @@ void StudentConnectFeaturePlugin::loadServicePolicy()
 {
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
 	m_serviceEnabled = settings.value(QStringLiteral("studentConnect/service/enabled"), false).toBool();
+	m_servicePolicyVersion = settings.value(QStringLiteral("studentConnect/service/policyVersion"), 0).toLongLong();
 
 	const auto visiblePeers = settings.value(QStringLiteral("studentConnect/service/visiblePeers")).toStringList();
 	const auto recipients = settings.value(QStringLiteral("studentConnect/service/allowedRecipients")).toStringList();
@@ -280,6 +283,7 @@ bool StudentConnectFeaturePlugin::persistServicePolicy()
 {
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
 	settings.setValue(QStringLiteral("studentConnect/service/enabled"), m_serviceEnabled);
+	settings.setValue(QStringLiteral("studentConnect/service/policyVersion"), m_servicePolicyVersion);
 	settings.setValue(QStringLiteral("studentConnect/service/visiblePeers"), sortedValues(m_serviceVisiblePeers));
 	settings.setValue(QStringLiteral("studentConnect/service/allowedRecipients"), sortedValues(m_serviceAllowedRecipients));
 	settings.setValue(QStringLiteral("studentConnect/service/allowedSenders"), sortedValues(m_serviceAllowedSenders));
@@ -598,11 +602,18 @@ void StudentConnectFeaturePlugin::syncPolicyToComputer(const ComputerControlInte
 			.addArgument(Argument::Enabled, enabled)
 			.addArgument(Argument::VisiblePeers, enabled ? visiblePeersFor(key) : QStringList{})
 			.addArgument(Argument::AllowedRecipients, enabled ? allowedRecipientsFor(key) : QStringList{})
-			.addArgument(Argument::AllowedSenders, enabled ? allowedSendersFor(key) : QStringList{}));
+			.addArgument(Argument::AllowedSenders, enabled ? allowedSendersFor(key) : QStringList{})
+			.addArgument(Argument::PolicyVersion, m_masterPolicyVersion));
 }
 
 void StudentConnectFeaturePlugin::syncAllPolicies()
 {
+	++m_masterPolicyVersion;
+	if (m_masterPolicyVersion <= 0) m_masterPolicyVersion = 1;
+	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
+	settings.setValue(QStringLiteral("studentConnect/master/policyVersion"), m_masterPolicyVersion);
+	settings.sync();
+	m_policyAcknowledgements.clear();
 	for (auto it = m_computersByName.cbegin(); it != m_computersByName.cend(); ++it)
 	{
 		syncPolicyToComputer(it.value());
@@ -956,7 +967,28 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(ComputerControlInterface:
 	{
 		return false;
 	}
-	if (message.command<Command>() == Command::StudentMessage)
+	if (message.command<Command>() == Command::PolicyApplied)
+	{
+		const auto version = message.argument(Argument::PolicyVersion).toLongLong();
+		const auto computerName = canonicalName(computerControlInterface->computerName());
+		if (version == m_masterPolicyVersion && !computerName.isEmpty())
+		{
+			m_policyAcknowledgements.insert(computerName, version);
+			int acknowledged = 0;
+			for (auto it = m_policyAcknowledgements.cbegin(); it != m_policyAcknowledgements.cend(); ++it)
+			{
+				if (it.value() == m_masterPolicyVersion) ++acknowledged;
+			}
+			if (m_masterTranscript)
+			{
+				m_masterTranscript->append(tr("Policy Student Connect %1 applicata su %2 (%3/%4 PC).")
+					.arg(version).arg(computerControlInterface->computerName()).arg(acknowledged).arg(m_computersByName.size()));
+			}
+			setStatus(tr("Sincronizzazione policy %1: conferme ricevute da %2/%3 PC collegati.")
+				.arg(version).arg(acknowledged).arg(m_computersByName.size()));
+		}
+	}
+	else if (message.command<Command>() == Command::StudentMessage)
 	{
 		handleStudentMessage(computerControlInterface, message);
 	}
@@ -982,7 +1014,8 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 		const auto visiblePeers = message.argument(Argument::VisiblePeers).toStringList();
 		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
 		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
-		if (!message.hasArgument(Argument::Enabled) ||
+		const auto policyVersion = message.argument(Argument::PolicyVersion).toLongLong();
+		if (!message.hasArgument(Argument::Enabled) || !message.hasArgument(Argument::PolicyVersion) || policyVersion <= 0 ||
 			validNameList(visiblePeers) == false ||
 			validNameList(recipients) == false || validNameList(senders) == false)
 		{
@@ -993,12 +1026,14 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 		const auto previousVisiblePeers = m_serviceVisiblePeers;
 		const auto previousRecipients = m_serviceAllowedRecipients;
 		const auto previousSenders = m_serviceAllowedSenders;
+		const auto previousPolicyVersion = m_servicePolicyVersion;
 
 		m_serviceEnabled = message.argument(Argument::Enabled).toBool();
 		m_serviceVisiblePeers.clear();
 		for (const auto& name : visiblePeers) m_serviceVisiblePeers.insert(canonicalName(name));
 		m_serviceAllowedRecipients.clear();
 		m_serviceAllowedSenders.clear();
+		m_servicePolicyVersion = policyVersion;
 		for (const auto& name : recipients) m_serviceAllowedRecipients.insert(canonicalName(name));
 		for (const auto& name : senders) m_serviceAllowedSenders.insert(canonicalName(name));
 
@@ -1008,6 +1043,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 			m_serviceVisiblePeers = previousVisiblePeers;
 			m_serviceAllowedRecipients = previousRecipients;
 			m_serviceAllowedSenders = previousSenders;
+			m_servicePolicyVersion = previousPolicyVersion;
 			return true;
 		}
 		if (server.featureWorkerManager().isWorkerRunning(m_studentConnectFeature.uid()) == false)
@@ -1020,7 +1056,8 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 				.addArgument(Argument::Enabled, m_serviceEnabled)
 				.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
 				.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
-				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
+				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders))
+				.addArgument(Argument::PolicyVersion, m_servicePolicyVersion));
 		return true;
 	}
 
@@ -1043,7 +1080,8 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 					.addArgument(Argument::Enabled, m_serviceEnabled)
 					.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
 					.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
-					.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders)));
+					.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders))
+					.addArgument(Argument::PolicyVersion, m_servicePolicyVersion));
 		}
 		FeatureMessage safeMessage{m_studentConnectFeature.uid(), Command::DeliverMessage};
 		safeMessage.addArgument(Argument::Sender, message.argument(Argument::Sender).toString().left(255))
@@ -1061,6 +1099,27 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 	if (message.featureUid() != m_studentConnectFeature.uid())
 	{
 		return false;
+	}
+	if (message.command<Command>() == Command::PolicyApplied)
+	{
+		const auto appliedVersion = message.argument(Argument::PolicyVersion).toLongLong();
+		if (appliedVersion <= 0 || appliedVersion != m_servicePolicyVersion)
+		{
+			return true;
+		}
+		const FeatureMessage acknowledgement{m_studentConnectFeature.uid(), Command::PolicyApplied};
+		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
+		{
+			if (it->ioDevice() == nullptr || it->connection() == nullptr ||
+				server.isMessageContextAuthorized(*it) == false)
+			{
+				it = m_masterContexts.erase(it);
+				continue;
+			}
+			server.sendFeatureMessageReply(*it, acknowledgement.addArgument(Argument::PolicyVersion, appliedVersion));
+			++it;
+		}
+		return true;
 	}
 	if (message.command<Command>() != Command::StudentMessage)
 	{
@@ -1180,7 +1239,8 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wor
 		m_studentPeerDisplayNames.clear();
 		m_studentAllowedRecipients.clear();
 		m_studentAllowedSenders.clear();
-		if (validNameList(visiblePeers) && validNameList(recipients) && validNameList(senders))
+		const auto policyVersion = message.argument(Argument::PolicyVersion).toLongLong();
+		if (validNameList(visiblePeers) && validNameList(recipients) && validNameList(senders) && policyVersion > 0)
 		{
 			for (const auto& name : visiblePeers)
 			{
@@ -1204,6 +1264,12 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wor
 			m_studentEnabled = false;
 		}
 		refreshStudentControls();
+		if (m_studentEnabled || (!m_studentEnabled && visiblePeers.isEmpty() && recipients.isEmpty() && senders.isEmpty()))
+		{
+			worker.sendFeatureMessageReply(
+				FeatureMessage{m_studentConnectFeature.uid(), Command::PolicyApplied}
+					.addArgument(Argument::PolicyVersion, policyVersion));
+		}
 		return true;
 	}
 	if (command == Command::DeliverMessage)

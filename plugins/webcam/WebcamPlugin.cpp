@@ -242,8 +242,9 @@ public:
         controls->setVerticalSpacing(6);
 
         controls->addWidget(new QLabel(tr("Modalità:"), this), 0, 0);
-        m_modeSelector->addItem(tr("Solo audio"), 0);
-        m_modeSelector->addItem(tr("Webcam + audio"), 1);
+        m_modeSelector->addItem(tr("Solo video"), 0);
+        m_modeSelector->addItem(tr("Solo audio"), 1);
+        m_modeSelector->addItem(tr("Video più audio"), 2);
         controls->addWidget(m_modeSelector, 0, 1);
         controls->addWidget(new QLabel(tr("Ingresso audio:"), this), 0, 2);
         controls->addWidget(m_audioInputSelector, 0, 3);
@@ -452,22 +453,23 @@ private:
     void updateModeControls()
     {
         const int mode = m_modeSelector->currentData().toInt();
-        const bool audioOnly = mode == 0;
-        const bool webcamMode = mode == 1;
+        const bool videoEnabled = mode == 0 || mode == 2;
+        const bool audioEnabled = mode == 1 || mode == 2;
+        const bool audioOnly = !videoEnabled;
         const bool running = m_camera || m_audioSource;
 
-        m_audioInputSelector->setEnabled(!running &&
+        m_audioInputSelector->setEnabled(audioEnabled && !running &&
                                          m_audioInputSelector->count() > 0);
-        m_cameraLabel->setVisible(webcamMode);
-        m_cameraSelector->setVisible(webcamMode);
-        m_cameraSelector->setEnabled(webcamMode && !running &&
+        m_cameraLabel->setVisible(videoEnabled);
+        m_cameraSelector->setVisible(videoEnabled);
+        m_cameraSelector->setEnabled(videoEnabled && !running &&
                                      m_cameraSelector->count() > 0);
-        m_resolutionLabel->setVisible(webcamMode);
-        m_resolutionSelector->setVisible(webcamMode);
-        m_resolutionSelector->setEnabled(webcamMode && !running &&
+        m_resolutionLabel->setVisible(videoEnabled);
+        m_resolutionSelector->setVisible(videoEnabled);
+        m_resolutionSelector->setEnabled(videoEnabled && !running &&
                                          m_resolutionSelector->count() > 0);
-        m_displayModeSelector->setEnabled(webcamMode && !running);
-        m_preview->setVisible(!audioOnly);
+        m_displayModeSelector->setEnabled(videoEnabled && !running);
+        m_preview->setVisible(videoEnabled);
 
         if (audioOnly)
         {
@@ -475,8 +477,8 @@ private:
             m_preview->setText(tr("Modalità solo audio: nessun riquadro video verrà aperto sui PC studenti."));
         }
 
-        const bool audioAvailable = m_audioInputSelector->count() > 0;
-        const bool webcamAvailable = !webcamMode || m_cameraSelector->count() > 0;
+        const bool audioAvailable = !audioEnabled || m_audioInputSelector->count() > 0;
+        const bool webcamAvailable = !videoEnabled || m_cameraSelector->count() > 0;
         m_startButton->setEnabled(!running && audioAvailable && webcamAvailable);
     }
 
@@ -530,10 +532,11 @@ private:
         }
 
         const int mode = m_modeSelector->currentData().toInt();
-        const bool audioOnly = mode == 0;
-        const bool videoEnabled = !audioOnly;
+        const bool videoEnabled = mode == 0 || mode == 2;
+        const bool audioOnly = !videoEnabled;
+        const bool audioEnabled = mode == 1 || mode == 2;
 
-        if (!startAudioCapture())
+        if (audioEnabled && !startAudioCapture())
         {
             QMessageBox::warning(this, tr("Audio non disponibile"),
                 tr("Non è stato possibile aprire il microfono selezionato a 48 kHz. La trasmissione non è stata avviata."));
@@ -587,7 +590,7 @@ private:
         }
 
         const int displayMode = m_displayModeSelector->currentData().toInt();
-        if (!m_startSession || !m_startSession(displayMode, true, audioOnly))
+        if (!m_startSession || !m_startSession(displayMode, audioEnabled, audioOnly))
         {
             stopAudioCapture();
             m_status->setText(tr("Impossibile avviare la sessione sui PC studenti."));
@@ -645,8 +648,16 @@ private:
         {
             const QString resolutionText = QStringLiteral("%1×%2")
                 .arg(requestedResolution.width()).arg(requestedResolution.height());
-            m_status->setText(tr("Webcam + audio attivi: %1 a %2 fps, H.264 e audio Opus mono 48 kHz/128 kbit/s.")
-                                  .arg(resolutionText).arg(frameRate));
+            if (audioEnabled)
+            {
+                m_status->setText(tr("Video più audio attivi: %1 a %2 fps, H.264 e audio Opus mono 48 kHz/128 kbit/s.")
+                                      .arg(resolutionText).arg(frameRate));
+            }
+            else
+            {
+                m_status->setText(tr("Solo video attivo: %1 a %2 fps, H.264 su multicast UDP senza audio.")
+                                      .arg(resolutionText).arg(frameRate));
+            }
         }
     }
 

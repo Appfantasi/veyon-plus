@@ -38,15 +38,39 @@ UsbStorageControlPlugin::UsbStorageControlPlugin(QObject* parent) :
 	m_features({m_blockUsbFeature, m_allowUsbFeature})
 {
 	m_enforcementTimer.setInterval(3000);
-	connect(&m_enforcementTimer, &QTimer::timeout, this, []() {
+	connect(&m_enforcementTimer, &QTimer::timeout, this, [this]() {
 #ifdef _WIN32
 		if (UsbControl::isBlockActive())
 		{
 			if (!UsbControl::blockPresentUsbStorage())
 				qWarning() << "USB Storage Control: periodic enforcement completed with errors";
 		}
+		else if (UsbControl::hasPendingRestore())
+		{
+			// Keep retrying an Allow operation that could not finish because a
+			// USB device was disconnected or Windows was still starting its PnP stack.
+			if (UsbControl::restoreUsbStorageDisabledByPlugin())
+			{
+				qInfo() << "USB Storage Control: all pending USB storage restores completed";
+				m_enforcementTimer.stop();
+			}
+			else
+			{
+				qWarning() << "USB Storage Control: pending USB restore will be retried";
+			}
+		}
+		else
+		{
+			m_enforcementTimer.stop();
+		}
 #endif
 	});
+
+#ifdef _WIN32
+	// Recover a block or an unfinished Allow operation after Veyon Service restarts.
+	if (UsbControl::isBlockActive() || UsbControl::hasPendingRestore())
+		m_enforcementTimer.start();
+#endif
 }
 
 const FeatureList& UsbStorageControlPlugin::featureList() const
@@ -184,9 +208,15 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 		m_enforcementTimer.stop();
 		const bool ok = UsbControl::apply(false);
 		if (ok)
+		{
 			qInfo() << "USB Storage Control: blocking disabled and owned devices restored";
+		}
 		else
-			qWarning() << "USB Storage Control: restore completed with errors; owned IDs retained for retry";
+		{
+			qWarning() << "USB Storage Control: restore incomplete; pending device IDs retained";
+			if (!UsbControl::isBlockActive() && UsbControl::hasPendingRestore())
+				m_enforcementTimer.start();
+		}
 	}
 	return true;
 #else

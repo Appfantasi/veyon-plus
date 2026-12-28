@@ -1107,7 +1107,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 		{
 			return true;
 		}
-		const FeatureMessage acknowledgement{m_studentConnectFeature.uid(), Command::PolicyApplied};
+		FeatureMessage acknowledgement{m_studentConnectFeature.uid(), Command::PolicyApplied};
 		for (auto it = m_masterContexts.begin(); it != m_masterContexts.end();)
 		{
 			if (it->ioDevice() == nullptr || it->connection() == nullptr ||
@@ -1116,7 +1116,8 @@ bool StudentConnectFeaturePlugin::handleFeatureMessageFromWorker(VeyonServerInte
 				it = m_masterContexts.erase(it);
 				continue;
 			}
-			server.sendFeatureMessageReply(*it, acknowledgement.addArgument(Argument::PolicyVersion, appliedVersion));
+			server.sendFeatureMessageReply(*it, FeatureMessage{m_studentConnectFeature.uid(), Command::PolicyApplied}
+				.addArgument(Argument::PolicyVersion, appliedVersion));
 			++it;
 		}
 		return true;

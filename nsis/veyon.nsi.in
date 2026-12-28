@@ -223,6 +223,7 @@ CreateShortCut "$DESKTOP\Veyon Master.lnk" "$INSTDIR\${MAIN_APP_EXE}"
 SectionEnd
 
 Section "Interception driver" SEC_INTERCEPTION
+SectionIn RO
 ${INSTALL_TYPE}
 SetOutPath "$INSTDIR\interception"
 File "interception\\*"

@@ -253,7 +253,7 @@ inline bool restoreUsbStorageDisabledByPlugin()
 	{
 		const std::wstring wideId = id.toStdWString();
 		DEVINST devNode = 0;
-		const CONFIGRET locateResult = CM_Locate_DevNodeW(
+		CONFIGRET locateResult = CM_Locate_DevNodeW(
 			&devNode, const_cast<DEVINSTID_W>(wideId.c_str()), CM_LOCATE_DEVNODE_NORMAL);
 		if (locateResult == CR_NO_SUCH_DEVNODE)
 		{
@@ -282,24 +282,65 @@ inline bool restoreUsbStorageDisabledByPlugin()
 			continue;
 		}
 
-		const CONFIGRET enableResult = CM_Enable_DevNode(devNode, 0);
+		// CM_Enable_DevNode returns before the device stack is necessarily started.
+		// Re-enumerate the node and poll the PnP status instead of treating an
+		// immediate DN_STARTED==false as a permanent restoration failure.
+		CONFIGRET enableResult = CM_Enable_DevNode(devNode, 0);
 		if (enableResult != CR_SUCCESS)
 		{
-			qWarning() << "USB Storage Control: CM_Enable_DevNode failed for" << id
-					   << static_cast<unsigned long>(enableResult);
+			qWarning() << "USB Storage Control: first CM_Enable_DevNode attempt failed for"
+					   << id << static_cast<unsigned long>(enableResult);
+		}
+
+		const CONFIGRET reenumerateResult =
+			CM_Reenumerate_DevNode(devNode, CM_REENUMERATE_SYNCHRONOUS);
+		if (reenumerateResult != CR_SUCCESS)
+		{
+			qWarning() << "USB Storage Control: CM_Reenumerate_DevNode reported"
+					   << static_cast<unsigned long>(reenumerateResult) << "for" << id;
+		}
+
+		bool enabledAndStarted = false;
+		for (unsigned int attempt = 0; attempt < 30; ++attempt)
+		{
+			devNode = 0;
+			locateResult = CM_Locate_DevNodeW(
+				&devNode, const_cast<DEVINSTID_W>(wideId.c_str()), CM_LOCATE_DEVNODE_NORMAL);
+			if (locateResult == CR_SUCCESS)
+			{
+				started = false;
+				if (queryDevNodeStarted(devNode, &started) && started)
+				{
+					enabledAndStarted = true;
+					break;
+				}
+
+				// Retry the enable operation while the device is still present.
+				enableResult = CM_Enable_DevNode(devNode, 0);
+				if (enableResult != CR_SUCCESS && attempt == 0)
+				{
+					qWarning() << "USB Storage Control: CM_Enable_DevNode retry failed for"
+							   << id << static_cast<unsigned long>(enableResult);
+				}
+			}
+			else if (locateResult != CR_NO_SUCH_DEVNODE)
+			{
+				qWarning() << "USB Storage Control: device lookup during restore failed for"
+						   << id << static_cast<unsigned long>(locateResult);
+			}
+
+			Sleep(200);
+		}
+
+		if (!enabledAndStarted)
+		{
+			qWarning() << "USB Storage Control: device did not reach DN_STARTED after enable/re-enumeration:"
+					   << id;
 			remainingIds.append(id);
 			success = false;
 			continue;
 		}
 
-		started = false;
-		if (!queryDevNodeStarted(devNode, &started) || !started)
-		{
-			qWarning() << "USB Storage Control: enable not yet confirmed for" << id;
-			remainingIds.append(id);
-			success = false;
-			continue;
-		}
 		++restored;
 		qInfo() << "USB Storage Control: restored storage function" << id;
 	}

@@ -29,6 +29,7 @@ add_custom_target(windows-binaries
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/interception
 	COMMAND cp ${CMAKE_SOURCE_DIR}/3rdparty/interception/* ${WINDOWS_INSTALL_FILES}/interception
+	COMMAND test -s ${WINDOWS_INSTALL_FILES}/interception/install-interception.exe
 	COMMAND cp ${CMAKE_SOURCE_DIR}/3rdparty/ddengine/${DLL_DDENGINE} ${WINDOWS_INSTALL_FILES}
 	COMMAND cp core/veyon-core.dll ${WINDOWS_INSTALL_FILES}
 	COMMAND find . -mindepth 2 -name 'veyon-*.exe' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/ '\;'

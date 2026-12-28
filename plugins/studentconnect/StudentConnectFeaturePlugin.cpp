@@ -614,10 +614,17 @@ void StudentConnectFeaturePlugin::syncAllPolicies()
 	settings.setValue(QStringLiteral("studentConnect/master/policyVersion"), m_masterPolicyVersion);
 	settings.sync();
 	m_policyAcknowledgements.clear();
+	int connected = 0;
 	for (auto it = m_computersByName.cbegin(); it != m_computersByName.cend(); ++it)
 	{
+		if (it.value() && it.value()->state() == ComputerControlInterface::State::Connected)
+		{
+			++connected;
+		}
 		syncPolicyToComputer(it.value());
 	}
+	setStatus(tr("Policy %1 inviata. In attesa di conferma da %2 PC collegati; i PC offline riceveranno la policy alla riconnessione.")
+		.arg(m_masterPolicyVersion).arg(connected));
 }
 
 void StudentConnectFeaturePlugin::setGlobalEnabled(bool enabled)
@@ -991,17 +998,25 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(ComputerControlInterface:
 		{
 			m_policyAcknowledgements.insert(computerName, version);
 			int acknowledged = 0;
+			int connected = 0;
+			for (auto it = m_computersByName.cbegin(); it != m_computersByName.cend(); ++it)
+			{
+				if (it.value() && it.value()->state() == ComputerControlInterface::State::Connected)
+				{
+					++connected;
+				}
+			}
 			for (auto it = m_policyAcknowledgements.cbegin(); it != m_policyAcknowledgements.cend(); ++it)
 			{
 				if (it.value() == m_masterPolicyVersion) ++acknowledged;
 			}
 			if (m_masterTranscript)
 			{
-				m_masterTranscript->append(tr("Policy Student Connect %1 applicata su %2 (%3/%4 PC).")
-					.arg(version).arg(computerControlInterface->computerName()).arg(acknowledged).arg(m_computersByName.size()));
+				m_masterTranscript->append(tr("Policy Student Connect %1 applicata su %2 (%3/%4 PC collegati).")
+					.arg(version).arg(computerControlInterface->computerName()).arg(acknowledged).arg(connected));
 			}
 			setStatus(tr("Sincronizzazione policy %1: conferme ricevute da %2/%3 PC collegati.")
-				.arg(version).arg(acknowledged).arg(m_computersByName.size()));
+				.arg(version).arg(acknowledged).arg(connected));
 		}
 	}
 	else if (message.command<Command>() == Command::StudentMessage)

@@ -1346,9 +1346,23 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		const auto peers = sortedValues(m_studentVisiblePeers);
 		for (const auto& peer : peers)
 		{
-			const bool authorized = m_studentAllowedRecipients.contains(peer);
+			const bool canSend = m_studentAllowedRecipients.contains(peer);
+			const bool canReceive = m_studentAllowedSenders.contains(peer);
+			const bool authorized = canSend;
 			auto displayName = m_studentPeerDisplayNames.value(peer, peer);
-			if (!authorized)
+			if (canSend && canReceive)
+			{
+				displayName += tr(" (reciproco)");
+			}
+			else if (canSend)
+			{
+				displayName += tr(" (solo invio)");
+			}
+			else if (canReceive)
+			{
+				displayName += tr(" (solo ricezione)");
+			}
+			else
 			{
 				displayName += tr(" (non autorizzato)");
 			}
@@ -1357,12 +1371,16 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 			if (authorized)
 			{
 				item->setFlags(item->flags() | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-				item->setToolTip(tr("Autorizzato dal docente: puoi inviare messaggi."));
+				item->setToolTip(canReceive
+					? tr("Comunicazione reciproca autorizzata dal docente: puoi inviare e ricevere messaggi.")
+					: tr("Puoi inviare messaggi a questo PC, ma non è autorizzato a risponderti."));
 			}
 			else
 			{
 				item->setFlags(Qt::ItemFlags(Qt::ItemIsEnabled));
-				item->setToolTip(tr("PC abilitato a Student Connect, ma la comunicazione con questo PC non è stata autorizzata."));
+				item->setToolTip(canReceive
+					? tr("Questo PC può inviarti messaggi, ma tu non sei autorizzato a rispondergli.")
+					: tr("Comunicazione non autorizzata dal docente in nessuna direzione."));
 			}
 			if (authorized && previousSelection.contains(peer))
 			{

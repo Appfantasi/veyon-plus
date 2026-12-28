@@ -40,7 +40,7 @@ public:
 	}
 	QVersionNumber version() const override { return QVersionNumber(1, 0); }
 	QString name() const override { return QStringLiteral("StudentConnect"); }
-	QString description() const override { return tr("Teacher-controlled student-to-student messaging"); }
+	QString description() const override { return tr("Open student-to-student messaging"); }
 	QString vendor() const override { return QStringLiteral("Appfantasi"); }
 	QString copyright() const override { return QStringLiteral("Copyright (C) Appfantasi"); }
 

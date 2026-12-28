@@ -26,10 +26,10 @@ class StudentConnectFeaturePlugin final : public QObject, FeatureProviderInterfa
 	Q_INTERFACES(PluginInterface FeatureProviderInterface)
 
 public:
-	enum class Argument { Enabled, VisiblePeers, AllowedRecipients, AllowedSenders, Recipients, Sender, Text, MessageId };
+	enum class Argument { Enabled, VisiblePeers, AllowedRecipients, AllowedSenders, Recipients, Sender, Text, MessageId, PolicyVersion };
 	Q_ENUM(Argument)
 
-	enum class Command { Initialize = 1, ApplyPolicy, StudentMessage, DeliverMessage };
+	enum class Command { Initialize = 1, ApplyPolicy, StudentMessage, DeliverMessage, PolicyApplied };
 	Q_ENUM(Command)
 
 	explicit StudentConnectFeaturePlugin(QObject* parent = nullptr);
@@ -122,6 +122,8 @@ private:
 	QSet<QObject*> m_observedComputerInterfaces;
 	bool m_masterPolicyLoaded{false};
 	bool m_masterGlobalEnabled{false};
+	qint64 m_masterPolicyVersion{0};
+	QMap<QString, qint64> m_policyAcknowledgements;
 
 	QPointer<QDialog> m_studentDialog;
 	QPointer<QListWidget> m_studentRoster;
@@ -138,6 +140,7 @@ private:
 	QSet<QString> m_studentAllowedSenders;
 
 	bool m_serviceEnabled{false};
+	qint64 m_servicePolicyVersion{0};
 	QSet<QString> m_serviceVisiblePeers;
 	QSet<QString> m_serviceAllowedRecipients;
 	QSet<QString> m_serviceAllowedSenders;

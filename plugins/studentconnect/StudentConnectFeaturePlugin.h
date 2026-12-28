@@ -61,7 +61,7 @@ public:
 
 private:
 	static constexpr int MaximumMessageLength = 2000;
-	static constexpr int MaximumRecipientsPerMessage = 27;
+	static constexpr int MaximumRecipientsPerMessage = 28;
 	static constexpr int MaximumStudents = 128;
 	static constexpr int MaximumMessagesPerWindow = 15;
 	static constexpr qint64 MessageRateWindowMs = 10000;

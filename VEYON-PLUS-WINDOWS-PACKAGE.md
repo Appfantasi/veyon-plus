@@ -2,7 +2,7 @@
 
 Il pacchetto Windows x64 comprende l'installer Veyon Plus e i plugin aggiuntivi compilati per la stessa versione e toolchain:
 
-- **Classroom Chat**: chat docente-studente, comandi globali, cronologia persistente e allegati bidirezionali fino a 2 GiB per file, inclusi i formati Adobe supportati.
+- **Classroom Chat**: chat docente-studente, comandi globali, cronologia persistente e allegati bidirezionali fino a 2 GiB per file; i filtri di invio includono formati Adobe, TXT, PDF, Word, Excel, PowerPoint, OpenDocument, archivi ZIP/7Z/RAR, immagini, audio e video, oltre a «Tutti i file».
 - **Student Connect**: messaggistica separata tra studenti, con autorizzazioni e gestione di coppie e gruppi controllate dal docente.
 - **USB Storage Control**: blocco/consenso delle memorie USB; le tavolette grafiche e le periferiche HID devono restare utilizzabili.
 - **Webcam**: plugin webcam Veyon Plus.

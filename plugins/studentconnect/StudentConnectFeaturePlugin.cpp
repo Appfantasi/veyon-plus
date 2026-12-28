@@ -705,24 +705,26 @@ void StudentConnectFeaturePlugin::applySelectedGroup()
 		return;
 	}
 
+	const auto groupName = m_groupSelector->currentText();
 	const auto previousAllowed = m_allowedPairs;
+	const auto previousIndividual = m_individualAllowedPairs;
+	const auto previousGroupAllowed = m_groupAllowedPairs;
 	const auto previousBlocked = m_blockedPairs;
 	const auto previousEnabled = m_enabledStudents;
-	const auto members = m_groups.value(m_groupSelector->currentText());
+	const auto members = m_groups.value(groupName);
 
-	// Applying a group is an explicit teacher authorization: enable every
-	// current group member as an individual Student Connect participant.
+	// Applying a group grants every directed pair in both directions. Store
+	// these grants under the group identity so later edits/deletion can revoke
+	// only permissions originating from this group.
 	QSet<QString> activeMembers;
 	for (const auto& member : members)
 	{
-		if (m_computerDisplayNames.contains(member) == false)
+		if (m_computerDisplayNames.contains(member))
 		{
-			continue;
+			activeMembers.insert(member);
+			m_enabledStudents.insert(member);
 		}
-		activeMembers.insert(member);
-		m_enabledStudents.insert(member);
 	}
-
 	if (activeMembers.size() < 2)
 	{
 		m_enabledStudents = previousEnabled;
@@ -730,8 +732,7 @@ void StudentConnectFeaturePlugin::applySelectedGroup()
 		return;
 	}
 
-	// A group grant is always mutual. Remove any older one-way block for
-	// each member pair and write both directed permissions explicitly.
+	QSet<QString> groupGrants;
 	int grantedDirections = 0;
 	const auto orderedMembers = sortedValues(activeMembers);
 	for (int first = 0; first < orderedMembers.size(); ++first)
@@ -742,26 +743,22 @@ void StudentConnectFeaturePlugin::applySelectedGroup()
 			const auto& right = orderedMembers.at(second);
 			const auto leftToRight = pairKey(left, right);
 			const auto rightToLeft = pairKey(right, left);
-
+			groupGrants.insert(leftToRight);
+			groupGrants.insert(rightToLeft);
 			m_blockedPairs.remove(leftToRight);
 			m_blockedPairs.remove(rightToLeft);
-
-			if (m_allowedPairs.contains(leftToRight) == false)
-			{
-				m_allowedPairs.insert(leftToRight);
-				++grantedDirections;
-			}
-			if (m_allowedPairs.contains(rightToLeft) == false)
-			{
-				m_allowedPairs.insert(rightToLeft);
-				++grantedDirections;
-			}
+			if (!m_allowedPairs.contains(leftToRight)) ++grantedDirections;
+			if (!m_allowedPairs.contains(rightToLeft)) ++grantedDirections;
 		}
 	}
+	m_groupAllowedPairs.insert(groupName, groupGrants);
+	rebuildAllowedPairsFromSources();
 
 	if (!persistMasterPolicy())
 	{
 		m_allowedPairs = previousAllowed;
+		m_individualAllowedPairs = previousIndividual;
+		m_groupAllowedPairs = previousGroupAllowed;
 		m_blockedPairs = previousBlocked;
 		m_enabledStudents = previousEnabled;
 		setStatus(tr("Errore: impossibile salvare le abilitazioni e le autorizzazioni del gruppo."));
@@ -788,16 +785,24 @@ void StudentConnectFeaturePlugin::deleteSelectedGroup()
 	{
 		return;
 	}
-	const auto previous = m_groups;
-	m_groups.remove(m_groupSelector->currentText());
+	const auto groupName = m_groupSelector->currentText();
+	const auto previousGroups = m_groups;
+	const auto previousAllowed = m_allowedPairs;
+	const auto previousGroupAllowed = m_groupAllowedPairs;
+	m_groups.remove(groupName);
+	m_groupAllowedPairs.remove(groupName);
+	rebuildAllowedPairsFromSources();
 	if (!persistMasterPolicy())
 	{
-		m_groups = previous;
+		m_groups = previousGroups;
+		m_allowedPairs = previousAllowed;
+		m_groupAllowedPairs = previousGroupAllowed;
 		setStatus(tr("Errore: impossibile eliminare il gruppo."));
 		return;
 	}
+	syncAllPolicies();
 	refreshGroupSelector();
-	setStatus(tr("Gruppo eliminato. Le autorizzazioni già concesse alle coppie non sono state modificate."));
+	setStatus(tr("Gruppo eliminato. Revocate solo le autorizzazioni generate da questo gruppo; restano quelle individuali e degli altri gruppi."));
 }
 
 void StudentConnectFeaturePlugin::updatePairPermission(bool allow, bool block)

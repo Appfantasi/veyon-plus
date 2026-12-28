@@ -35,12 +35,28 @@ UsbStorageControlPlugin::UsbStorageControlPlugin(QObject* parent) :
 	m_features({m_blockUsbFeature, m_allowUsbFeature})
 {
 	m_enforcementTimer.setInterval(3000);
-	connect(&m_enforcementTimer, &QTimer::timeout, this, []() {
+	connect(&m_enforcementTimer, &QTimer::timeout, this, [this]() {
 #ifdef _WIN32
 		if (UsbControl::isBlockActive())
 		{
 			if (!UsbControl::blockPresentUsbStorage())
 				qWarning() << "USB Storage Control: periodic enforcement completed with errors";
+		}
+		else if (UsbControl::hasPendingRestore())
+		{
+			if (UsbControl::restoreUsbStorageDisabledByPlugin())
+			{
+				qInfo() << "USB Storage Control: all pending USB restores completed";
+				m_enforcementTimer.stop();
+			}
+			else
+			{
+				qWarning() << "USB Storage Control: restore remains pending; retrying";
+			}
+		}
+		else
+		{
+			m_enforcementTimer.stop();
 		}
 #endif
 	});
@@ -108,6 +124,11 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 		return false;
 
 #ifdef _WIN32
+	// This callback is executed by the managed system worker (LocalSystem).
+	// Resume block enforcement or unfinished restore work only in this context.
+	if (UsbControl::isBlockActive() || UsbControl::hasPendingRestore())
+		m_enforcementTimer.start();
+
 	const bool block = message.featureUid() ==
 			Feature::Uid("8d3c7f61-0a62-4b9d-9f4e-6b9b01c9b102");
 
@@ -126,9 +147,15 @@ bool UsbStorageControlPlugin::handleFeatureMessage(
 		m_enforcementTimer.stop();
 		const bool ok = UsbControl::apply(false);
 		if (ok)
+		{
 			qInfo() << "USB Storage Control: blocking disabled and owned devices restored";
+		}
 		else
-			qWarning() << "USB Storage Control: restore completed with errors; owned IDs retained for retry";
+		{
+			qWarning() << "USB Storage Control: restore incomplete; pending device IDs retained";
+			if (!UsbControl::isBlockActive() && UsbControl::hasPendingRestore())
+				m_enforcementTimer.start();
+		}
 	}
 	return true;
 #else

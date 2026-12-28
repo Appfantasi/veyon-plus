@@ -58,7 +58,7 @@ if [[ -n "${VEYON_PLUS_EXTRA_PLUGINS:-}" ]]; then
   read -r -a extra_plugins <<< "$VEYON_PLUS_EXTRA_PLUGINS"
 fi
 
-for plugin in webcam classroomchat demo "${extra_plugins[@]}"; do
+for plugin in webcam classroomchat demo filetransfer "${extra_plugins[@]}"; do
   plugin_dll="$BUILDDIR/plugins/$plugin/$plugin.dll"
   if [[ ! -s "$plugin_dll" ]]; then
     echo "Expected standalone plugin DLL was not produced: $plugin_dll" >&2

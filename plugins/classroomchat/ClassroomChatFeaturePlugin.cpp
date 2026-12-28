@@ -104,6 +104,30 @@ QString studentHistorySettingsKey()
 	return QStringLiteral("classroomChat/studentHistoryByIdentity/") + QString::fromLatin1(digest);
 }
 
+QString classroomChatAttachmentFileFilters()
+{
+	// Put the complete supported-format filter first: the dialog must not open
+	// showing only text files and hide Office, archive and Adobe formats.
+	return QStringLiteral(
+		"Tutti i formati supportati (*.txt *.rtf *.md *.csv *.log *.xml *.json *.html *.htm "
+		"*.pdf *.doc *.docx *.docm *.dotx *.dotm *.odt *.odf "
+		"*.xls *.xlsx *.xlsm *.xlsb *.ods "
+		"*.ppt *.pptx *.pptm *.pps *.ppsx *.potx *.odp "
+		"*.zip *.7z *.rar *.tar *.gz *.tgz *.bz2 *.xz "
+		"*.psd *.psb *.ai *.ait *.eps *.indd *.indt *.idml *.prproj *.aep *.aepx *.xd "
+		"*.jpg *.jpeg *.png *.gif *.tif *.tiff *.bmp *.webp *.svg *.raw *.dng "
+		"*.mp3 *.wav *.m4a *.aac *.flac *.mp4 *.mov *.avi *.mkv *.webm);;"
+		"File di testo e dati (*.txt *.rtf *.md *.csv *.log *.xml *.json *.html *.htm);;"
+		"Documenti e PDF (*.pdf *.doc *.docx *.docm *.dotx *.dotm *.odt *.odf);;"
+		"Fogli di calcolo (*.xls *.xlsx *.xlsm *.xlsb *.ods *.csv);;"
+		"Presentazioni (*.ppt *.pptx *.pptm *.pps *.ppsx *.potx *.odp);;"
+		"Archivi compressi (*.zip *.7z *.rar *.tar *.gz *.tgz *.bz2 *.xz);;"
+		"Grafica e Adobe (*.psd *.psb *.ai *.ait *.eps *.indd *.indt *.idml *.prproj *.aep *.aepx *.xd "
+		"*.jpg *.jpeg *.png *.gif *.tif *.tiff *.bmp *.webp *.svg *.raw *.dng);;"
+		"Audio e video (*.mp3 *.wav *.m4a *.aac *.flac *.mp4 *.mov *.avi *.mkv *.webm);;"
+		"Tutti i file (*.*)");
+}
+
 QString studentHelpRequestIdsSettingsKey()
 {
 	return studentHistorySettingsKey() + QStringLiteral("/helpRequestIds");
@@ -1726,7 +1750,7 @@ void ClassroomChatFeaturePlugin::sendTeacherAttachment()
 	{
 		return;
 	}
-	const auto path = QFileDialog::getOpenFileName(m_masterDialog, tr("Seleziona allegato da inviare"), QString(), tr("File di testo e dati (*.txt *.rtf *.md *.csv *.log *.xml *.json *.html *.htm);;Documenti e PDF (*.pdf *.doc *.docx *.docm *.dotx *.dotm *.odt);;Fogli di calcolo (*.xls *.xlsx *.xlsm *.xlsb *.ods);;Presentazioni (*.ppt *.pptx *.pptm *.pps *.ppsx *.potx *.odp);;Archivi compressi (*.zip *.7z *.rar *.tar *.gz *.tgz *.bz2 *.xz);;Grafica e Adobe (*.psd *.psb *.ai *.ait *.eps *.indd *.indt *.idml *.prproj *.aep *.aepx *.jpg *.jpeg *.png *.gif *.tif *.tiff *.bmp *.webp *.svg *.raw *.dng);;Audio e video (*.mp3 *.wav *.m4a *.aac *.flac *.mp4 *.mov *.avi *.mkv *.webm);;Tutti i file (*.*)"));
+	const auto path = QFileDialog::getOpenFileName(m_masterDialog, tr("Seleziona allegato da inviare"), QString(), classroomChatAttachmentFileFilters());
 	if (path.isEmpty())
 	{
 		return;
@@ -2153,7 +2177,7 @@ void ClassroomChatFeaturePlugin::sendStudentAttachment()
 {
 	if (m_worker == nullptr || m_studentConversationId.isNull() || m_studentConversationSuspended ||
 		m_studentChatGloballyDisabled || m_studentChatIndividuallyDisabled || m_studentWritingBlocked || m_studentRepliesBlocked) return;
-	const auto path = QFileDialog::getOpenFileName(m_studentDialog, tr("Invia allegato al docente"), QString(), tr("File di testo e dati (*.txt *.rtf *.md *.csv *.log *.xml *.json *.html *.htm);;Documenti e PDF (*.pdf *.doc *.docx *.docm *.dotx *.dotm *.odt);;Fogli di calcolo (*.xls *.xlsx *.xlsm *.xlsb *.ods);;Presentazioni (*.ppt *.pptx *.pptm *.pps *.ppsx *.potx *.odp);;Archivi compressi (*.zip *.7z *.rar *.tar *.gz *.tgz *.bz2 *.xz);;Grafica e Adobe (*.psd *.psb *.ai *.ait *.eps *.indd *.indt *.idml *.prproj *.aep *.aepx *.jpg *.jpeg *.png *.gif *.tif *.tiff *.bmp *.webp *.svg *.raw *.dng);;Audio e video (*.mp3 *.wav *.m4a *.aac *.flac *.mp4 *.mov *.avi *.mkv *.webm);;Tutti i file (*.*)"));
+	const auto path = QFileDialog::getOpenFileName(m_studentDialog, tr("Invia allegato al docente"), QString(), classroomChatAttachmentFileFilters());
 	if (path.isEmpty()) return;
 	auto sender = std::make_shared<ClassroomChatAttachmentSender>();
 	if (!sender->open(path))

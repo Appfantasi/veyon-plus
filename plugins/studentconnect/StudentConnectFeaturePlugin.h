@@ -79,6 +79,7 @@ private:
 	void showMasterDialog(VeyonMasterInterface& master);
 	void refreshMasterView();
 	void refreshGroupSelector();
+	void rebuildAllowedPairsFromSources();
 	void syncAllPolicies();
 	void setGlobalEnabled(bool enabled);
 	void syncPolicyToComputer(const ComputerControlInterface::Pointer& computer);
@@ -113,7 +114,9 @@ private:
 	QMap<QString, ComputerControlInterface::Pointer> m_computersByName;
 	QMap<QString, QString> m_computerDisplayNames;
 	QSet<QString> m_enabledStudents;
-	QSet<QString> m_allowedPairs;
+	QSet<QString> m_allowedPairs; // Effective union of individual and group grants.
+	QSet<QString> m_individualAllowedPairs;
+	QMap<QString, QSet<QString>> m_groupAllowedPairs;
 	QSet<QString> m_blockedPairs;
 	QMap<QString, QStringList> m_groups;
 	QSet<QObject*> m_observedComputerInterfaces;

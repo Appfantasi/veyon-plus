@@ -158,11 +158,24 @@ void StudentConnectFeaturePlugin::loadMasterPolicy()
 	m_masterGlobalEnabled = settings.value(QStringLiteral("studentConnect/master/globalEnabled"), false).toBool();
 	const auto enabled = settings.value(QStringLiteral("studentConnect/master/enabledStudents")).toStringList();
 	const auto allowed = settings.value(QStringLiteral("studentConnect/master/allowedPairs")).toStringList();
+	const auto individualAllowed = settings.value(QStringLiteral("studentConnect/master/individualAllowedPairs"));
+	const auto savedGroupAllowed = settings.value(QStringLiteral("studentConnect/master/groupAllowedPairs")).toMap();
 	const auto blocked = settings.value(QStringLiteral("studentConnect/master/blockedPairs")).toStringList();
 	const auto groups = settings.value(QStringLiteral("studentConnect/master/groups")).toMap();
 
 	m_enabledStudents = QSet<QString>(enabled.cbegin(), enabled.cend());
 	m_allowedPairs = QSet<QString>(allowed.cbegin(), allowed.cend());
+	// Migrate existing installations safely: permissions created before source
+	// tracking existed are treated as individual grants and are never silently lost.
+	const auto individualList = individualAllowed.isValid()
+		? individualAllowed.toStringList() : allowed;
+	m_individualAllowedPairs = QSet<QString>(individualList.cbegin(), individualList.cend());
+	m_groupAllowedPairs.clear();
+	for (auto it = savedGroupAllowed.cbegin(); it != savedGroupAllowed.cend(); ++it)
+	{
+		const auto values = it.value().toStringList();
+		m_groupAllowedPairs.insert(it.key(), QSet<QString>(values.cbegin(), values.cend()));
+	}
 	m_blockedPairs = QSet<QString>(blocked.cbegin(), blocked.cend());
 	m_groups.clear();
 	for (auto it = groups.cbegin(); it != groups.cend(); ++it)
@@ -178,7 +191,17 @@ void StudentConnectFeaturePlugin::loadMasterPolicy()
 			m_groups.insert(it.key(), canonicalMembers);
 		}
 	}
+	rebuildAllowedPairsFromSources();
 	m_masterPolicyLoaded = true;
+}
+
+void StudentConnectFeaturePlugin::rebuildAllowedPairsFromSources()
+{
+	m_allowedPairs = m_individualAllowedPairs;
+	for (auto it = m_groupAllowedPairs.cbegin(); it != m_groupAllowedPairs.cend(); ++it)
+	{
+		m_allowedPairs.unite(it.value());
+	}
 }
 
 bool StudentConnectFeaturePlugin::persistMasterPolicy()
@@ -188,11 +211,18 @@ bool StudentConnectFeaturePlugin::persistMasterPolicy()
 	{
 		savedGroups.insert(it.key(), it.value());
 	}
+	QVariantMap savedGroupAllowed;
+	for (auto it = m_groupAllowedPairs.cbegin(); it != m_groupAllowedPairs.cend(); ++it)
+	{
+		savedGroupAllowed.insert(it.key(), sortedValues(it.value()));
+	}
 
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
 	settings.setValue(QStringLiteral("studentConnect/master/globalEnabled"), m_masterGlobalEnabled);
 	settings.setValue(QStringLiteral("studentConnect/master/enabledStudents"), sortedValues(m_enabledStudents));
 	settings.setValue(QStringLiteral("studentConnect/master/allowedPairs"), sortedValues(m_allowedPairs));
+	settings.setValue(QStringLiteral("studentConnect/master/individualAllowedPairs"), sortedValues(m_individualAllowedPairs));
+	settings.setValue(QStringLiteral("studentConnect/master/groupAllowedPairs"), savedGroupAllowed);
 	settings.setValue(QStringLiteral("studentConnect/master/blockedPairs"), sortedValues(m_blockedPairs));
 	settings.setValue(QStringLiteral("studentConnect/master/groups"), savedGroups);
 	settings.sync();

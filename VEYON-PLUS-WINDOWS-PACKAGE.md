@@ -8,7 +8,7 @@ Il pacchetto Windows x64 comprende l'installer Veyon Plus e i plugin aggiuntivi 
 - **Webcam**: plugin webcam Veyon Plus.
 - **Demo con audio**: trasmissione Demo con audio di sistema.
 
-Il plugin nativo **File Transfer** di Veyon resta incluso nell'installer. I plugin aggiuntivi vengono inoltre raccolti nella cartella `veyon-plus-plugin-dlls` dell'artefatto CI.
+Il plugin nativo **File Transfer** di Veyon resta incluso nell'installer ed è copiato anche nella cartella `veyon-plus-plugin-dlls` dell'artefatto CI, insieme a Classroom Chat, Student Connect, USB Storage Control, Webcam e Demo.
 
 La pipeline deve eseguire Microsoft Defender su installer e DLL, generare il report antivirus e il manifest SHA-256. Se SignPath non è configurato, il pacchetto viene pubblicato come **UNSIGNED** e non deve essere presentato come firmato.
 

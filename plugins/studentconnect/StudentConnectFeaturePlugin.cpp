@@ -1620,6 +1620,10 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		{
 			m_studentStatus->setText(tr("Chat disabilitata dal docente."));
 		}
+		else if (m_studentPaused)
+		{
+			m_studentStatus->setText(tr("Chat in pausa su questo PC. Premi Riprendi chat per inviare messaggi."));
+		}
 		else if (m_studentVisiblePeers.isEmpty())
 		{
 			m_studentStatus->setText(tr("Chat abilitata. In attesa dell'elenco dei PC abilitati e del docente."));

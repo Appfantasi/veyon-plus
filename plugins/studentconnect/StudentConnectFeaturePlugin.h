@@ -144,6 +144,7 @@ private:
 	bool m_serviceEnabled{false};
 	qint64 m_servicePolicyVersion{0};
 	QSet<QString> m_serviceVisiblePeers;
+	QSet<QString> m_serviceOnlinePeers;
 	QSet<QString> m_serviceAllowedRecipients;
 	QSet<QString> m_serviceAllowedSenders;
 	QList<MessageContext> m_masterContexts;

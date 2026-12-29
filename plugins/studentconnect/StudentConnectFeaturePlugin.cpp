@@ -433,35 +433,51 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	}
 	layout->addWidget(m_masterTranscript);
 
+	auto teacherMessageLayout = new QHBoxLayout;
+	m_masterTeacherMessageInput = new QLineEdit(dialog);
+	m_masterTeacherMessageInput->setMaxLength(MaximumMessageLength);
+	m_masterTeacherMessageInput->setPlaceholderText(tr("Scrivi un messaggio agli studenti selezionati..."));
+	m_masterTeacherMessageButton = new QPushButton(tr("Invia come docente"), dialog);
+	teacherMessageLayout->addWidget(m_masterTeacherMessageInput, 1);
+	teacherMessageLayout->addWidget(m_masterTeacherMessageButton);
+	layout->addLayout(teacherMessageLayout);
+
 	m_masterDialog = dialog;
 
 	connect(m_masterRoster, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
-		if (item == nullptr)
-		{
-			return;
-		}
+		if (item == nullptr) return;
 		const auto name = canonicalName(item->data(Qt::UserRole).toString());
-		if (name.isEmpty())
-		{
-			return;
-		}
-		const auto previous = m_enabledStudents;
+		if (name.isEmpty()) return;
+		const auto previousEnabled = m_enabledStudents;
+		const auto previousIndividual = m_individualAllowedPairs;
+		const auto previousAllowed = m_allowedPairs;
 		if (item->checkState() == Qt::Checked)
 		{
 			m_enabledStudents.insert(name);
+			for (const auto& peer : m_enabledStudents)
+			{
+				if (peer == name) continue;
+				const auto outgoing = pairKey(name, peer);
+				const auto incoming = pairKey(peer, name);
+				if (!m_blockedPairs.contains(outgoing)) m_individualAllowedPairs.insert(outgoing);
+				if (!m_blockedPairs.contains(incoming)) m_individualAllowedPairs.insert(incoming);
+			}
 		}
 		else
 		{
 			m_enabledStudents.remove(name);
 		}
+		rebuildAllowedPairsFromSources();
 		if (!persistMasterPolicy())
 		{
-			m_enabledStudents = previous;
+			m_enabledStudents = previousEnabled;
+			m_individualAllowedPairs = previousIndividual;
+			m_allowedPairs = previousAllowed;
 			setStatus(tr("Errore: impossibile salvare le abilitazioni."));
 			refreshMasterView();
 			return;
 		}
-		setStatus(tr("Abilitazioni aggiornate. Le coppie non autorizzate restano bloccate."));
+		setStatus(tr("Abilitazioni aggiornate. Comunicazione bidirezionale attiva tra gli studenti abilitati; i blocchi espliciti restano validi."));
 		syncAllPolicies();
 		refreshMasterView();
 	});
@@ -474,10 +490,54 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	connect(saveGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::saveSelectedGroup);
 	connect(applyGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::applySelectedGroup);
 	connect(deleteGroupButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::deleteSelectedGroup);
+	connect(m_masterTeacherMessageButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::sendTeacherMessage);
+	connect(m_masterTeacherMessageInput, &QLineEdit::returnPressed, this, &StudentConnectFeaturePlugin::sendTeacherMessage);
 
 	refreshMasterView();
 	syncAllPolicies();
 	dialog->show();
+}
+
+void StudentConnectFeaturePlugin::sendTeacherMessage()
+{
+	if (!m_masterTeacherMessageInput || !m_masterRoster || !m_masterGlobalEnabled)
+	{
+		setStatus(tr("Abilita Student Connect prima di inviare messaggi."));
+		return;
+	}
+	const auto text = boundedMessage(m_masterTeacherMessageInput->text());
+	if (text.isEmpty()) return;
+
+	QStringList recipients;
+	for (const auto* item : m_masterRoster->selectedItems())
+	{
+		const auto name = canonicalName(item->data(Qt::UserRole).toString());
+		if (m_enabledStudents.contains(name) && !recipients.contains(name)) recipients.append(name);
+	}
+	if (recipients.isEmpty())
+	{
+		setStatus(tr("Seleziona uno o più studenti nel registro per inviare il messaggio."));
+		return;
+	}
+
+	int delivered = 0;
+	for (const auto& recipient : recipients)
+	{
+		const auto target = m_computersByName.value(recipient);
+		if (!target || target->state() != ComputerControlInterface::State::Connected) continue;
+		target->sendFeatureMessage(
+			FeatureMessage{m_studentConnectFeature.uid(), Command::DeliverMessage}
+				.addArgument(Argument::Sender, QStringLiteral("__veyon_teacher__"))
+				.addArgument(Argument::Text, text)
+				.addArgument(Argument::MessageId, QUuid::createUuid()));
+		++delivered;
+	}
+	if (m_masterTranscript)
+	{
+		m_masterTranscript->append(tr("Docente → %1 studenti: %2").arg(delivered).arg(text.toHtmlEscaped()));
+	}
+	m_masterTeacherMessageInput->clear();
+	setStatus(tr("Messaggio del docente inviato a %1 studenti collegati.").arg(delivered));
 }
 
 void StudentConnectFeaturePlugin::refreshMasterView()
@@ -578,6 +638,7 @@ QStringList StudentConnectFeaturePlugin::onlinePeersFor(const QString& student) 
 			result.append(m_computerDisplayNames.value(it.key(), it.key()));
 		}
 	}
+	result.append(QStringLiteral("__veyon_teacher__"));
 	result.sort(Qt::CaseInsensitive);
 	return result;
 }
@@ -672,6 +733,8 @@ void StudentConnectFeaturePlugin::setGlobalEnabled(bool enabled)
 
 	const bool previousGlobalState = m_masterGlobalEnabled;
 	const auto previousEnabledStudents = m_enabledStudents;
+	const auto previousIndividualAllowedPairs = m_individualAllowedPairs;
+	const auto previousAllowedPairs = m_allowedPairs;
 	m_masterGlobalEnabled = enabled;
 	if (enabled)
 	{
@@ -679,22 +742,33 @@ void StudentConnectFeaturePlugin::setGlobalEnabled(bool enabled)
 		{
 			m_enabledStudents.insert(it.key());
 		}
+		for (const auto& sender : m_enabledStudents)
+		{
+			for (const auto& recipient : m_enabledStudents)
+			{
+				if (sender == recipient) continue;
+				const auto key = pairKey(sender, recipient);
+				if (!m_blockedPairs.contains(key)) m_individualAllowedPairs.insert(key);
+			}
+		}
 	}
+	rebuildAllowedPairsFromSources();
 
 	if (!persistMasterPolicy())
 	{
 		m_masterGlobalEnabled = previousGlobalState;
 		m_enabledStudents = previousEnabledStudents;
+		m_individualAllowedPairs = previousIndividualAllowedPairs;
+		m_allowedPairs = previousAllowedPairs;
 		setStatus(tr("Errore: impossibile salvare lo stato generale di Student Connect."));
 		refreshMasterView();
 		return;
 	}
 
-	// Disabling the global switch keeps individual permissions and groups intact.
 	syncAllPolicies();
 	refreshMasterView();
 	setStatus(enabled
-			  ? tr("Student Connect abilitato per tutti gli studenti presenti nel registro.")
+			  ? tr("Student Connect abilitato per tutti. Le chat bidirezionali sono attive tra gli studenti abilitati; puoi bloccare singole direzioni.")
 			  : tr("Student Connect disabilitato per tutti. Le autorizzazioni individuali sono state conservate."));
 }
 
@@ -1564,7 +1638,7 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 		{
 			const bool canSend = m_studentAllowedRecipients.contains(peer);
 			const bool canReceive = m_studentAllowedSenders.contains(peer);
-			const bool authorized = canSend;
+			const bool authorized = canSend || canReceive;
 			const bool online = m_studentOnlinePeers.contains(peer);
 			auto displayName = m_studentPeerDisplayNames.value(peer, peer);
 			displayName += online ? tr(" — Online") : tr(" — Offline");
@@ -1590,9 +1664,11 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 			if (authorized)
 			{
 				item->setFlags(item->flags() | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-				item->setToolTip((canReceive
-					? tr("Comunicazione reciproca autorizzata dal docente: puoi inviare e ricevere messaggi.")
-					: tr("Puoi inviare messaggi a questo PC, ma non è autorizzato a risponderti.")) +
+				const auto permissionText = canSend && canReceive
+					? tr("Comunicazione bidirezionale autorizzata dal docente.")
+					: (canSend ? tr("Puoi inviare messaggi a questo contatto.")
+							   : tr("Puoi ricevere messaggi da questo contatto; l'invio non è autorizzato."));
+				item->setToolTip(permissionText +
 					(online ? tr(" Stato: online.") : tr(" Stato: offline; i messaggi non verranno consegnati finché non si riconnette.")));
 			}
 			else
@@ -1722,8 +1798,9 @@ void StudentConnectFeaturePlugin::appendStudentText(const QString& sender, const
 		}
 	}
 	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
+	const auto senderLabel = peer == QStringLiteral("__veyon_teacher__") ? tr("Docente") : sender;
 	const auto line = QStringLiteral("<span style='color:#536579'>[%1]</span> <b>%2</b>: %3")
-		.arg(timestamp, sender.toHtmlEscaped(), text.toHtmlEscaped());
+		.arg(timestamp, senderLabel.toHtmlEscaped(), text.toHtmlEscaped());
 	auto& history = m_studentConversations[peer];
 	history.append(line);
 	while (history.size() > 500) history.removeFirst();

@@ -57,6 +57,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libjpeg-turbo
             mingw-w64-ucrt-x86_64-lzo2
             mingw-w64-ucrt-x86_64-openldap
+            mingw-w64-ucrt-x86_64-nsis
 
       - name: Build Interception API
         run: |
@@ -104,15 +105,37 @@ jobs:
         run: |
           .\veyon-portable\veyon-cli.exe feature list
 
+      - name: Build Windows NSIS Setup Installer
+        run: |
+          cp -r veyon-portable veyon-installer-stage
+          cp 3rdparty/ddengine/ddengine64.dll veyon-installer-stage/
+          cp build/plugins/vncserver/ultravnc-builtin/vnchooks/vnchooks.dll veyon-installer-stage/
+          mkdir -p veyon-installer-stage/interception veyon-installer-stage/translations
+          cp 3rdparty/interception/* veyon-installer-stage/interception/
+          cp -f /ucrt64/share/qt6/plugins/tls/*.dll veyon-installer-stage/tls/ || true
+          cp COPYING veyon-installer-stage/COPYING
+          cp COPYING veyon-installer-stage/LICENSE.TXT
+          cp README.md veyon-installer-stage/README.TXT
+          cp -r nsis veyon-installer-stage/
+          cp build/nsis/veyon.nsi veyon-installer-stage/veyon.nsi
+          sed -i 's/win32-setup\.exe/win64-setup.exe/g' veyon-installer-stage/veyon.nsi
+          sed -i 's|File "translations/\*\.qm"|File /nonfatal "translations/*.qm"|g' veyon-installer-stage/veyon.nsi
+          sed -i 's|File "tls/qopensslbackend\.dll"|File "tls/*.dll"|g' veyon-installer-stage/veyon.nsi
+          sed -i -E 's|(nsis|plugins|translations|crypto|imageformats|platforms|styles|tls|interception)/|\1\\|g' veyon-installer-stage/veyon.nsi
+          (cd veyon-installer-stage && makensis veyon.nsi)
+          mv -f veyon-installer-stage/veyon-*setup.exe veyon-custom-4.11.7.0-win64-setup.exe
+
       - name: Create ZIP archive
         shell: pwsh
         run: |
           Compress-Archive -Path veyon-portable\* -DestinationPath Veyon-Custom-Windows-x64.zip -CompressionLevel Optimal
 
-      - name: Upload Windows x64 artifact
+      - name: Upload Windows x64 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Veyon-Custom-Windows-x64
-          path: Veyon-Custom-Windows-x64.zip
+          path: |
+            veyon-custom-4.11.7.0-win64-setup.exe
+            Veyon-Custom-Windows-x64.zip
           if-no-files-found: error
           retention-days: 30

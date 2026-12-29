@@ -34,7 +34,7 @@ jobs:
     name: Build veyon_plus for Windows x64
     runs-on: windows-latest
     env:
-      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || (github.ref_name == 'feature/complete-windows-package' || github.ref_name == 'feature/student-connect-bidirectional-fix' || github.ref_name == 'feature/student-connect-roster-teacher-fix' || github.ref_name == 'feature/student-connect-open-chat-test' || github.ref_name == 'fix/classroomchat-common-attachments-openchat') && 'usbstoragecontrol studentconnect' || github.ref_name == 'feature/student-connect-global-chat-toggle' && 'studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
+      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || (github.ref_name == 'feature/complete-windows-package' || github.ref_name == 'feature/student-connect-bidirectional-fix' || github.ref_name == 'feature/student-connect-roster-teacher-fix' || github.ref_name == 'feature/student-connect-open-chat-test' || github.ref_name == 'fix/classroomchat-common-attachments-openchat') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'feature/student-connect-global-chat-toggle' || github.ref_name == 'fix/defender-signature-update-retry') && 'studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
     defaults:
       run:
         shell: msys2 {0}
@@ -176,9 +176,11 @@ jobs:
           for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
             "SIGNATURE_UPDATE_ATTEMPT: $attempt/$maxAttempts - $([DateTime]::UtcNow.ToString('o'))" | Add-Content -Path $report
 
-            $signatureOutput = @()
-            & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -Variable signatureOutput -FilePath $report -Append
+            $signatureOutput = @(& $mpCmdRun -SignatureUpdate 2>&1)
             $signatureExitCode = $LASTEXITCODE
+            foreach ($outputLine in $signatureOutput) {
+              "$outputLine" | Add-Content -Path $report
+            }
             $signatureText = ($signatureOutput | ForEach-Object { "$_" }) -join "`n"
 
             "SIGNATURE_UPDATE_EXIT_CODE: $signatureExitCode" | Add-Content -Path $report

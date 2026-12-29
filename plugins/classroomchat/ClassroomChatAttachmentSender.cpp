@@ -7,22 +7,45 @@
 bool ClassroomChatAttachmentSender::open(const QString& path)
 {
 	close();
-	QFileInfo info(path);
-	if (path.isEmpty() || info.exists() == false || info.isFile() == false ||
-		info.isReadable() == false || info.size() <= 0 || info.size() > MaximumFileSize)
+	if (path.isEmpty())
 	{
-		m_error = QStringLiteral("Invalid or oversized attachment file.");
+		m_error = QStringLiteral("Nessun file selezionato.");
 		return false;
 	}
 
+	const QFileInfo info(path);
+	if (!info.exists() || !info.isFile())
+	{
+		m_error = QStringLiteral("Il file selezionato non esiste oppure non è un file regolare: %1").arg(path);
+		return false;
+	}
+	if (info.size() <= 0)
+	{
+		m_error = QStringLiteral("Il file è vuoto: %1").arg(info.fileName());
+		return false;
+	}
+	if (info.size() > MaximumFileSize)
+	{
+		m_error = QStringLiteral("Il file supera il limite massimo di 2 GiB: %1").arg(info.fileName());
+		return false;
+	}
+
+	// Let QFile perform the authoritative Windows ACL/share-mode check;
+	// QFileInfo::isReadable() can disagree with the actual open result.
 	m_file.setFileName(info.absoluteFilePath());
-	if (m_file.open(QIODevice::ReadOnly) == false)
+	if (!m_file.open(QIODevice::ReadOnly))
 	{
-		m_error = m_file.errorString();
+		m_error = QStringLiteral("Impossibile aprire %1: %2").arg(info.fileName(), m_file.errorString());
+		return false;
+	}
+	m_fileSize = m_file.size();
+	if (m_fileSize <= 0 || m_fileSize > MaximumFileSize)
+	{
+		close();
+		m_error = QStringLiteral("Dimensione file non valida o superiore a 2 GiB: %1").arg(info.fileName());
 		return false;
 	}
 
-	m_fileSize = m_file.size();
 	QCryptographicHash hash(QCryptographicHash::Sha256);
 	qint64 hashedBytes = 0;
 	while (m_file.atEnd() == false)
@@ -31,9 +54,9 @@ bool ClassroomChatAttachmentSender::open(const QString& path)
 		if (block.isEmpty())
 		{
 			const auto error = m_file.errorString().isEmpty()
-				? QStringLiteral("Unable to read attachment file.") : m_file.errorString();
+				? QStringLiteral("Impossibile leggere il file selezionato.") : m_file.errorString();
 			close();
-			m_error = error;
+			m_error = QStringLiteral("Errore durante la lettura di %1: %2").arg(info.fileName(), error);
 			return false;
 		}
 		hash.addData(block);
@@ -42,7 +65,7 @@ bool ClassroomChatAttachmentSender::open(const QString& path)
 	if (m_file.error() != QFileDevice::NoError || hashedBytes != m_fileSize || m_file.seek(0) == false)
 	{
 		close();
-		m_error = QStringLiteral("Attachment changed or could not be read completely.");
+		m_error = QStringLiteral("Il file %1 è cambiato oppure non è stato letto completamente.").arg(info.fileName());
 		return false;
 	}
 

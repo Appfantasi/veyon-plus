@@ -326,7 +326,11 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 			connect(computer.data(), &ComputerControlInterface::stateChanged, this,
 					[this, computer]() {
 						refreshMasterView();
-						if (computer && computer->state() == ComputerControlInterface::State::Connected)
+						if (m_masterGlobalEnabled)
+						{
+							syncAllPolicies();
+						}
+						else if (computer && computer->state() == ComputerControlInterface::State::Connected)
 						{
 							syncPolicyToComputer(computer);
 						}
@@ -549,6 +553,21 @@ QStringList StudentConnectFeaturePlugin::visiblePeersFor(const QString& student)
 	return result;
 }
 
+QStringList StudentConnectFeaturePlugin::onlinePeersFor(const QString& student) const
+{
+	QStringList result;
+	for (auto it = m_computersByName.cbegin(); it != m_computersByName.cend(); ++it)
+	{
+		if (it.key() != student && m_enabledStudents.contains(it.key()) && it.value() &&
+			it.value()->state() == ComputerControlInterface::State::Connected)
+		{
+			result.append(m_computerDisplayNames.value(it.key(), it.key()));
+		}
+	}
+	result.sort(Qt::CaseInsensitive);
+	return result;
+}
+
 QStringList StudentConnectFeaturePlugin::allowedRecipientsFor(const QString& student) const
 {
 	QStringList result;
@@ -601,6 +620,7 @@ void StudentConnectFeaturePlugin::syncPolicyToComputer(const ComputerControlInte
 		FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 			.addArgument(Argument::Enabled, enabled)
 			.addArgument(Argument::VisiblePeers, enabled ? visiblePeersFor(key) : QStringList{})
+			.addArgument(Argument::OnlinePeers, enabled ? onlinePeersFor(key) : QStringList{})
 			.addArgument(Argument::AllowedRecipients, enabled ? allowedRecipientsFor(key) : QStringList{})
 			.addArgument(Argument::AllowedSenders, enabled ? allowedSendersFor(key) : QStringList{})
 			.addArgument(Argument::PolicyVersion, m_masterPolicyVersion));
@@ -1043,11 +1063,12 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 	if (command == Command::ApplyPolicy)
 	{
 		const auto visiblePeers = message.argument(Argument::VisiblePeers).toStringList();
+		const auto onlinePeers = message.argument(Argument::OnlinePeers).toStringList();
 		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
 		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
 		const auto policyVersion = message.argument(Argument::PolicyVersion).toLongLong();
 		if (!message.hasArgument(Argument::Enabled) || !message.hasArgument(Argument::PolicyVersion) || policyVersion <= 0 ||
-			validNameList(visiblePeers) == false ||
+			validNameList(visiblePeers) == false || validNameList(onlinePeers) == false ||
 			validNameList(recipients) == false || validNameList(senders) == false)
 		{
 			return true;
@@ -1086,6 +1107,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 			FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 				.addArgument(Argument::Enabled, m_serviceEnabled)
 				.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
+				.addArgument(Argument::OnlinePeers, onlinePeers)
 				.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
 				.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders))
 				.addArgument(Argument::PolicyVersion, m_servicePolicyVersion));
@@ -1265,14 +1287,16 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wor
 	{
 		m_studentEnabled = message.argument(Argument::Enabled).toBool();
 		const auto visiblePeers = message.argument(Argument::VisiblePeers).toStringList();
+		const auto onlinePeers = message.argument(Argument::OnlinePeers).toStringList();
 		const auto recipients = message.argument(Argument::AllowedRecipients).toStringList();
 		const auto senders = message.argument(Argument::AllowedSenders).toStringList();
 		m_studentVisiblePeers.clear();
+		m_studentOnlinePeers.clear();
 		m_studentPeerDisplayNames.clear();
 		m_studentAllowedRecipients.clear();
 		m_studentAllowedSenders.clear();
 		const auto policyVersion = message.argument(Argument::PolicyVersion).toLongLong();
-		if (validNameList(visiblePeers) && validNameList(recipients) && validNameList(senders) && policyVersion > 0)
+		if (validNameList(visiblePeers) && validNameList(onlinePeers) && validNameList(recipients) && validNameList(senders) && policyVersion > 0)
 		{
 			for (const auto& name : visiblePeers)
 			{
@@ -1281,6 +1305,10 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonWorkerInterface& wor
 				m_studentPeerDisplayNames.insert(
 					canonical,
 					canonical == QStringLiteral("__veyon_teacher__") ? tr("Docente") : name.trimmed());
+			}
+			for (const auto& name : onlinePeers)
+			{
+				m_studentOnlinePeers.insert(canonicalName(name));
 			}
 			for (const auto& name : recipients)
 			{
@@ -1447,7 +1475,9 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 			const bool canSend = m_studentAllowedRecipients.contains(peer);
 			const bool canReceive = m_studentAllowedSenders.contains(peer);
 			const bool authorized = canSend;
+			const bool online = m_studentOnlinePeers.contains(peer);
 			auto displayName = m_studentPeerDisplayNames.value(peer, peer);
+			displayName += online ? tr(" — Online") : tr(" — Offline");
 			if (canSend && canReceive)
 			{
 				displayName += tr(" (reciproco)");
@@ -1466,19 +1496,22 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 			}
 			auto* item = new QListWidgetItem(displayName, m_studentRoster);
 			item->setData(Qt::UserRole, peer);
+			item->setData(Qt::UserRole + 1, online);
 			if (authorized)
 			{
 				item->setFlags(item->flags() | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-				item->setToolTip(canReceive
+				item->setToolTip((canReceive
 					? tr("Comunicazione reciproca autorizzata dal docente: puoi inviare e ricevere messaggi.")
-					: tr("Puoi inviare messaggi a questo PC, ma non è autorizzato a risponderti."));
+					: tr("Puoi inviare messaggi a questo PC, ma non è autorizzato a risponderti.")) +
+					(online ? tr(" Stato: online.") : tr(" Stato: offline; i messaggi non verranno consegnati finché non si riconnette.")));
 			}
 			else
 			{
 				item->setFlags(Qt::ItemFlags(Qt::ItemIsEnabled));
-				item->setToolTip(canReceive
+				item->setToolTip((canReceive
 					? tr("Questo PC può inviarti messaggi, ma tu non sei autorizzato a rispondergli.")
-					: tr("Comunicazione non autorizzata dal docente in nessuna direzione."));
+					: tr("Comunicazione non autorizzata dal docente in nessuna direzione.")) +
+					(online ? tr(" Stato: online.") : tr(" Stato: offline.")));
 			}
 			if (authorized && previousSelection.contains(peer))
 			{

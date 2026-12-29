@@ -95,6 +95,9 @@ jobs:
             veyon-portable/veyon-server.exe \
             veyon-portable/veyon-core.dll \
             veyon-portable/plugins/*.dll
+          for f in veyon-portable/*.exe veyon-portable/*.dll veyon-portable/plugins/*.dll; do
+            ldd "$f" 2>/dev/null | grep -i '/ucrt64/bin/' | awk '{print $3}'
+          done | sort -u | xargs -r -I{} cp -n {} veyon-portable/
 
       - name: Verify loaded features
         shell: pwsh

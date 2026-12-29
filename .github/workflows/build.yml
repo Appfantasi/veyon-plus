@@ -169,8 +169,47 @@ jobs:
 
           "MpCmdRun: $mpCmdRun" | Add-Content -Path $report
           "Files found: $($files.Count)" | Add-Content -Path $report
-          & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -FilePath $report -Append
-          if ($LASTEXITCODE -ne 0) { throw "Aggiornamento firme Microsoft Defender fallito (exit code $LASTEXITCODE). Pubblicazione bloccata." }
+          $maxAttempts = 5
+          $retryDelays = @(30, 60, 90, 120)
+          $signatureSucceeded = $false
+
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            "SIGNATURE_UPDATE_ATTEMPT: $attempt/$maxAttempts - $([DateTime]::UtcNow.ToString('o'))" | Add-Content -Path $report
+
+            $signatureOutput = @()
+            & $mpCmdRun -SignatureUpdate 2>&1 | Tee-Object -Variable signatureOutput -FilePath $report -Append
+            $signatureExitCode = $LASTEXITCODE
+            $signatureText = ($signatureOutput | ForEach-Object { "$_" }) -join "`n"
+
+            "SIGNATURE_UPDATE_EXIT_CODE: $signatureExitCode" | Add-Content -Path $report
+
+            if ($signatureExitCode -eq 0) {
+              $signatureSucceeded = $true
+              "SIGNATURE_UPDATE_RESULT: PASSED" | Add-Content -Path $report
+              break
+            }
+
+            $isTransientError = (
+              $signatureExitCode -in @(1618, 2147944018, -2147023278) -or
+              $signatureText -match '(?i)0x80070652|1618|another installation is already in progress'
+            )
+
+            if (-not $isTransientError) {
+              throw "Aggiornamento firme Defender fallito con errore non temporaneo (exit code $signatureExitCode). Pubblicazione bloccata."
+            }
+
+            if ($attempt -eq $maxAttempts) {
+              throw "Aggiornamento firme Defender non riuscito dopo $maxAttempts tentativi. Pubblicazione bloccata."
+            }
+
+            $delay = $retryDelays[$attempt - 1]
+            "TEMPORARY_DEFENDER_ERROR: retry in $delay seconds" | Add-Content -Path $report
+            Start-Sleep -Seconds $delay
+          }
+
+          if (-not $signatureSucceeded) {
+            throw 'Aggiornamento firme Defender non completato. Scansione e pubblicazione bloccate.'
+          }
 
           $scanFailures = @()
           foreach ($file in $files) {

@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/speakermute">
+        <file>speaker-off.png</file>
+        <file>speaker-on.png</file>
+    </qresource>
+</RCC>

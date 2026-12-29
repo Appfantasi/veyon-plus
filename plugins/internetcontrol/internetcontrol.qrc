@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/internetcontrol">
+        <file>internet-off.png</file>
+        <file>internet-on.png</file>
+    </qresource>
+</RCC>

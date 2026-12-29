@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/usbstorage">
+        <file>usb-off.png</file>
+        <file>usb-on.png</file>
+    </qresource>
+</RCC>

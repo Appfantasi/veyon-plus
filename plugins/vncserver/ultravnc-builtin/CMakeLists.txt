@@ -98,6 +98,7 @@ target_include_directories(builtin-ultravnc-server PRIVATE
 
 target_compile_definitions(builtin-ultravnc-server PRIVATE
 	ULTRAVNC_VEYON_SUPPORT
+	_X64
 	_VCPKG
 	_INTERNALLIB
 	_USE_DESKTOPDUPLICATION

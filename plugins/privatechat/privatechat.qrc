@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/privatechat">
+        <file>privatechat.png</file>
+    </qresource>
+</RCC>

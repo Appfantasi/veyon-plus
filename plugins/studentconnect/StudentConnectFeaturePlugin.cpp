@@ -238,9 +238,11 @@ void StudentConnectFeaturePlugin::loadServicePolicy()
 	m_servicePolicyVersion = settings.value(QStringLiteral("studentConnect/service/policyVersion"), 0).toLongLong();
 
 	const auto visiblePeers = settings.value(QStringLiteral("studentConnect/service/visiblePeers")).toStringList();
+	const auto onlinePeers = settings.value(QStringLiteral("studentConnect/service/onlinePeers")).toStringList();
 	const auto recipients = settings.value(QStringLiteral("studentConnect/service/allowedRecipients")).toStringList();
 	const auto senders = settings.value(QStringLiteral("studentConnect/service/allowedSenders")).toStringList();
 	m_serviceVisiblePeers.clear();
+	m_serviceOnlinePeers.clear();
 	m_serviceAllowedRecipients.clear();
 	m_serviceAllowedSenders.clear();
 
@@ -249,6 +251,17 @@ void StudentConnectFeaturePlugin::loadServicePolicy()
 		for (const auto& name : visiblePeers)
 		{
 			m_serviceVisiblePeers.insert(canonicalName(name));
+		}
+	}
+	else
+	{
+		m_serviceEnabled = false;
+	}
+	if (validNameList(onlinePeers))
+	{
+		for (const auto& name : onlinePeers)
+		{
+			m_serviceOnlinePeers.insert(canonicalName(name));
 		}
 	}
 	else
@@ -285,6 +298,7 @@ bool StudentConnectFeaturePlugin::persistServicePolicy()
 	settings.setValue(QStringLiteral("studentConnect/service/enabled"), m_serviceEnabled);
 	settings.setValue(QStringLiteral("studentConnect/service/policyVersion"), m_servicePolicyVersion);
 	settings.setValue(QStringLiteral("studentConnect/service/visiblePeers"), sortedValues(m_serviceVisiblePeers));
+	settings.setValue(QStringLiteral("studentConnect/service/onlinePeers"), sortedValues(m_serviceOnlinePeers));
 	settings.setValue(QStringLiteral("studentConnect/service/allowedRecipients"), sortedValues(m_serviceAllowedRecipients));
 	settings.setValue(QStringLiteral("studentConnect/service/allowedSenders"), sortedValues(m_serviceAllowedSenders));
 	settings.sync();
@@ -1076,13 +1090,16 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 
 		const auto previousEnabled = m_serviceEnabled;
 		const auto previousVisiblePeers = m_serviceVisiblePeers;
+		const auto previousOnlinePeers = m_serviceOnlinePeers;
 		const auto previousRecipients = m_serviceAllowedRecipients;
 		const auto previousSenders = m_serviceAllowedSenders;
 		const auto previousPolicyVersion = m_servicePolicyVersion;
 
 		m_serviceEnabled = message.argument(Argument::Enabled).toBool();
 		m_serviceVisiblePeers.clear();
+		m_serviceOnlinePeers.clear();
 		for (const auto& name : visiblePeers) m_serviceVisiblePeers.insert(canonicalName(name));
+		for (const auto& name : onlinePeers) m_serviceOnlinePeers.insert(canonicalName(name));
 		m_serviceAllowedRecipients.clear();
 		m_serviceAllowedSenders.clear();
 		m_servicePolicyVersion = policyVersion;
@@ -1093,6 +1110,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 		{
 			m_serviceEnabled = previousEnabled;
 			m_serviceVisiblePeers = previousVisiblePeers;
+			m_serviceOnlinePeers = previousOnlinePeers;
 			m_serviceAllowedRecipients = previousRecipients;
 			m_serviceAllowedSenders = previousSenders;
 			m_servicePolicyVersion = previousPolicyVersion;
@@ -1132,6 +1150,7 @@ bool StudentConnectFeaturePlugin::handleFeatureMessage(VeyonServerInterface& ser
 				FeatureMessage{m_studentConnectFeature.uid(), Command::ApplyPolicy}
 					.addArgument(Argument::Enabled, m_serviceEnabled)
 					.addArgument(Argument::VisiblePeers, sortedValues(m_serviceVisiblePeers))
+					.addArgument(Argument::OnlinePeers, sortedValues(m_serviceOnlinePeers))
 					.addArgument(Argument::AllowedRecipients, sortedValues(m_serviceAllowedRecipients))
 					.addArgument(Argument::AllowedSenders, sortedValues(m_serviceAllowedSenders))
 					.addArgument(Argument::PolicyVersion, m_servicePolicyVersion));

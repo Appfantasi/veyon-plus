@@ -88,6 +88,7 @@ private:
 	QStringList allowedRecipientsFor(const QString& student) const;
 	QStringList allowedSendersFor(const QString& student) const;
 	void setStatus(const QString& status);
+	void sendTeacherMessage();
 	void saveSelectedGroup();
 	void applySelectedGroup();
 	void deleteSelectedGroup();
@@ -111,6 +112,8 @@ private:
 	QPointer<QLabel> m_masterStatus;
 	QPointer<QLabel> m_globalStatus;
 	QPointer<QTextEdit> m_masterTranscript;
+	QPointer<QLineEdit> m_masterTeacherMessageInput;
+	QPointer<QPushButton> m_masterTeacherMessageButton;
 
 	ComputerControlInterfaceList m_masterComputerInterfaces;
 	QMap<QString, ComputerControlInterface::Pointer> m_computersByName;

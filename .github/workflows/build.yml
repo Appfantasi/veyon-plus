@@ -1,23 +1,115 @@
-name: "CI Builds"
+name: "Windows x64 Build"
+
 on:
+  workflow_dispatch:
   push:
-    tags-ignore:
-      - "v*.*.*"
     branches:
-      - '**'
+      - feature/veyon-custom-plugins
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
-  build-linux:
-    strategy:
-      matrix:
-        dist:
-          - rhel.8
-          - fedora.44
-    runs-on: ubuntu-latest
-    container: veyon/ci.linux.${{matrix.dist}}
+  build-windows-x64:
+    name: Build Veyon Custom (Windows x64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
     steps:
-      - uses: actions/checkout@v6
+      - name: Configure Git line endings
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - uses: actions/checkout@v4
         with:
-          submodules: recursive
-      - run: git config --global --add safe.directory $GITHUB_WORKSPACE
-      - run: .ci/linux.${{matrix.dist}}/script.sh $GITHUB_WORKSPACE /tmp
+          submodules: false
+
+      - name: Fetch required submodules
+        shell: pwsh
+        run: |
+          git config submodule.3rdparty/kldap.url https://github.com/KDE/kldap.git
+          git config submodule.3rdparty/kldap-qt5.url https://github.com/KDE/kldap.git
+          git submodule update --init --depth=1 3rdparty/ultravnc 3rdparty/libvncserver 3rdparty/x11vnc 3rdparty/libfakekey 3rdparty/qthttpserver 3rdparty/kldap 3rdparty/kldap-qt5
+
+      - name: Set up MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            pkgconf
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-websockets
+            mingw-w64-ucrt-x86_64-qt6-httpserver
+            mingw-w64-ucrt-x86_64-qca-qt6
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-lzo2
+            mingw-w64-ucrt-x86_64-openldap
+
+      - name: Build Interception API
+        run: |
+          git clone https://github.com/oblitum/Interception.git "$RUNNER_TEMP/Interception"
+          git -C "$RUNNER_TEMP/Interception" checkout 39eecbbc46a52e0402f783b872ef62b0254a896a
+          cd "$RUNNER_TEMP/Interception/library"
+          gcc -shared -DINTERCEPTION_EXPORT interception.c \
+            -o /ucrt64/bin/interception.dll \
+            -Wl,--out-implib,/ucrt64/lib/libinterception.dll.a
+          install -Dm644 "$RUNNER_TEMP/Interception/library/interception.h" /ucrt64/include/interception.h
+
+      - name: Configure and build Veyon
+        run: |
+          cmake -B build -G Ninja \
+            -DWITH_BUNDLED_LIBVNC=ON \
+            -DWITH_TRANSLATIONS=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-std=gnu17" \
+            -DCMAKE_CXX_FLAGS="-Wno-error -Wno-template-body -DGWL_USERDATA=GWLP_USERDATA -DDWL_MSGRESULT=DWLP_MSGRESULT -DGWL_HINSTANCE=GWLP_HINSTANCE -DGWL_WNDPROC=GWLP_WNDPROC"
+          cmake --build build --parallel
+          cmake --install build --prefix dist
+
+      - name: Package portable Windows x64 bundle
+        run: |
+          mkdir -p veyon-portable/plugins veyon-portable/crypto
+          cp dist/bin/*.exe veyon-portable/
+          cp dist/lib/veyon/veyon-core.dll dist/lib/veyon/libkldap-light.dll veyon-portable/
+          cp dist/lib/veyon/*.dll veyon-portable/plugins/
+          rm -f veyon-portable/plugins/veyon-core.dll veyon-portable/plugins/libkldap-light.dll
+          cp /ucrt64/bin/interception.dll veyon-portable/
+          cp /ucrt64/share/qt6/plugins/crypto/libqca-ossl.dll veyon-portable/crypto/
+          windeployqt6 --no-translations --no-opengl-sw \
+            veyon-portable/veyon-master.exe \
+            veyon-portable/veyon-configurator.exe \
+            veyon-portable/veyon-worker.exe \
+            veyon-portable/veyon-server.exe \
+            veyon-portable/veyon-core.dll \
+            veyon-portable/plugins/*.dll
+
+      - name: Verify loaded features
+        shell: pwsh
+        run: |
+          .\veyon-portable\veyon-cli.exe feature list
+
+      - name: Create ZIP archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path veyon-portable\* -DestinationPath Veyon-Custom-Windows-x64.zip -CompressionLevel Optimal
+
+      - name: Upload Windows x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyon-Custom-Windows-x64
+          path: Veyon-Custom-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30

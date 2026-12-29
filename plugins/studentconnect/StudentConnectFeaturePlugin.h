@@ -97,6 +97,7 @@ private:
 	void refreshStudentControls();
 	void sendStudentMessage();
 	void appendStudentText(const QString& sender, const QString& text);
+	void refreshStudentConversation();
 	bool allowStudentMessage();
 
 	const Feature m_studentConnectFeature;
@@ -132,6 +133,11 @@ private:
 	QPointer<QLineEdit> m_studentInput;
 	QPointer<QLabel> m_studentStatus;
 	QPointer<QPushButton> m_studentSendButton;
+	QPointer<QPushButton> m_studentPauseButton;
+	QPointer<QLabel> m_studentConversationTitle;
+	QString m_studentActivePeer;
+	QMap<QString, QStringList> m_studentConversations;
+	bool m_studentPaused{false};
 	QPointer<QSystemTrayIcon> m_studentTrayIcon;
 	VeyonWorkerInterface* m_worker{nullptr};
 	bool m_studentEnabled{false};

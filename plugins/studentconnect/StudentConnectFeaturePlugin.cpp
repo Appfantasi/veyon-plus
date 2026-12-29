@@ -1377,36 +1377,77 @@ void StudentConnectFeaturePlugin::showStudentDialog()
 	if (m_studentDialog)
 	{
 		refreshStudentControls();
+		m_studentDialog->showNormal();
+		m_studentDialog->raise();
+		m_studentDialog->activateWindow();
 		return;
 	}
 
 	auto dialog = new StudentConnectDialog;
-	dialog->setWindowTitle(tr("Veyon Plus - Student Connect"));
-	dialog->setMinimumSize(460, 360);
+	dialog->setWindowTitle(tr("Student Connect"));
+	dialog->setMinimumSize(780, 520);
+	dialog->resize(980, 650);
 	dialog->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
 						   Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+	dialog->setStyleSheet(QStringLiteral(
+		"QDialog { background: #f3f6fb; }"
+		"QLabel#studentConnectHeader { color: #12345a; }"
+		"QPushButton { padding: 7px 12px; border: 1px solid #b7c8dc; border-radius: 6px; background: #ffffff; }"
+		"QPushButton:hover { background: #e8f2ff; }"
+		"QPushButton:disabled { color: #8a96a5; background: #edf0f4; }"
+		"QListWidget, QTextEdit, QLineEdit { background: white; border: 1px solid #b7c8dc; border-radius: 6px; padding: 6px; }"
+		"QListWidget::item:selected { background: #d7eaff; color: #102b49; }"));
 
-	auto layout = new QVBoxLayout(dialog);
+	auto root = new QVBoxLayout(dialog);
+	root->setContentsMargins(12, 12, 12, 12);
+	root->setSpacing(10);
+	auto header = new QHBoxLayout;
 	auto title = new QLabel(tr("Student Connect"), dialog);
+	title->setObjectName(QStringLiteral("studentConnectHeader"));
 	auto titleFont = title->font();
 	titleFont.setBold(true);
-	titleFont.setPointSize(titleFont.pointSize() + 2);
+	titleFont.setPointSize(titleFont.pointSize() + 5);
 	title->setFont(titleFont);
-	title->setAlignment(Qt::AlignCenter);
-	layout->addWidget(title);
-
-	m_studentStatus = new QLabel(tr("In attesa delle autorizzazioni del docente."), dialog);
+	header->addWidget(title);
+	header->addStretch(1);
+	m_studentStatus = new QLabel(tr("In attesa della connessione al docente..."), dialog);
 	m_studentStatus->setWordWrap(true);
-	layout->addWidget(m_studentStatus);
+	m_studentStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+	header->addWidget(m_studentStatus, 1);
+	root->addLayout(header);
 
+	auto body = new QHBoxLayout;
+	body->setSpacing(12);
+	auto left = new QVBoxLayout;
+	auto rosterTitle = new QLabel(tr("Studenti disponibili"), dialog);
+	auto rosterFont = rosterTitle->font();
+	rosterFont.setBold(true);
+	rosterTitle->setFont(rosterFont);
+	left->addWidget(rosterTitle);
 	m_studentRoster = new QListWidget(dialog);
-	m_studentRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
-	layout->addWidget(m_studentRoster, 1);
+	m_studentRoster->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_studentRoster->setMinimumWidth(245);
+	m_studentRoster->setToolTip(tr("Sono selezionabili soltanto i compagni autorizzati dal docente."));
+	left->addWidget(m_studentRoster, 1);
+	auto refreshButton = new QPushButton(tr("Aggiorna elenco"), dialog);
+	left->addWidget(refreshButton);
+	auto infoButton = new QPushButton(tr("Informazioni"), dialog);
+	left->addWidget(infoButton);
+	m_studentPauseButton = new QPushButton(tr("Pausa chat"), dialog);
+	left->addWidget(m_studentPauseButton);
+	body->addLayout(left, 1);
 
+	auto right = new QVBoxLayout;
+	m_studentConversationTitle = new QLabel(tr("Seleziona un compagno autorizzato"), dialog);
+	auto conversationFont = m_studentConversationTitle->font();
+	conversationFont.setBold(true);
+	conversationFont.setPointSize(conversationFont.pointSize() + 1);
+	m_studentConversationTitle->setFont(conversationFont);
+	right->addWidget(m_studentConversationTitle);
 	m_studentTranscript = new QTextEdit(dialog);
 	m_studentTranscript->setReadOnly(true);
-	layout->addWidget(m_studentTranscript, 2);
-
+	m_studentTranscript->setPlaceholderText(tr("Qui compariranno i messaggi della conversazione selezionata."));
+	right->addWidget(m_studentTranscript, 1);
 	auto inputLayout = new QHBoxLayout;
 	m_studentInput = new QLineEdit(dialog);
 	m_studentInput->setMaxLength(MaximumMessageLength);
@@ -1414,62 +1455,92 @@ void StudentConnectFeaturePlugin::showStudentDialog()
 	m_studentSendButton = new QPushButton(tr("Invia"), dialog);
 	m_studentSendButton->setDefault(true);
 	m_studentSendButton->setAutoDefault(true);
-	m_studentRoster->setToolTip(tr("Seleziona uno o più PC autorizzati per inviare loro un messaggio."));
 	inputLayout->addWidget(m_studentInput, 1);
 	inputLayout->addWidget(m_studentSendButton);
-	layout->addLayout(inputLayout);
+	right->addLayout(inputLayout);
+	body->addLayout(right, 2);
+	root->addLayout(body, 1);
+	auto footer = new QLabel(tr("La chat e le autorizzazioni sono gestite dal docente tramite Veyon Master."), dialog);
+	footer->setStyleSheet(QStringLiteral("color: #536579;"));
+	root->addWidget(footer);
 
 	m_studentDialog = dialog;
 	connect(m_studentSendButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::sendStudentMessage);
-	connect(m_studentRoster, &QListWidget::itemSelectionChanged, this, &StudentConnectFeaturePlugin::refreshStudentControls);
+	connect(m_studentRoster, &QListWidget::itemSelectionChanged, this, [this]() {
+		const auto selected = m_studentRoster ? m_studentRoster->currentItem() : nullptr;
+		m_studentActivePeer = selected ? selected->data(Qt::UserRole).toString() : QString();
+		refreshStudentConversation();
+		refreshStudentControls();
+	});
 	connect(m_studentInput, &QLineEdit::textChanged, this, &StudentConnectFeaturePlugin::refreshStudentControls);
+	connect(refreshButton, &QPushButton::clicked, this, &StudentConnectFeaturePlugin::refreshStudentControls);
+	connect(infoButton, &QPushButton::clicked, this, [dialog]() {
+		QMessageBox::information(dialog, tr("Informazioni - Student Connect"),
+			tr("Student Connect consente di comunicare con i compagni autorizzati dal docente. "
+			   "Gli stati Online/Offline sono aggiornati tramite Veyon. "
+			   "Le autorizzazioni non possono essere modificate dal PC studente."));
+	});
+	connect(m_studentPauseButton, &QPushButton::clicked, this, [this]() {
+		m_studentPaused = !m_studentPaused;
+		if (m_studentPauseButton)
+		{
+			m_studentPauseButton->setText(m_studentPaused ? tr("Riprendi chat") : tr("Pausa chat"));
+		}
+		if (m_studentStatus)
+		{
+			m_studentStatus->setText(m_studentPaused
+				? tr("Chat in pausa su questo PC. Non puoi inviare messaggi.")
+				: tr("Chat riattivata. Puoi inviare messaggi ai contatti autorizzati."));
+		}
+		refreshStudentControls();
+	});
 
 	if (!m_studentTrayIcon)
 	{
 		auto trayIcon = new QSystemTrayIcon(this);
 		auto icon = QIcon(QStringLiteral(":/studentconnect/studentconnect.png"));
-		if (icon.isNull())
-		{
-			icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));
-		}
+		if (icon.isNull()) icon = QIcon::fromTheme(QStringLiteral("mail-message-new"));
 		trayIcon->setIcon(icon);
 		trayIcon->setToolTip(tr("Veyon Plus - Student Connect"));
 		auto trayMenu = new QMenu(dialog);
 		auto openAction = trayMenu->addAction(tr("Apri Student Connect"));
 		auto hideAction = trayMenu->addAction(tr("Nascondi finestra"));
 		connect(openAction, &QAction::triggered, this, [this]() {
-			if (m_studentDialog)
-			{
-				m_studentDialog->showNormal();
-				m_studentDialog->raise();
-				m_studentDialog->activateWindow();
-			}
+			if (m_studentDialog) { m_studentDialog->showNormal(); m_studentDialog->raise(); m_studentDialog->activateWindow(); }
 		});
-		connect(hideAction, &QAction::triggered, this, [this]() {
-			if (m_studentDialog)
-			{
-				m_studentDialog->hide();
-			}
-		});
+		connect(hideAction, &QAction::triggered, this, [this]() { if (m_studentDialog) m_studentDialog->hide(); });
 		trayIcon->setContextMenu(trayMenu);
-		connect(trayIcon, &QSystemTrayIcon::activated, this,
-				[this](QSystemTrayIcon::ActivationReason reason) {
-					if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
-					{
-						if (m_studentDialog)
-						{
-							m_studentDialog->showNormal();
-							m_studentDialog->raise();
-							m_studentDialog->activateWindow();
-						}
-					}
-				});
+		connect(trayIcon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+			if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
+			{
+				if (m_studentDialog) { m_studentDialog->showNormal(); m_studentDialog->raise(); m_studentDialog->activateWindow(); }
+			}
+		});
 		m_studentTrayIcon = trayIcon;
 		trayIcon->show();
 	}
-
 	refreshStudentControls();
 	dialog->show();
+}
+
+void StudentConnectFeaturePlugin::refreshStudentConversation()
+{
+	if (!m_studentTranscript) return;
+	m_studentTranscript->clear();
+	const auto peer = m_studentActivePeer;
+	if (peer.isEmpty())
+	{
+		if (m_studentConversationTitle) m_studentConversationTitle->setText(tr("Seleziona un compagno autorizzato"));
+		return;
+	}
+	const auto displayName = m_studentPeerDisplayNames.value(peer, peer);
+	const bool online = m_studentOnlinePeers.contains(peer);
+	if (m_studentConversationTitle)
+	{
+		m_studentConversationTitle->setText(tr("Conversazione con: %1  •  %2").arg(displayName, online ? tr("Online") : tr("Offline")));
+	}
+	for (const auto& line : m_studentConversations.value(peer)) m_studentTranscript->append(line);
+	m_studentTranscript->moveCursor(QTextCursor::End);
 }
 
 void StudentConnectFeaturePlugin::refreshStudentControls()
@@ -1558,15 +1629,26 @@ void StudentConnectFeaturePlugin::refreshStudentControls()
 			m_studentStatus->setText(tr("Elenco dei PC abilitati e del docente. Puoi selezionare solo i contatti autorizzati dal docente."));
 		}
 	}
+	if (m_studentActivePeer.isEmpty() && m_studentRoster->currentItem())
+	{
+		m_studentActivePeer = m_studentRoster->currentItem()->data(Qt::UserRole).toString();
+	}
 	if (m_studentSendButton)
 	{
-		m_studentSendButton->setEnabled((m_studentEnabled && m_worker && !m_studentAllowedRecipients.isEmpty()) &&
-										m_studentRoster->selectedItems().isEmpty() == false &&
-										m_studentInput && m_studentInput->text().trimmed().isEmpty() == false);
+		m_studentSendButton->setEnabled(m_studentEnabled && !m_studentPaused && m_worker &&
+			m_studentAllowedRecipients.contains(m_studentActivePeer) && m_studentRoster->currentItem() &&
+			m_studentInput && !m_studentInput->text().trimmed().isEmpty());
 	}
 	if (m_studentInput)
 	{
-		m_studentInput->setEnabled(m_studentEnabled && !m_studentAllowedRecipients.isEmpty());
+		m_studentInput->setEnabled(m_studentEnabled && !m_studentPaused &&
+			m_studentAllowedRecipients.contains(m_studentActivePeer));
+	}
+	if (m_studentConversationTitle && !m_studentActivePeer.isEmpty())
+	{
+		const auto displayName = m_studentPeerDisplayNames.value(m_studentActivePeer, m_studentActivePeer);
+		m_studentConversationTitle->setText(tr("Conversazione con: %1  •  %2")
+			.arg(displayName, m_studentOnlinePeers.contains(m_studentActivePeer) ? tr("Online") : tr("Offline")));
 	}
 }
 
@@ -1576,7 +1658,7 @@ void StudentConnectFeaturePlugin::sendStudentMessage()
 	{
 		return;
 	}
-	if (!m_worker || !m_studentEnabled)
+	if (!m_worker || !m_studentEnabled || m_studentPaused)
 	{
 		return;
 	}
@@ -1604,7 +1686,7 @@ void StudentConnectFeaturePlugin::sendStudentMessage()
 			.addArgument(Argument::MessageId, messageId));
 	if (sent)
 	{
-		appendStudentText(tr("Tu"), tr("A %1: %2").arg(recipients.join(QStringLiteral(", ")), text));
+		appendStudentText(tr("Tu"), text);
 		m_studentInput->clear();
 	}
 	else
@@ -1616,14 +1698,32 @@ void StudentConnectFeaturePlugin::sendStudentMessage()
 
 void StudentConnectFeaturePlugin::appendStudentText(const QString& sender, const QString& text)
 {
-	if (!m_studentTranscript)
+	const bool local = sender == tr("Tu") || sender == tr("Sistema");
+	const auto peer = local ? m_studentActivePeer : canonicalName(sender);
+	if (peer.isEmpty()) return;
+	if (!local)
 	{
-		return;
+		m_studentActivePeer = peer;
+		if (m_studentRoster)
+		{
+			for (int i = 0; i < m_studentRoster->count(); ++i)
+			{
+				auto* item = m_studentRoster->item(i);
+				if (item->data(Qt::UserRole).toString() == peer && !item->isSelected())
+				{
+					item->setSelected(true);
+					break;
+				}
+			}
+		}
 	}
 	const auto timestamp = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-	m_studentTranscript->append(QStringLiteral("[%1] %2: %3")
-									 .arg(timestamp, sender.toHtmlEscaped(), text.toHtmlEscaped()));
-	m_studentTranscript->moveCursor(QTextCursor::End);
+	const auto line = QStringLiteral("<span style='color:#536579'>[%1]</span> <b>%2</b>: %3")
+		.arg(timestamp, sender.toHtmlEscaped(), text.toHtmlEscaped());
+	auto& history = m_studentConversations[peer];
+	history.append(line);
+	while (history.size() > 500) history.removeFirst();
+	if (m_studentActivePeer == peer) refreshStudentConversation();
 }
 
 bool StudentConnectFeaturePlugin::allowStudentMessage()

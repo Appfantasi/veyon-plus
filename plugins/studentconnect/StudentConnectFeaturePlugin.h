@@ -108,6 +108,8 @@ private:
 	QPointer<QComboBox> m_groupSelector;
 	QPointer<QLabel> m_masterStatus;
 	QPointer<QLabel> m_globalStatus;
+	QPointer<QPushButton> m_disableAllButton;
+	QPointer<QPushButton> m_enableAllButton;
 	QPointer<QTextEdit> m_masterTranscript;
 
 	ComputerControlInterfaceList m_masterComputerInterfaces;

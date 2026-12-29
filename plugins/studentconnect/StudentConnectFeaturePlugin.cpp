@@ -155,7 +155,7 @@ void StudentConnectFeaturePlugin::loadMasterPolicy()
 	}
 
 	QSettings settings(QStringLiteral("Appfantasi"), QStringLiteral("VeyonPlus-StudentConnect"));
-	m_masterGlobalEnabled = settings.value(QStringLiteral("studentConnect/master/globalEnabled"), false).toBool();
+	m_masterGlobalEnabled = settings.value(QStringLiteral("studentConnect/master/globalEnabled"), true).toBool();
 	m_masterPolicyVersion = settings.value(QStringLiteral("studentConnect/master/policyVersion"), 0).toLongLong();
 	const auto enabled = settings.value(QStringLiteral("studentConnect/master/enabledStudents")).toStringList();
 	const auto allowed = settings.value(QStringLiteral("studentConnect/master/allowedPairs")).toStringList();
@@ -334,14 +334,6 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 		}
 	}
 
-	// Temporary open-chat test: enable every computer in the current roster.
-	m_masterGlobalEnabled = true;
-	for (auto it = m_computerDisplayNames.cbegin(); it != m_computerDisplayNames.cend(); ++it)
-	{
-		m_enabledStudents.insert(it.key());
-	}
-	persistMasterPolicy();
-
 	auto dialog = new StudentConnectDialog(master.mainWindow());
 	dialog->setWindowTitle(tr("Veyon Plus - Student Connect"));
 	dialog->setMinimumSize(680, 520);
@@ -358,10 +350,21 @@ void StudentConnectFeaturePlugin::showMasterDialog(VeyonMasterInterface& master)
 	layout->addWidget(title);
 
 	layout->addWidget(new QLabel(
-		tr("Modalità di prova: tutti gli studenti presenti nel registro possono vedere e contattare tutti gli altri."), dialog));
+		tr("Gestione generale della chat tra tutti gli studenti presenti nel registro."), dialog));
 
-	m_globalStatus = new QLabel(tr("Chat libera attiva: tutti gli studenti possono contattarsi."), dialog);
+	m_globalStatus = new QLabel(dialog);
 	layout->addWidget(m_globalStatus);
+
+	auto* globalControls = new QHBoxLayout;
+	m_disableAllButton = new QPushButton(tr("Disabilita chat per tutti"), dialog);
+	m_enableAllButton = new QPushButton(tr("Riabilita chat per tutti"), dialog);
+	m_disableAllButton->setToolTip(tr("Blocca temporaneamente l'avvio e l'invio di messaggi da parte di tutti gli studenti."));
+	m_enableAllButton->setToolTip(tr("Ripristina la chat libera tra tutti gli studenti senza modificare gruppi o autorizzazioni."));
+	globalControls->addWidget(m_disableAllButton);
+	globalControls->addWidget(m_enableAllButton);
+	layout->addLayout(globalControls);
+	connect(m_disableAllButton, &QPushButton::clicked, this, [this]() { setGlobalEnabled(false); });
+	connect(m_enableAllButton, &QPushButton::clicked, this, [this]() { setGlobalEnabled(true); });
 
 	m_masterRoster = new QListWidget(dialog);
 	m_masterRoster->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -403,7 +406,17 @@ void StudentConnectFeaturePlugin::refreshMasterView()
 
 	if (m_globalStatus)
 	{
-		m_globalStatus->setText(tr("Chat libera attiva: tutti gli studenti possono contattarsi."));
+		m_globalStatus->setText(m_masterGlobalEnabled
+			? tr("Chat libera attiva: tutti gli studenti possono avviare conversazioni e inviare messaggi.")
+			: tr("Chat disabilitata per tutti: gli studenti non possono avviare conversazioni né inviare messaggi."));
+	}
+	if (m_disableAllButton)
+	{
+		m_disableAllButton->setEnabled(m_masterGlobalEnabled);
+	}
+	if (m_enableAllButton)
+	{
+		m_enableAllButton->setEnabled(!m_masterGlobalEnabled);
 	}
 	const QSignalBlocker blocker(m_masterRoster);
 	m_masterRoster->clear();
@@ -545,6 +558,7 @@ void StudentConnectFeaturePlugin::setGlobalEnabled(bool enabled)
 	{
 		setStatus(enabled ? tr("Student Connect è già abilitato globalmente.")
 						  : tr("Student Connect è già disabilitato globalmente."));
+		refreshMasterView();
 		return;
 	}
 

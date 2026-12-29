@@ -218,6 +218,13 @@ public:
         m_captureSession()
     {
         setWindowTitle(tr("Veyon Plus - Webcam docente"));
+        // Keep native Windows window controls and allow interactive resizing.
+        setWindowFlags(windowFlags() |
+                       Qt::WindowMinimizeButtonHint |
+                       Qt::WindowMaximizeButtonHint |
+                       Qt::WindowCloseButtonHint);
+        setSizeGripEnabled(true);
+        setMinimumSize(800, 480);
         resize(960, 620);
         auto* layout = new QVBoxLayout(this);
         auto* controls = new QHBoxLayout();

@@ -21,6 +21,7 @@ on:
       - fix/classroomchat-common-attachments-openchat
       - integration/verified-four-plugins
       - fix/webcam-camera-device-start
+      - fix/installer-qt-multimedia-backend
       - feature/internet-control
 
 concurrency:
@@ -36,7 +37,7 @@ jobs:
     name: Build veyon_plus for Windows x64
     runs-on: windows-latest
     env:
-      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || (github.ref_name == 'feature/complete-windows-package' || github.ref_name == 'feature/student-connect-bidirectional-fix' || github.ref_name == 'feature/student-connect-roster-teacher-fix' || github.ref_name == 'feature/student-connect-open-chat-test' || github.ref_name == 'fix/classroomchat-common-attachments-openchat') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'integration/verified-four-plugins' || github.ref_name == 'fix/webcam-camera-device-start') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'feature/student-connect-global-chat-toggle' || github.ref_name == 'fix/defender-signature-update-retry') && 'studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
+      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || (github.ref_name == 'feature/complete-windows-package' || github.ref_name == 'feature/student-connect-bidirectional-fix' || github.ref_name == 'feature/student-connect-roster-teacher-fix' || github.ref_name == 'feature/student-connect-open-chat-test' || github.ref_name == 'fix/classroomchat-common-attachments-openchat') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'integration/verified-four-plugins' || github.ref_name == 'fix/webcam-camera-device-start' || github.ref_name == 'fix/installer-qt-multimedia-backend') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'feature/student-connect-global-chat-toggle' || github.ref_name == 'fix/defender-signature-update-retry') && 'studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
     defaults:
       run:
         shell: msys2 {0}
@@ -117,7 +118,7 @@ jobs:
 
       - name: Build Windows x64
         env:
-          CI_COMMIT_TAG: ${{ inputs.version_tag || (github.ref_name == 'integration/verified-four-plugins' && 'veyon-plus-4.11.7.20-verified-integration') || (github.ref_name == 'fix/webcam-camera-device-start' && 'veyon-plus-4.11.7.21-webcam-camera-start-fix') || (github.ref_name == 'fix/classroomchat-common-attachments-openchat' && 'veyon-plus-4.11.7.18-student-connect-open-chat-attachments') || (github.ref_name == 'feature/student-connect-open-chat-test' && 'veyon-plus-4.11.7.18-student-connect-open-chat-test') || (github.ref_name == 'feature/student-connect-roster-teacher-fix' && 'veyon-plus-4.11.7.15-student-connect-roster-teacher-lab') || (github.ref_name == 'feature/student-connect-bidirectional-fix' && 'veyon-plus-4.11.7.14-student-connect-bidirectional-lab') || 'veyon-plus-4.11.7.13-complete-lab' }}
+          CI_COMMIT_TAG: ${{ inputs.version_tag || (github.ref_name == 'integration/verified-four-plugins' && 'veyon-plus-4.11.7.20-verified-integration') || (github.ref_name == 'fix/webcam-camera-device-start' && 'veyon-plus-4.11.7.21-webcam-camera-start-fix') || (github.ref_name == 'fix/installer-qt-multimedia-backend' && 'veyon-plus-4.11.7.22-installer-multimedia-backend') || (github.ref_name == 'fix/classroomchat-common-attachments-openchat' && 'veyon-plus-4.11.7.18-student-connect-open-chat-attachments') || (github.ref_name == 'feature/student-connect-open-chat-test' && 'veyon-plus-4.11.7.18-student-connect-open-chat-test') || (github.ref_name == 'feature/student-connect-roster-teacher-fix' && 'veyon-plus-4.11.7.15-student-connect-roster-teacher-lab') || (github.ref_name == 'feature/student-connect-bidirectional-fix' && 'veyon-plus-4.11.7.14-student-connect-bidirectional-lab') || 'veyon-plus-4.11.7.13-complete-lab' }}
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF

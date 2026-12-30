@@ -156,6 +156,7 @@ Delete "$INSTDIR\*.dll"
 Delete "$INSTDIR\*.exe"
 Delete "$INSTDIR\plugins\*.dll"
 RmDir /r "$INSTDIR\plugins"
+RmDir /r "$INSTDIR\multimedia"
 RmDir /r "$INSTDIR\translations"
 SetOverwrite on
 SetOutPath "$INSTDIR"
@@ -189,6 +190,9 @@ File "styles\\*.dll"
 # Qt TLS backend
 SetOutPath "$INSTDIR\tls"
 File "tls\\qopensslbackend.dll"
+# Qt Multimedia FFmpeg backend
+SetOutPath "$INSTDIR\multimedia"
+File "multimedia\\*.dll"
 # configuration
 ExecWait '"$INSTDIR\veyon-wcli.exe" service register'
 ExecWait '"$INSTDIR\veyon-wcli.exe" config set Network/FirewallExceptionEnabled 1'
@@ -303,6 +307,7 @@ Delete "$INSTDIR\*.TXT"
 Delete "$INSTDIR\*.url"
 RmDir /r "$INSTDIR\crypto"
 RmDir /r "$INSTDIR\imageformats"
+RmDir /r "$INSTDIR\multimedia"
 RmDir /r "$INSTDIR\plugins"
 RmDir /r "$INSTDIR\platforms"
 RmDir /r "$INSTDIR\styles"

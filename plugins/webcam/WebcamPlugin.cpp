@@ -36,9 +36,11 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <utility>
+#include <QVector>
 
 namespace
 {
@@ -50,6 +52,46 @@ constexpr quint16 WebcamAudioMulticastPort = 50002;
 constexpr int AudioSampleRate = 48000;
 constexpr int AudioSamplesPerPacket = 960;
 
+int audioSampleSize(QAudioFormat::SampleFormat sampleFormat)
+{
+    switch (sampleFormat)
+    {
+    case QAudioFormat::UInt8: return 1;
+    case QAudioFormat::Int16: return 2;
+    case QAudioFormat::Int32:
+    case QAudioFormat::Float: return 4;
+    default: return 0;
+    }
+}
+
+float audioSampleToFloat(const char* sample, QAudioFormat::SampleFormat sampleFormat)
+{
+    switch (sampleFormat)
+    {
+    case QAudioFormat::UInt8:
+        return (static_cast<int>(static_cast<unsigned char>(sample[0])) - 128) / 128.0f;
+    case QAudioFormat::Int16:
+    {
+        qint16 value = 0;
+        std::memcpy(&value, sample, sizeof(value));
+        return static_cast<float>(value) / 32768.0f;
+    }
+    case QAudioFormat::Int32:
+    {
+        qint32 value = 0;
+        std::memcpy(&value, sample, sizeof(value));
+        return static_cast<float>(static_cast<double>(value) / 2147483648.0);
+    }
+    case QAudioFormat::Float:
+    {
+        float value = 0.0f;
+        std::memcpy(&value, sample, sizeof(value));
+        return std::isfinite(value) ? value : 0.0f;
+    }
+    default:
+        return 0.0f;
+    }
+}
 
 QNetworkInterface selectMulticastLanInterface()
 {
@@ -302,6 +344,26 @@ public:
             if (m_audioSource) stopCamera();
         });
         m_stopButton->setEnabled(false);
+        m_cameraStartTimer.setSingleShot(true);
+        connect(&m_cameraStartTimer, &QTimer::timeout, this, [this]() {
+            if (!m_camera || m_cameraFrameCount > 0)
+            {
+                return;
+            }
+
+            const QString cameraError = m_camera->errorString().trimmed();
+            if (!m_cameraDefaultFormatFallbackAttempted)
+            {
+                tryCameraDefaultFormat(cameraError);
+            }
+            else
+            {
+                const QString detail = cameraError.isEmpty()
+                    ? tr("Il dispositivo non ha restituito fotogrammi.")
+                    : cameraError;
+                stopCamera(tr("La webcam è stata rilevata ma non si è attivata. %1").arg(detail));
+            }
+        });
         updateModeControls();
 
         connect(&m_encoder, &WebcamH264Encoder::encodedAccessUnit, this,
@@ -391,9 +453,21 @@ private:
 
         const QImage outputImage = image;
 
+        const bool firstFrame = (m_cameraFrameCount == 0);
         ++m_cameraFrameCount;
         m_lastFrame = outputImage;
         updatePreview();
+        if (firstFrame)
+        {
+            m_cameraStartTimer.stop();
+            QString status = tr("Webcam attiva: acquisizione video avviata (%1×%2).")
+                .arg(outputImage.width()).arg(outputImage.height());
+            if (!m_startupNotice.isEmpty())
+            {
+                status += QStringLiteral(" ") + m_startupNotice;
+            }
+            m_status->setText(status);
+        }
         if (m_encoder.isRunning())
         {
             m_encoder.encodeFrame(outputImage);
@@ -522,6 +596,82 @@ private:
         m_resolutionSelector->setEnabled(!resolutions.isEmpty() && !m_camera);
     }
 
+    void startCameraDevice(bool useDefaultFormat)
+    {
+        auto* camera = new QCamera(m_selectedCameraDevice, this);
+        m_camera = camera;
+        if (!useDefaultFormat)
+        {
+            camera->setCameraFormat(m_selectedCameraFormat);
+        }
+
+        m_captureSession.setVideoSink(m_videoSink);
+        m_captureSession.setCamera(camera);
+        connect(camera, &QCamera::activeChanged, this, [this, camera](bool active) {
+            if (m_camera != camera || !active || m_cameraFrameCount > 0)
+            {
+                return;
+            }
+
+            QString status = tr("Webcam aperta; attendo il primo fotogramma…");
+            if (!m_startupNotice.isEmpty())
+            {
+                status += QStringLiteral(" ") + m_startupNotice;
+            }
+            m_status->setText(status);
+        });
+        connect(camera, &QCamera::errorOccurred, this,
+                [this, camera](QCamera::Error, const QString& errorString) {
+            if (m_camera != camera)
+            {
+                return;
+            }
+
+            if (!m_cameraDefaultFormatFallbackAttempted)
+            {
+                tryCameraDefaultFormat(errorString);
+                return;
+            }
+            stopCamera(tr("Errore webcam durante l'attivazione: %1").arg(errorString));
+        });
+
+        camera->start();
+        m_cameraStartTimer.start(8000);
+    }
+
+    void tryCameraDefaultFormat(const QString& reason)
+    {
+        if (m_cameraDefaultFormatFallbackAttempted)
+        {
+            const QString detail = reason.isEmpty()
+                ? tr("Il formato automatico della webcam non è disponibile.")
+                : reason;
+            stopCamera(tr("Impossibile attivare la webcam: %1").arg(detail));
+            return;
+        }
+
+        m_cameraDefaultFormatFallbackAttempted = true;
+        m_cameraStartTimer.stop();
+
+        QCamera* previousCamera = m_camera;
+        m_camera = nullptr;
+        m_captureSession.setCamera(nullptr);
+        if (previousCamera)
+        {
+            previousCamera->stop();
+            previousCamera->deleteLater();
+        }
+
+        QString status = tr("Il formato video selezionato non si è avviato.");
+        if (!reason.isEmpty())
+        {
+            status += QStringLiteral(" ") + reason;
+        }
+        status += tr(" Provo il formato predefinito della webcam…");
+        m_status->setText(status);
+        startCameraDevice(true);
+    }
+
     void startCamera()
     {
         if (m_camera || m_audioSource)
@@ -533,18 +683,29 @@ private:
         const bool audioOnly = mode == 0;
         const bool videoEnabled = !audioOnly;
 
-        if (!startAudioCapture())
+        QString audioError;
+        bool audioEnabled = startAudioCapture(&audioError);
+        m_startupNotice.clear();
+        if (!audioEnabled)
         {
-            QMessageBox::warning(this, tr("Audio non disponibile"),
-                tr("Non è stato possibile aprire il microfono selezionato a 48 kHz. La trasmissione non è stata avviata."));
-            return;
+            stopAudioCapture();
+            if (audioOnly)
+            {
+                const QString message = audioError.isEmpty()
+                    ? tr("Il microfono selezionato non è disponibile.")
+                    : audioError;
+                m_status->setText(message);
+                QMessageBox::warning(this, tr("Audio non disponibile"), message);
+                return;
+            }
+
+            m_startupNotice = audioError.isEmpty()
+                ? tr("Microfono non disponibile: la webcam prosegue senza audio.")
+                : tr("Microfono non disponibile: %1. La webcam prosegue senza audio.").arg(audioError);
         }
 
         QSize requestedResolution;
-        QCameraDevice selectedCamera;
-        QCameraFormat selectedFormat;
         int frameRate = 30;
-
         if (videoEnabled)
         {
             if (m_cameraSelector->currentIndex() < 0)
@@ -554,28 +715,31 @@ private:
                 return;
             }
 
-            const auto cameraId = m_cameraSelector->currentData().toByteArray();
+            const QByteArray cameraId = m_cameraSelector->currentData().toByteArray();
             const auto cameras = QMediaDevices::videoInputs();
             const auto cameraIt = std::find_if(cameras.cbegin(), cameras.cend(),
                 [&cameraId](const QCameraDevice& device) { return device.id() == cameraId; });
             if (cameraIt == cameras.cend())
             {
                 stopAudioCapture();
-                m_status->setText(tr("Il dispositivo selezionato non è più disponibile."));
+                m_status->setText(tr("Il dispositivo selezionato non è più disponibile. Aggiorna l'elenco delle webcam."));
+                refreshCameraList();
                 return;
             }
 
-            selectedCamera = *cameraIt;
+            m_selectedCameraDevice = *cameraIt;
             requestedResolution = m_resolutionSelector->currentData().toSize();
-            for (const QCameraFormat& format : selectedCamera.videoFormats())
+            m_selectedCameraFormat = QCameraFormat();
+            for (const QCameraFormat& format : m_selectedCameraDevice.videoFormats())
             {
                 if (format.resolution() == requestedResolution &&
-                    (selectedFormat.isNull() || format.maxFrameRate() > selectedFormat.maxFrameRate()))
+                    (m_selectedCameraFormat.isNull() ||
+                     format.maxFrameRate() > m_selectedCameraFormat.maxFrameRate()))
                 {
-                    selectedFormat = format;
+                    m_selectedCameraFormat = format;
                 }
             }
-            if (selectedFormat.isNull())
+            if (m_selectedCameraFormat.isNull())
             {
                 stopAudioCapture();
                 QMessageBox::warning(this, tr("Formato non disponibile"),
@@ -583,17 +747,35 @@ private:
                 refreshResolutionList();
                 return;
             }
-            frameRate = qMin(30, qMax(1, qRound(selectedFormat.maxFrameRate())));
+            frameRate = qMin(30, qMax(1, qRound(m_selectedCameraFormat.maxFrameRate())));
         }
 
         const int displayMode = m_displayModeSelector->currentData().toInt();
-        if (!m_startSession || !m_startSession(displayMode, true, audioOnly))
+        const bool receiverSessionStarted =
+            m_startSession && m_startSession(displayMode, audioEnabled, audioOnly);
+        m_sessionStarted = receiverSessionStarted;
+
+        if (!receiverSessionStarted)
         {
-            stopAudioCapture();
-            m_status->setText(tr("Impossibile avviare la sessione sui PC studenti."));
-            return;
+            if (audioOnly)
+            {
+                stopAudioCapture();
+                m_status->setText(tr("Impossibile avviare la trasmissione audio: seleziona almeno un PC studente e verifica la rete."));
+                return;
+            }
+
+            if (audioEnabled)
+            {
+                stopAudioCapture();
+                audioEnabled = false;
+            }
+            const QString notice = tr("Anteprima locale: trasmissione ai PC studenti non avviata. Seleziona i PC e verifica la rete multicast.");
+            if (!m_startupNotice.isEmpty())
+            {
+                m_startupNotice += QStringLiteral(" ");
+            }
+            m_startupNotice += notice;
         }
-        m_sessionStarted = true;
 
         if (videoEnabled)
         {
@@ -615,16 +797,8 @@ private:
                 return;
             }
 
-            m_captureSession.setVideoSink(m_videoSink);
-            m_camera = new QCamera(selectedCamera, this);
-            m_camera->setCameraFormat(selectedFormat);
-            m_captureSession.setCamera(m_camera);
-            connect(m_camera, &QCamera::errorOccurred, this,
-                [this](QCamera::Error, const QString& errorString) {
-                    m_status->setText(tr("Errore webcam: %1").arg(errorString));
-                    stopCamera();
-                });
-            m_camera->start();
+            m_cameraDefaultFormatFallbackAttempted = false;
+            startCameraDevice(false);
             m_statsTimer.start();
         }
 
@@ -638,15 +812,22 @@ private:
 
         if (audioOnly)
         {
-            m_status->setText(tr("Solo audio attivo: ingresso %1, Opus mono 48 kHz/128 kbit/s su multicast UDP.")
+            m_status->setText(tr("Solo audio attivo: ingresso %1, Opus mono 48 kHz su multicast UDP.")
                                   .arg(m_audioInputSelector->currentText()));
         }
         else
         {
-            const QString resolutionText = QStringLiteral("%1×%2")
+            QString status = tr("Attivazione webcam %1×%2; acquisizione in corso…")
                 .arg(requestedResolution.width()).arg(requestedResolution.height());
-            m_status->setText(tr("Webcam + audio attivi: %1 a %2 fps, H.264 e audio Opus mono 48 kHz/128 kbit/s.")
-                                  .arg(resolutionText).arg(frameRate));
+            if (audioEnabled)
+            {
+                status += tr(" Microfono: %1.").arg(m_audioInputSelector->currentText());
+            }
+            if (!m_startupNotice.isEmpty())
+            {
+                status += QStringLiteral(" ") + m_startupNotice;
+            }
+            m_status->setText(status);
         }
     }
 
@@ -662,14 +843,22 @@ private:
         }
     }
 
-    bool startAudioCapture()
+    bool startAudioCapture(QString* errorMessage = nullptr)
     {
+        const auto setError = [errorMessage](const QString& message) {
+            if (errorMessage)
+            {
+                *errorMessage = message;
+            }
+        };
+
         const QByteArray selectedId = m_audioInputSelector->currentData().toByteArray();
         const auto devices = QMediaDevices::audioInputs();
         const auto deviceIt = std::find_if(devices.cbegin(), devices.cend(),
             [&selectedId](const QAudioDevice& device) { return device.id() == selectedId; });
         if (deviceIt == devices.cend())
         {
+            setError(tr("Il microfono selezionato non è più disponibile."));
             return false;
         }
 
@@ -681,22 +870,42 @@ private:
         if (!device.isFormatSupported(format))
         {
             format.setChannelCount(2);
-            if (!device.isFormatSupported(format))
-            {
-                return false;
-            }
         }
-        m_audioInputChannels = format.channelCount();
-
-        QString error;
-        if (!m_audioEncoder.start(&error))
+        if (!device.isFormatSupported(format))
         {
-            m_status->setText(error);
+            // Use the device's preferred PCM format when it cannot supply
+            // 48 kHz signed 16-bit audio. readAudioInput() converts/resamples
+            // it to the fixed 48 kHz mono format required by Opus.
+            format = device.preferredFormat();
+        }
+
+        const int sampleBytes = audioSampleSize(format.sampleFormat());
+        if (!format.isValid() || format.sampleRate() <= 0 ||
+            format.channelCount() <= 0 || sampleBytes <= 0 ||
+            !device.isFormatSupported(format))
+        {
+            setError(tr("Il microfono non espone un formato PCM supportato da Veyon Plus."));
             return false;
         }
 
+        QString encoderError;
+        if (!m_audioEncoder.start(&encoderError))
+        {
+            setError(encoderError.isEmpty()
+                ? tr("Impossibile inizializzare il codificatore audio Opus.")
+                : encoderError);
+            return false;
+        }
+
+        m_audioInputFormat = format;
+        m_audioInputChannels = format.channelCount();
+        m_audioRawBuffer.clear();
+        m_audioResampleBuffer.clear();
+        m_audioPacketSamples.clear();
+        m_audioResamplePosition = 0.0;
+
         m_audioSource = new QAudioSource(device, format, this);
-        m_audioSource->setBufferSize(AudioSampleRate * m_audioInputChannels * 2 / 10);
+        m_audioSource->setBufferSize(format.sampleRate() * format.channelCount() * sampleBytes / 10);
         m_audioInputDevice = m_audioSource->start();
         if (!m_audioInputDevice)
         {
@@ -704,6 +913,8 @@ private:
             delete m_audioSource;
             m_audioSource = nullptr;
             m_audioEncoder.stop();
+            m_audioInputFormat = QAudioFormat();
+            setError(tr("Windows ha rilevato il microfono, ma non ha aperto il flusso audio. Verificare che non sia occupato da un'altra applicazione e i permessi del microfono."));
             return false;
         }
         connect(m_audioInputDevice, &QIODevice::readyRead, this,
@@ -713,35 +924,72 @@ private:
 
     void readAudioInput()
     {
-        if (!m_audioInputDevice)
+        if (!m_audioInputDevice || !m_audioInputFormat.isValid())
         {
             return;
         }
-        m_audioRawBuffer.append(m_audioInputDevice->readAll());
-        const int inputFrameBytes = m_audioInputChannels * int(sizeof(qint16));
-        const int inputPacketBytes = AudioSamplesPerPacket * inputFrameBytes;
-        while (m_audioRawBuffer.size() >= inputPacketBytes)
+
+        const int sampleBytes = m_audioInputFormat.bytesPerSample();
+        const int channels = m_audioInputFormat.channelCount();
+        const int frameBytes = sampleBytes * channels;
+        if (sampleBytes <= 0 || channels <= 0 || frameBytes <= 0)
         {
-            QByteArray mono(AudioSamplesPerPacket * int(sizeof(qint16)), char(0));
-            if (m_audioInputChannels == 1)
+            return;
+        }
+
+        m_audioRawBuffer.append(m_audioInputDevice->readAll());
+        const int completeFrameBytes = (m_audioRawBuffer.size() / frameBytes) * frameBytes;
+        for (int offset = 0; offset < completeFrameBytes; offset += frameBytes)
+        {
+            float monoSample = 0.0f;
+            for (int channel = 0; channel < channels; ++channel)
             {
-                std::memcpy(mono.data(), m_audioRawBuffer.constData(), size_t(mono.size()));
+                monoSample += audioSampleToFloat(
+                    m_audioRawBuffer.constData() + offset + channel * sampleBytes,
+                    m_audioInputFormat.sampleFormat());
             }
-            else
+            monoSample /= static_cast<float>(channels);
+            m_audioResampleBuffer.append(qBound(-1.0f, monoSample, 1.0f));
+        }
+        if (completeFrameBytes > 0)
+        {
+            m_audioRawBuffer.remove(0, completeFrameBytes);
+        }
+
+        // Linear resampling keeps microphone devices with 44.1 kHz, 32 kHz,
+        // floating-point, or 32-bit PCM usable with the 48 kHz Opus encoder.
+        const double inputStep = static_cast<double>(m_audioInputFormat.sampleRate()) /
+                                 static_cast<double>(AudioSampleRate);
+        while (m_audioResampleBuffer.size() >= 2 &&
+               m_audioResamplePosition + 1.0 < m_audioResampleBuffer.size())
+        {
+            const int index = static_cast<int>(m_audioResamplePosition);
+            const float fraction = static_cast<float>(m_audioResamplePosition - index);
+            const float first = m_audioResampleBuffer.at(index);
+            const float second = m_audioResampleBuffer.at(index + 1);
+            const float value = qBound(-1.0f, first + (second - first) * fraction, 1.0f);
+            const qint16 converted = static_cast<qint16>(std::lround(
+                value < 0.0f ? value * 32768.0f : value * 32767.0f));
+            m_audioPacketSamples.append(converted);
+
+            if (m_audioPacketSamples.size() == AudioSamplesPerPacket)
             {
-                for (int i = 0; i < AudioSamplesPerPacket; ++i)
-                {
-                    qint16 left = 0;
-                    qint16 right = 0;
-                    const char* sample = m_audioRawBuffer.constData() + i * inputFrameBytes;
-                    std::memcpy(&left, sample, sizeof(qint16));
-                    std::memcpy(&right, sample + sizeof(qint16), sizeof(qint16));
-                    const qint16 mixed = static_cast<qint16>((static_cast<qint32>(left) + right) / 2);
-                    std::memcpy(mono.data() + i * int(sizeof(qint16)), &mixed, sizeof(qint16));
-                }
+                const QByteArray packet(
+                    reinterpret_cast<const char*>(m_audioPacketSamples.constData()),
+                    AudioSamplesPerPacket * static_cast<int>(sizeof(qint16)));
+                m_audioEncoder.encodePcm(packet);
+                m_audioPacketSamples.clear();
             }
-            m_audioEncoder.encodePcm(mono);
-            m_audioRawBuffer.remove(0, inputPacketBytes);
+            m_audioResamplePosition += inputStep;
+        }
+
+        const int consumedSamples = qMin(
+            static_cast<int>(m_audioResamplePosition),
+            qMax(0, m_audioResampleBuffer.size() - 1));
+        if (consumedSamples > 0)
+        {
+            m_audioResampleBuffer.remove(0, consumedSamples);
+            m_audioResamplePosition -= consumedSamples;
         }
     }
 
@@ -755,11 +1003,16 @@ private:
         }
         m_audioInputDevice = nullptr;
         m_audioRawBuffer.clear();
+        m_audioResampleBuffer.clear();
+        m_audioPacketSamples.clear();
+        m_audioResamplePosition = 0.0;
+        m_audioInputFormat = QAudioFormat();
         m_audioEncoder.stop();
     }
 
-    void stopCamera()
+    void stopCamera(const QString& finalStatus = QString())
     {
+        m_cameraStartTimer.stop();
         m_statsTimer.stop();
         stopAudioCapture();
         m_encoder.stop();
@@ -781,6 +1034,9 @@ private:
         m_stopButton->setEnabled(false);
         m_modeSelector->setEnabled(true);
         updateModeControls();
+        m_status->setText(finalStatus.isEmpty()
+            ? tr("Anteprima arrestata.")
+            : finalStatus);
     }
 
     void updatePreview()
@@ -818,7 +1074,11 @@ private:
     WebcamOpusEncoder m_audioEncoder;
     QAudioSource* m_audioSource = nullptr;
     QIODevice* m_audioInputDevice = nullptr;
+    QAudioFormat m_audioInputFormat;
     QByteArray m_audioRawBuffer;
+    QVector<float> m_audioResampleBuffer;
+    QVector<qint16> m_audioPacketSamples;
+    double m_audioResamplePosition = 0.0;
     int m_audioInputChannels = 1;
     QComboBox* m_cameraSelector;
     QComboBox* m_resolutionSelector;
@@ -835,6 +1095,11 @@ private:
     QMediaDevices m_mediaDevices;
     QMediaCaptureSession m_captureSession;
     QCamera* m_camera = nullptr;
+    QCameraDevice m_selectedCameraDevice;
+    QCameraFormat m_selectedCameraFormat;
+    QTimer m_cameraStartTimer;
+    bool m_cameraDefaultFormatFallbackAttempted = false;
+    QString m_startupNotice;
     QImage m_lastFrame;
     QTimer m_statsTimer;
     quint64 m_cameraFrameCount = 0;

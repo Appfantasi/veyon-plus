@@ -22,6 +22,7 @@ on:
       - integration/verified-four-plugins
       - fix/webcam-camera-device-start
       - fix/installer-qt-multimedia-backend
+      - integration/verified-plugins-full
       - feature/internet-control
 
 concurrency:
@@ -37,7 +38,7 @@ jobs:
     name: Build veyon_plus for Windows x64
     runs-on: windows-latest
     env:
-      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || (github.ref_name == 'feature/complete-windows-package' || github.ref_name == 'feature/student-connect-bidirectional-fix' || github.ref_name == 'feature/student-connect-roster-teacher-fix' || github.ref_name == 'feature/student-connect-open-chat-test' || github.ref_name == 'fix/classroomchat-common-attachments-openchat') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'integration/verified-four-plugins' || github.ref_name == 'fix/webcam-camera-device-start' || github.ref_name == 'fix/installer-qt-multimedia-backend') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'feature/student-connect-global-chat-toggle' || github.ref_name == 'fix/defender-signature-update-retry') && 'studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
+      VEYON_PLUS_EXTRA_PLUGINS: ${{ github.ref_name == 'feature/usb-storage-control' && 'usbstoragecontrol' || (github.ref_name == 'feature/complete-windows-package' || github.ref_name == 'feature/student-connect-bidirectional-fix' || github.ref_name == 'feature/student-connect-roster-teacher-fix' || github.ref_name == 'feature/student-connect-open-chat-test' || github.ref_name == 'fix/classroomchat-common-attachments-openchat') && 'usbstoragecontrol studentconnect' || (github.ref_name == 'integration/verified-four-plugins' || github.ref_name == 'fix/webcam-camera-device-start' || github.ref_name == 'fix/installer-qt-multimedia-backend') && 'usbstoragecontrol studentconnect' || github.ref_name == 'integration/verified-plugins-full' && 'usbstoragecontrol studentconnect internetcontrol' || (github.ref_name == 'feature/student-connect-global-chat-toggle' || github.ref_name == 'fix/defender-signature-update-retry') && 'studentconnect' || github.ref_name == 'feature/internet-control' && 'internetcontrol' || '' }}
     defaults:
       run:
         shell: msys2 {0}
@@ -66,6 +67,7 @@ jobs:
             make
             pkgconf
             dos2unix
+            xz
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-nsis
@@ -118,7 +120,7 @@ jobs:
 
       - name: Build Windows x64
         env:
-          CI_COMMIT_TAG: ${{ inputs.version_tag || (github.ref_name == 'integration/verified-four-plugins' && 'veyon-plus-4.11.7.20-verified-integration') || (github.ref_name == 'fix/webcam-camera-device-start' && 'veyon-plus-4.11.7.21-webcam-camera-start-fix') || (github.ref_name == 'fix/installer-qt-multimedia-backend' && 'veyon-plus-4.11.7.22-installer-multimedia-backend') || (github.ref_name == 'fix/classroomchat-common-attachments-openchat' && 'veyon-plus-4.11.7.18-student-connect-open-chat-attachments') || (github.ref_name == 'feature/student-connect-open-chat-test' && 'veyon-plus-4.11.7.18-student-connect-open-chat-test') || (github.ref_name == 'feature/student-connect-roster-teacher-fix' && 'veyon-plus-4.11.7.15-student-connect-roster-teacher-lab') || (github.ref_name == 'feature/student-connect-bidirectional-fix' && 'veyon-plus-4.11.7.14-student-connect-bidirectional-lab') || 'veyon-plus-4.11.7.13-complete-lab' }}
+          CI_COMMIT_TAG: ${{ inputs.version_tag || (github.ref_name == 'integration/verified-plugins-full' && 'veyon-plus-4.11.7.23-verified-plugin-suite') || (github.ref_name == 'integration/verified-four-plugins' && 'veyon-plus-4.11.7.20-verified-integration') || (github.ref_name == 'fix/webcam-camera-device-start' && 'veyon-plus-4.11.7.21-webcam-camera-start-fix') || (github.ref_name == 'fix/installer-qt-multimedia-backend' && 'veyon-plus-4.11.7.22-installer-multimedia-backend') || (github.ref_name == 'fix/classroomchat-common-attachments-openchat' && 'veyon-plus-4.11.7.18-student-connect-open-chat-attachments') || (github.ref_name == 'feature/student-connect-open-chat-test' && 'veyon-plus-4.11.7.18-student-connect-open-chat-test') || (github.ref_name == 'feature/student-connect-roster-teacher-fix' && 'veyon-plus-4.11.7.15-student-connect-roster-teacher-lab') || (github.ref_name == 'feature/student-connect-bidirectional-fix' && 'veyon-plus-4.11.7.14-student-connect-bidirectional-lab') || 'veyon-plus-4.11.7.13-complete-lab' }}
           MINGW_PREFIX: /ucrt64
           MINGW_TARGET: x86_64-w64-mingw32
           CMAKE_FLAGS: -DWITH_VEYON_PLUS_WEBCAM=ON -DUPDATE_TRANSLATIONS=OFF
@@ -160,6 +162,14 @@ jobs:
             $pluginPath = Join-Path $env:GITHUB_WORKSPACE "veyon-plus-plugin-dlls\$pluginName.dll"
             if (-not (Test-Path -LiteralPath $pluginPath -PathType Leaf)) {
               throw "Plugin aggiuntivo richiesto non trovato prima della scansione Defender: $pluginPath"
+            }
+            if ($pluginName -eq 'internetcontrol') {
+              $expectedInternetControlHash = '9ebe329bbd5f75816a4f0661ff12d846d1517347d0cebcb25ce9876418340c4a'
+              $actualInternetControlHash = (Get-FileHash -LiteralPath $pluginPath -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actualInternetControlHash -ne $expectedInternetControlHash) {
+                throw "Internet Control DLL SHA-256 non corrispondente alla DLL verificata: $actualInternetControlHash"
+              }
+              "INTERNETCONTROL_SOURCE_SHA256: $actualInternetControlHash" | Add-Content -Path $report
             }
             $pluginPaths += $pluginPath
           }
@@ -270,7 +280,7 @@ jobs:
           Package contents:
           - Windows x64 installer
           - Standalone Webcam, Classroom Chat and native Demo plugins
-          - Branch-specific standalone plugin (USB Storage Control or Internet Control)
+          - Standalone USB Storage Control, Student Connect and Internet Control plugins
           - Microsoft Defender scan report
           - SHA256SUMS.txt with hashes for every package file except the manifest itself
 

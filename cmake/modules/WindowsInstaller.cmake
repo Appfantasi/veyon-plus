@@ -24,6 +24,21 @@ else()
 	set(DLL_DDENGINE "ddengine.dll")
 endif()
 
+set(WINDOWS_EXTRA_PLUGIN_COMMANDS)
+if(DEFINED VEYON_PLUS_INTERNETCONTROL_DLL AND NOT "${VEYON_PLUS_INTERNETCONTROL_DLL}" STREQUAL "")
+	if(NOT EXISTS "${VEYON_PLUS_INTERNETCONTROL_DLL}")
+		message(FATAL_ERROR "Internet Control DLL not found: ${VEYON_PLUS_INTERNETCONTROL_DLL}")
+	endif()
+	list(APPEND WINDOWS_EXTRA_PLUGIN_COMMANDS
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different
+			"${VEYON_PLUS_INTERNETCONTROL_DLL}"
+			"${WINDOWS_INSTALL_FILES}/plugins/internetcontrol.dll"
+		COMMAND ${CMAKE_COMMAND} -E compare_files
+			"${VEYON_PLUS_INTERNETCONTROL_DLL}"
+			"${WINDOWS_INSTALL_FILES}/plugins/internetcontrol.dll"
+	)
+endif()
+
 add_custom_target(windows-binaries
 	COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIGURATION>
 	COMMAND rm -rf ${WINDOWS_INSTALL_FILES}*
@@ -34,6 +49,7 @@ add_custom_target(windows-binaries
 	COMMAND find . -mindepth 2 -name 'veyon-*.exe' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/ '\;'
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${WINDOWS_INSTALL_FILES}/plugins
 	COMMAND find plugins/ -name '*.dll' -exec cp '{}' ${WINDOWS_INSTALL_FILES}/plugins/ '\;'
+	${WINDOWS_EXTRA_PLUGIN_COMMANDS}
 	COMMAND test -f ${WINDOWS_INSTALL_FILES}/plugins/webcam.dll
 	COMMAND test -f ${WINDOWS_INSTALL_FILES}/plugins/classroomchat.dll
 	COMMAND test -f ${WINDOWS_INSTALL_FILES}/plugins/filetransfer.dll

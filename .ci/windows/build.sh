@@ -19,6 +19,53 @@ rm -rf "$BUILDDIR"
 mkdir -p "$BUILDDIR"
 cd "$BUILDDIR"
 
+extra_plugins=()
+if [[ -n "${VEYON_PLUS_EXTRA_PLUGINS:-}" ]]; then
+  read -r -a extra_plugins <<< "${VEYON_PLUS_EXTRA_PLUGINS//,/ }"
+fi
+
+for plugin in "${extra_plugins[@]}"; do
+  if [[ "$plugin" == "internetcontrol" ]]; then
+    payload_dir="$BASEDIR/packaging/extra-plugins/internetcontrol-b64"
+    shopt -s nullglob
+    payload_parts=("$payload_dir"/part-*.txt)
+    shopt -u nullglob
+    if [[ "${#payload_parts[@]}" -ne 17 ]]; then
+      echo "Internet Control payload is incomplete: expected 17 base64 parts, found ${#payload_parts[@]}." >&2
+      exit 1
+    fi
+
+    payload_b64="$BUILDDIR/internetcontrol.tar.xz.b64"
+    payload_archive="$BUILDDIR/internetcontrol.tar.xz"
+    cat "${payload_parts[@]}" > "$payload_b64"
+    base64 -d "$payload_b64" > "$payload_archive"
+
+    expected_archive_sha="364f6d2922d24dcc62f3eddd5c5343d1eb6b5530b9421d48c53b02da642f5937"
+    actual_archive_sha="$(sha256sum "$payload_archive" | awk '{print tolower($1)}')"
+    if [[ "$actual_archive_sha" != "$expected_archive_sha" ]]; then
+      echo "Internet Control source archive SHA-256 mismatch: $actual_archive_sha" >&2
+      exit 1
+    fi
+
+    mkdir -p "$BUILDDIR/external-plugins"
+    tar -xJf "$payload_archive" -C "$BUILDDIR/external-plugins"
+    INTERNETCONTROL_DLL="$BUILDDIR/external-plugins/internetcontrol.dll"
+    if [[ ! -s "$INTERNETCONTROL_DLL" ]]; then
+      echo "Internet Control DLL was not extracted." >&2
+      exit 1
+    fi
+    expected_dll_sha="9ebe329bbd5f75816a4f0661ff12d846d1517347d0cebcb25ce9876418340c4a"
+    actual_dll_sha="$(sha256sum "$INTERNETCONTROL_DLL" | awk '{print tolower($1)}')"
+    if [[ "$actual_dll_sha" != "$expected_dll_sha" ]]; then
+      echo "Internet Control DLL SHA-256 mismatch: $actual_dll_sha" >&2
+      exit 1
+    fi
+
+    CMAKE_FLAGS="${CMAKE_FLAGS:-} -DVEYON_PLUS_INTERNETCONTROL_DLL=$INTERNETCONTROL_DLL"
+    export CMAKE_FLAGS
+  fi
+done
+
 export MINGW_PREFIX="$PREFIX"
 export MINGW_TARGET="$TARGET"
 export MINGW_TOOL_PREFIX="$PREFIX/bin/$TARGET-"
@@ -53,13 +100,12 @@ fi
 PLUGIN_ARTIFACT_DIR="$BASEDIR/veyon-plus-plugin-dlls"
 rm -rf "$PLUGIN_ARTIFACT_DIR"
 mkdir -p "$PLUGIN_ARTIFACT_DIR"
-extra_plugins=()
-if [[ -n "${VEYON_PLUS_EXTRA_PLUGINS:-}" ]]; then
-  read -r -a extra_plugins <<< "$VEYON_PLUS_EXTRA_PLUGINS"
-fi
-
 for plugin in webcam classroomchat demo filetransfer "${extra_plugins[@]}"; do
-  plugin_dll="$BUILDDIR/plugins/$plugin/$plugin.dll"
+  if [[ "$plugin" == "internetcontrol" ]]; then
+    plugin_dll="$BUILDDIR/external-plugins/internetcontrol.dll"
+  else
+    plugin_dll="$BUILDDIR/plugins/$plugin/$plugin.dll"
+  fi
   if [[ ! -s "$plugin_dll" ]]; then
     echo "Expected standalone plugin DLL was not produced: $plugin_dll" >&2
     exit 1

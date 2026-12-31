@@ -8,7 +8,7 @@ La DLL del plugin e il runtime FFmpeg/FFplay sono prodotti separatamente. Il wor
 
 - `webcambroadcast.dll`;
 - `ffmpeg.exe` e `ffplay.exe`;
-- tutte le DLL MinGW UCRT64 necessarie, raccolte ricorsivamente dalle tabelle di importazione PE;
+- tutte le DLL MinGW UCRT64 necessarie, raccolte ricorsivamente dalle tabelle di importazione PE, includendo esplicitamente `SDL3.dll` perché `SDL2.dll` (SDL2-compat) la carica dinamicamente;
 - inventario delle DLL runtime, checksum SHA-256 e istruzioni di installazione.
 
  e FFplay in un processo PowerShell con `PATH` isolato (senza la directory UCRT64) e verifica gli encoder `libx264` e `libopus`. Questi controlli non certificano l'avvio degli eseguibili: è necessario eseguire il test runtime sul PC Windows di prova.

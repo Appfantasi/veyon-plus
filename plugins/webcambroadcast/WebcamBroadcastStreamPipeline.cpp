@@ -126,10 +126,16 @@ QString WebcamBroadcastStreamPipeline::resolveExecutable(const QString& name, co
     }
 
     const QString appDir = QCoreApplication::applicationDirPath();
+    const QString programFiles = qEnvironmentVariable("ProgramFiles");
+    const QString programFilesX86 = qEnvironmentVariable("ProgramFiles(x86)");
     const QStringList candidates = {
         QDir(appDir).filePath(QStringLiteral("ffmpeg/") + exeName),
         QDir(appDir).filePath(QStringLiteral("plugins/ffmpeg/") + exeName),
         QDir(appDir).filePath(exeName),
+#ifdef Q_OS_WIN
+        QDir(programFiles).filePath(QStringLiteral("Veyon/ffmpeg/") + exeName),
+        QDir(programFilesX86).filePath(QStringLiteral("Veyon/ffmpeg/") + exeName),
+#endif
     };
     for (const auto& c : candidates) {
         if (QFileInfo::exists(c)) return c;
@@ -235,11 +241,20 @@ QStringList WebcamBroadcastStreamPipeline::detectVideoDevices(const QString& ffm
     QProcess p;
     p.start(exe, {QStringLiteral("-hide_banner"), QStringLiteral("-list_devices"), QStringLiteral("true"),
                   QStringLiteral("-f"), QStringLiteral("dshow"), QStringLiteral("-i"), QStringLiteral("dummy")});
-    if (p.waitForFinished(3500)) {
-        const QString out = QString::fromUtf8(p.readAllStandardError());
+    if (!p.waitForFinished(3500)) {
+        p.kill();
+        p.waitForFinished(500);
+        logDiagnostic(QStringLiteral("Timeout durante il rilevamento webcam DirectShow."));
+    } else {
+        const QString out = QString::fromUtf8(p.readAllStandardError())
+                          + QString::fromUtf8(p.readAllStandardOutput());
         const QRegularExpression re(QStringLiteral(R"re("([^"]+)"\s*\(video\))re"));
         auto it = re.globalMatch(out);
         while (it.hasNext()) devices << it.next().captured(1);
+        logDiagnostic(QStringLiteral("Rilevamento DirectShow: %1 webcam trovate.").arg(devices.size()));
+        if (devices.isEmpty()) {
+            logDiagnostic(QStringLiteral("Output FFmpeg rilevamento webcam: ") + out.right(1800));
+        }
     }
 #elif defined(Q_OS_LINUX)
     Q_UNUSED(exe)
@@ -260,11 +275,20 @@ QStringList WebcamBroadcastStreamPipeline::detectAudioDevices(const QString& ffm
     QProcess p;
     p.start(exe, {QStringLiteral("-hide_banner"), QStringLiteral("-list_devices"), QStringLiteral("true"),
                   QStringLiteral("-f"), QStringLiteral("dshow"), QStringLiteral("-i"), QStringLiteral("dummy")});
-    if (p.waitForFinished(3500)) {
-        const QString out = QString::fromUtf8(p.readAllStandardError());
+    if (!p.waitForFinished(3500)) {
+        p.kill();
+        p.waitForFinished(500);
+        logDiagnostic(QStringLiteral("Timeout durante il rilevamento microfono DirectShow."));
+    } else {
+        const QString out = QString::fromUtf8(p.readAllStandardError())
+                          + QString::fromUtf8(p.readAllStandardOutput());
         const QRegularExpression re(QStringLiteral(R"re("([^"]+)"\s*\(audio\))re"));
         auto it = re.globalMatch(out);
         while (it.hasNext()) devices << it.next().captured(1);
+        logDiagnostic(QStringLiteral("Rilevamento DirectShow: %1 microfoni trovati.").arg(devices.size()));
+        if (devices.isEmpty()) {
+            logDiagnostic(QStringLiteral("Output FFmpeg rilevamento microfono: ") + out.right(1800));
+        }
     }
 #elif defined(Q_OS_LINUX)
     Q_UNUSED(exe)
@@ -387,8 +411,12 @@ void WebcamBroadcastStreamPipeline::onStartupWatchdog()
         const QString msg = m_previewOnly
             ? tr("FFmpeg si è avviato, ma non arrivano fotogrammi dalla webcam entro 6 secondi. Verifica il dispositivo DirectShow selezionato.")
             : tr("Avvio processo riuscito ma nessun fotogramma trasmesso entro 6 secondi. Verifica webcam, firewall o rete multicast.");
-        logDiagnostic(msg);
-        Q_EMIT errorOccurred(msg);
+        const QString details = m_videoStderrBuffer.right(1400).trimmed();
+        const QString diagnosticMessage = details.isEmpty()
+            ? msg
+            : msg + QStringLiteral("\nFFmpeg: ") + details;
+        logDiagnostic(diagnosticMessage);
+        Q_EMIT errorOccurred(diagnosticMessage);
         if (m_previewOnly) {
             stop();
         }
@@ -630,17 +658,21 @@ bool WebcamBroadcastStreamPipeline::startPreview()
         return false;
     }
 
-    QString chosenCam = m_config ? m_config->videoDevice() : QString();
-    if (chosenCam.isEmpty()) {
-        const QStringList devices = detectVideoDevices(m_ffmpegExe);
-        if (devices.isEmpty()) {
-            const QString msg = tr("Nessuna webcam DirectShow rilevata da FFmpeg.");
-            logDiagnostic(msg);
-            m_previewOnly = false;
-            Q_EMIT errorOccurred(msg);
-            return false;
+    const QStringList detectedDevices = detectVideoDevices(m_ffmpegExe);
+    QString chosenCam = m_config ? m_config->videoDevice().trimmed() : QString();
+    if (detectedDevices.isEmpty()) {
+        const QString msg = tr("Nessuna webcam DirectShow rilevata da FFmpeg. Controlla che Windows riconosca la videocamera.");
+        logDiagnostic(msg);
+        m_previewOnly = false;
+        Q_EMIT errorOccurred(msg);
+        return false;
+    }
+    if (chosenCam.isEmpty() || !detectedDevices.contains(chosenCam)) {
+        if (!chosenCam.isEmpty()) {
+            logDiagnostic(QStringLiteral("Webcam configurata non presente ('%1'): seleziono '%2'.")
+                              .arg(chosenCam, detectedDevices.first()));
         }
-        chosenCam = devices.first();
+        chosenCam = detectedDevices.first();
     }
 
     const QString resolution = m_config ? m_config->resolution() : QStringLiteral("1280x720");
@@ -678,6 +710,8 @@ bool WebcamBroadcastStreamPipeline::startPreview()
          << QStringLiteral("pipe:1");
 
     m_videoProcess->setProcessChannelMode(QProcess::SeparateChannels);
+    logDiagnostic(QStringLiteral("Avvio preview FFmpeg: %1 %2")
+                      .arg(m_ffmpegExe, args.join(QLatin1Char(' '))));
     m_videoProcess->start(m_ffmpegExe, args);
     if (!m_videoProcess->waitForStarted(5000)) {
         const QString msg = tr("Impossibile avviare FFmpeg per l'anteprima: %1").arg(m_videoProcess->errorString());

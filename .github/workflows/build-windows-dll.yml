@@ -54,6 +54,7 @@ jobs:
             mingw-w64-ucrt-x86_64-openldap
             mingw-w64-ucrt-x86_64-libvncserver
             mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-sdl3
             mingw-w64-ucrt-x86_64-ffmpeg
 
       - name: Compila webcambroadcast.dll (Windows 11 x64)
@@ -105,9 +106,19 @@ jobs:
             [ -f "$WIN_SYSTEM32/$name" ]
           }
 
-          declare -a queue=("$BUNDLE/ffmpeg.exe" "$BUNDLE/ffplay.exe")
+          # SDL2.dll fornita da MSYS2 è sdl2-compat: carica SDL3.dll a runtime
+          # tramite LoadLibrary, quindi objdump non la mostra nella tabella import.
+          SDL3_SOURCE="$(find /ucrt64/bin -maxdepth 1 -type f -iname 'SDL3.dll' -print -quit)"
+          if [ -z "$SDL3_SOURCE" ]; then
+            echo "::error::SDL3.dll non trovata in /ucrt64/bin"
+            exit 1
+          fi
+          cp -f "$SDL3_SOURCE" "$BUNDLE/SDL3.dll"
+
+          declare -a queue=("$BUNDLE/ffmpeg.exe" "$BUNDLE/ffplay.exe" "$BUNDLE/SDL3.dll")
           declare -A processed=()
           : > "$BUNDLE/runtime-dependencies.txt"
+          printf '%s\\n' "SDL3.dll (dipendenza dinamica di SDL2-compat)" >> "$BUNDLE/runtime-dependencies.txt"
           index=0
 
           while (( index < ${#queue[@]} )); do

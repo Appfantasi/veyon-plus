@@ -155,12 +155,14 @@ bool WebcamBroadcastPlugin::controlFeature(
         msg.addArgument(Argument::TargetHost, targetHost);
         msg.addArgument(Argument::VideoPort, 5004);
         msg.addArgument(Argument::AudioPort, 5006);
-        return sendFeatureMessage(msg, computerControlInterfaces);
+        sendFeatureMessage(msg, computerControlInterfaces);
+        return true;
     }
 
     if (operation == Operation::Stop) {
         FeatureMessage msg(m_startFeature.uid(), FeatureCommand::StopStream);
-        return sendFeatureMessage(msg, computerControlInterfaces);
+        sendFeatureMessage(msg, computerControlInterfaces);
+        return true;
     }
 
     return false;
@@ -178,7 +180,7 @@ bool WebcamBroadcastPlugin::handleFeatureMessage(
     if (cmd == FeatureCommand::StudentConsentReply) {
         const bool accepted = message.argument(Argument::Accepted).toBool();
         const QString host = computerControlInterface
-            ? computerControlInterface->computer().hostAddress()
+            ? computerControlInterface->computer().hostAddress().toString()
             : QString();
         if (accepted && !host.isEmpty()) {
             m_connectedStudents.insert(host);

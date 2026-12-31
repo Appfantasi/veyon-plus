@@ -92,7 +92,7 @@ public:
     QString teacherMessage() const { return m_teacherMessage; }
     void setTeacherMessage(const QString& v);
 
-signals:
+Q_SIGNALS:
     void configurationChanged();
 
 private:

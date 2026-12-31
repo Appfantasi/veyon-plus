@@ -37,7 +37,7 @@ void WebcamBroadcastConfiguration::rotateSrtpKey()
 {
     m_srtpKeyBase64 = generateSrtpKeyBase64();
     saveToSettings();
-    emit configurationChanged();
+    Q_EMIT configurationChanged();
 }
 
 void WebcamBroadcastConfiguration::loadFromSettings()
@@ -103,7 +103,7 @@ void WebcamBroadcastConfiguration::saveToSettings() const
 
 #define SET_PROP(Name, Field, Type) \
 void WebcamBroadcastConfiguration::set##Name(Type v) { \
-    if (Field != v) { Field = v; emit configurationChanged(); } \
+    if (Field != v) { Field = v; Q_EMIT configurationChanged(); } \
 }
 
 SET_PROP(VideoDevice, m_videoDevice, const QString&)

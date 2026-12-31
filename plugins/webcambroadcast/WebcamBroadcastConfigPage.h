@@ -22,7 +22,7 @@ public:
     void connectWidgetsToProperties() override;
     void applyConfiguration() override;
 
-private slots:
+private Q_SLOTS:
     void refreshDevices();
     void checkNetworkPorts();
     void browseFfmpeg();

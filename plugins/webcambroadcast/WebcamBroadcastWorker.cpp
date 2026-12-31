@@ -79,7 +79,7 @@ bool WebcamBroadcastWorkerWindow::askStudentConsent()
         QMessageBox::Yes | QMessageBox::No,
         QMessageBox::No);
     const bool accepted = (answer == QMessageBox::Yes);
-    emit consentDecided(accepted);
+    Q_EMIT consentDecided(accepted);
     return accepted;
 }
 

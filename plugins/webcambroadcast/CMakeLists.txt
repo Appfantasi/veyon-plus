@@ -39,14 +39,7 @@ target_compile_definitions(webcambroadcast PRIVATE
     PLUGIN_WORKER_IPC_PORT=11300
 )
 
-if(WIN32)
-    # Target API Windows 10 / Windows 11 (x86_64)
-    target_compile_definitions(webcambroadcast PRIVATE
-        _WIN32_WINNT=0x0A00
-        WINVER=0x0A00
-    )
-endif()
-
+# Eredita _WIN32_WINNT/WINVER dal target Veyon per mantenere compatibile il PCH.
 # Verifica che il sorgente Veyon sia 4.11.7+ con supporto Qt 6 e worker IPC verificato
 if(QT_VERSION_MAJOR LESS 6)
     message(STATUS "[webcambroadcast] Compilazione con Qt${QT_VERSION_MAJOR} (consigliato Qt6 per Veyon 4.11.7+)")

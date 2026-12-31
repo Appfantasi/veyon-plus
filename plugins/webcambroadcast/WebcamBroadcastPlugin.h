@@ -103,7 +103,7 @@ public:
 
     ConfigurationPage* createConfigurationPage() override;
 
-private:
+
     enum class Argument
     {
         TargetHost,
@@ -123,6 +123,9 @@ private:
         Accepted
     };
     Q_ENUM(Argument)
+
+private:
+
 
     const Feature m_startFeature;
     const Feature m_stopFeature;

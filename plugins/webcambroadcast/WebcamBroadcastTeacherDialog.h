@@ -29,7 +29,7 @@ public:
     void setStreamingState(bool streaming, bool paused);
     void showError(const QString& message);
 
-signals:
+Q_SIGNALS:
     void startRequested();
     void pauseToggled(bool paused);
     void stopRequested();

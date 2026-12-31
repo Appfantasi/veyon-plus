@@ -104,7 +104,7 @@ WebcamBroadcastTeacherDialog::WebcamBroadcastTeacherDialog(
             m_config->setTeacherMessage(m_msgEdit->text());
             m_config->saveToSettings();
         }
-        emit startRequested();
+        Q_EMIT startRequested();
     });
     connect(m_pauseBtn, &QPushButton::toggled, this, &WebcamBroadcastTeacherDialog::pauseToggled);
     connect(m_stopBtn, &QPushButton::clicked, this, &WebcamBroadcastTeacherDialog::stopRequested);
@@ -112,7 +112,7 @@ WebcamBroadcastTeacherDialog::WebcamBroadcastTeacherDialog(
     connect(m_camCheck, &QCheckBox::toggled, this, &WebcamBroadcastTeacherDialog::camToggled);
     connect(m_fullscreenCheck, &QCheckBox::toggled, this, &WebcamBroadcastTeacherDialog::fullscreenToggled);
     connect(sendMsgBtn, &QPushButton::clicked, this, [this]() {
-        emit messageBroadcastRequested(m_msgEdit->text());
+        Q_EMIT messageBroadcastRequested(m_msgEdit->text());
     });
 }
 

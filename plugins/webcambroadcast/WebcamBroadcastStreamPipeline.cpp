@@ -43,7 +43,7 @@ WebcamBroadcastStreamPipeline::WebcamBroadcastStreamPipeline(
     connect(m_videoProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
         const QString msg = tr("Errore esecuzione FFmpeg: %1").arg(m_videoProcess->errorString());
         logDiagnostic(msg);
-        emit errorOccurred(msg);
+        Q_EMIT errorOccurred(msg);
     });
 
     connect(m_videoProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
@@ -54,7 +54,7 @@ WebcamBroadcastStreamPipeline::WebcamBroadcastStreamPipeline(
             const QString errTail = QString::fromUtf8(m_videoProcess->readAllStandardError());
             const QString readable = classifyFfmpegError(errTail);
             logDiagnostic(QStringLiteral("Processo video terminato (codice %1): %2").arg(exitCode).arg(readable));
-            emit errorOccurred(readable);
+            Q_EMIT errorOccurred(readable);
 
             if (m_retryCount < kMaxReconnectAttempts) {
                 ++m_retryCount;
@@ -62,7 +62,7 @@ WebcamBroadcastStreamPipeline::WebcamBroadcastStreamPipeline(
                 logDiagnostic(QStringLiteral("Riconnessione %1/%2 tra %3 ms").arg(m_retryCount).arg(kMaxReconnectAttempts).arg(delayMs));
                 m_reconnectTimer->start(delayMs);
             } else {
-                emit errorOccurred(tr("Raggiunto il limite massimo di riconnessioni. Verificare rete o dispositivi."));
+                Q_EMIT errorOccurred(tr("Raggiunto il limite massimo di riconnessioni. Verificare rete o dispositivi."));
                 stop();
             }
         }
@@ -317,15 +317,15 @@ void WebcamBroadcastStreamPipeline::onVideoStderrReady()
             m_retryCount = 0;
             m_startupWatchdog->stop();
             logDiagnostic(QStringLiteral("Flusso verificato attivo con dati reali."));
-            emit streamVerified();
+            Q_EMIT streamVerified();
         }
-        static const QRegularExpression reBr(QStringLiteral("bitrate=\s*([0-9.]+)kbits/s"));
-        static const QRegularExpression reFps(QStringLiteral("fps=\s*([0-9.]+)"));
+        static const QRegularExpression reBr(QStringLiteral(R"(bitrate=\s*([0-9.]+)kbits/s)"));
+        static const QRegularExpression reFps(QStringLiteral(R"(fps=\s*([0-9.]+))"));
         const auto brMatch = reBr.match(chunk);
         const auto fpsMatch = reFps.match(chunk);
         const double mbps = brMatch.hasMatch() ? brMatch.captured(1).toDouble() / 1000.0 : 0.0;
         const double fps = fpsMatch.hasMatch() ? fpsMatch.captured(1).toDouble() : 0.0;
-        emit telemetryUpdated(mbps, fps, m_activeEncoder);
+        Q_EMIT telemetryUpdated(mbps, fps, m_activeEncoder);
     }
 }
 
@@ -343,13 +343,13 @@ void WebcamBroadcastStreamPipeline::onVideoStdoutFramePipe()
     while (m_frameBuffer.size() >= frameBytes) {
         QImage frame(reinterpret_cast<const uchar*>(m_frameBuffer.constData()),
                      m_frameWidth, m_frameHeight, m_frameWidth * 3, QImage::Format_RGB888);
-        emit frameReady(frame.copy());
+        Q_EMIT frameReady(frame.copy());
         m_frameBuffer.remove(0, frameBytes);
         if (!m_streamVerified) {
             m_streamVerified = true;
             m_retryCount = 0;
             m_startupWatchdog->stop();
-            emit streamVerified();
+            Q_EMIT streamVerified();
         }
     }
 }
@@ -359,7 +359,7 @@ void WebcamBroadcastStreamPipeline::onStartupWatchdog()
     if (m_running && !m_streamVerified) {
         const QString msg = tr("Avvio processo riuscito ma nessun fotogramma trasmesso entro 6 secondi. Verifica webcam, firewall o rete multicast.");
         logDiagnostic(msg);
-        emit errorOccurred(msg);
+        Q_EMIT errorOccurred(msg);
     }
 }
 
@@ -557,14 +557,14 @@ bool WebcamBroadcastStreamPipeline::startSender(const QString& targetHost)
     if (m_ffmpegExe.isEmpty()) {
         const QString msg = tr("FFmpeg non trovato: installalo in <Veyon>/ffmpeg/ oppure indica il percorso nelle impostazioni.");
         logDiagnostic(msg);
-        emit errorOccurred(msg);
+        Q_EMIT errorOccurred(msg);
         return false;
     }
 
     QString portErr;
     if (!checkUdpPortAvailable(targetHost, m_lastVideoPort, &portErr)) {
         logDiagnostic(portErr);
-        emit errorOccurred(portErr);
+        Q_EMIT errorOccurred(portErr);
         return false;
     }
 
@@ -577,7 +577,7 @@ bool WebcamBroadcastStreamPipeline::startSender(const QString& targetHost)
     bool ok = false;
     if (doVideo) {
         m_activeEncoder = detectBestH264Encoder(m_config ? m_config->hardwareAccel() : QStringLiteral("auto"), m_ffmpegExe);
-        emit encoderSelected(m_activeEncoder);
+        Q_EMIT encoderSelected(m_activeEncoder);
         m_videoProcess->start(m_ffmpegExe, buildVideoSenderArgs(targetHost, m_activeEncoder));
         ok = m_videoProcess->waitForStarted(3000);
     }
@@ -590,7 +590,7 @@ bool WebcamBroadcastStreamPipeline::startSender(const QString& targetHost)
     if (m_running) {
         m_startupWatchdog->start();
     }
-    emit streamStateChanged(m_running);
+    Q_EMIT streamStateChanged(m_running);
     return m_running;
 }
 
@@ -637,7 +637,7 @@ bool WebcamBroadcastStreamPipeline::startReceiver(
 
     m_running = ok;
     if (m_running) m_startupWatchdog->start();
-    emit streamStateChanged(m_running);
+    Q_EMIT streamStateChanged(m_running);
     return m_running;
 }
 
@@ -667,5 +667,5 @@ void WebcamBroadcastStreamPipeline::stop()
 
     stopProcessGracefully(m_videoProcess);
     stopProcessGracefully(m_audioProcess);
-    emit streamStateChanged(false);
+    Q_EMIT streamStateChanged(false);
 }

@@ -58,7 +58,7 @@ public:
 
     static void logDiagnostic(const QString& message);
 
-signals:
+Q_SIGNALS:
     void frameReady(const QImage& frame);
     void streamVerified();
     void telemetryUpdated(double bitrateMbps, double fps, const QString& encoder);
@@ -66,7 +66,7 @@ signals:
     void errorOccurred(const QString& userFriendlyMessage);
     void streamStateChanged(bool running);
 
-private slots:
+private Q_SLOTS:
     void onVideoStderrReady();
     void onVideoStdoutFramePipe();
     void onStartupWatchdog();

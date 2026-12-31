@@ -37,7 +37,7 @@ protected:
     void closeEvent(QCloseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
-signals:
+Q_SIGNALS:
     void consentDecided(bool accepted);
 
 private:

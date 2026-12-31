@@ -222,7 +222,7 @@ QStringList WebcamBroadcastStreamPipeline::detectVideoDevices(const QString& ffm
                   QStringLiteral("-f"), QStringLiteral("dshow"), QStringLiteral("-i"), QStringLiteral("dummy")});
     if (p.waitForFinished(3500)) {
         const QString out = QString::fromUtf8(p.readAllStandardError());
-        const QRegularExpression re(QStringLiteral("\"([^\"]+)\"\s*\(video\)"));
+        const QRegularExpression re(QStringLiteral(R"re("([^"]+)"\s*\(video\))re"));
         auto it = re.globalMatch(out);
         while (it.hasNext()) devices << it.next().captured(1);
     }
@@ -247,7 +247,7 @@ QStringList WebcamBroadcastStreamPipeline::detectAudioDevices(const QString& ffm
                   QStringLiteral("-f"), QStringLiteral("dshow"), QStringLiteral("-i"), QStringLiteral("dummy")});
     if (p.waitForFinished(3500)) {
         const QString out = QString::fromUtf8(p.readAllStandardError());
-        const QRegularExpression re(QStringLiteral("\"([^\"]+)\"\s*\(audio\)"));
+        const QRegularExpression re(QStringLiteral(R"re("([^"]+)"\s*\(audio\))re"));
         auto it = re.globalMatch(out);
         while (it.hasNext()) devices << it.next().captured(1);
     }

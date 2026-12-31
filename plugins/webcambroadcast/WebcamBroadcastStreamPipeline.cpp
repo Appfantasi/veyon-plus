@@ -50,8 +50,23 @@ WebcamBroadcastStreamPipeline::WebcamBroadcastStreamPipeline(
             this, [this](int exitCode, QProcess::ExitStatus status) {
         m_startupWatchdog->stop();
         if (!m_running) return;
+
+        const QString errTail = m_videoStderrBuffer + QString::fromUtf8(m_videoProcess->readAllStandardError());
+        m_videoStderrBuffer.clear();
+
+        if (m_previewOnly) {
+            m_running = false;
+            m_previewOnly = false;
+            if (status == QProcess::CrashExit || exitCode != 0) {
+                const QString readable = classifyFfmpegError(errTail);
+                logDiagnostic(QStringLiteral("Anteprima webcam terminata (codice %1): %2").arg(exitCode).arg(readable));
+                Q_EMIT errorOccurred(readable);
+            }
+            Q_EMIT streamStateChanged(false);
+            return;
+        }
+
         if (status == QProcess::CrashExit || exitCode != 0) {
-            const QString errTail = QString::fromUtf8(m_videoProcess->readAllStandardError());
             const QString readable = classifyFfmpegError(errTail);
             logDiagnostic(QStringLiteral("Processo video terminato (codice %1): %2").arg(exitCode).arg(readable));
             Q_EMIT errorOccurred(readable);
@@ -311,12 +326,19 @@ QString WebcamBroadcastStreamPipeline::classifyFfmpegError(const QString& stderr
 void WebcamBroadcastStreamPipeline::onVideoStderrReady()
 {
     const QString chunk = QString::fromUtf8(m_videoProcess->readAllStandardError());
-    if (chunk.contains(QStringLiteral("frame=")) || chunk.contains(QStringLiteral("time="))) {
+    if (!chunk.isEmpty()) {
+        m_videoStderrBuffer += chunk;
+        if (m_videoStderrBuffer.size() > 12000) {
+            m_videoStderrBuffer.remove(0, m_videoStderrBuffer.size() - 12000);
+        }
+    }
+
+    if (!m_previewOnly && (chunk.contains(QStringLiteral("frame=")) || chunk.contains(QStringLiteral("time=")))) {
         if (!m_streamVerified) {
             m_streamVerified = true;
             m_retryCount = 0;
             m_startupWatchdog->stop();
-            logDiagnostic(QStringLiteral("Flusso verificato attivo con dati reali."));
+            logDiagnostic(QStringLiteral("Flusso video verificato attivo con dati reali."));
             Q_EMIT streamVerified();
         }
         static const QRegularExpression reBr(QStringLiteral(R"(bitrate=\s*([0-9.]+)kbits/s)"));
@@ -331,7 +353,7 @@ void WebcamBroadcastStreamPipeline::onVideoStderrReady()
 
 void WebcamBroadcastStreamPipeline::onVideoStdoutFramePipe()
 {
-    if (m_isSender || m_paused) {
+    if (m_paused) {
         m_videoProcess->readAllStandardOutput();
         return;
     }
@@ -349,7 +371,12 @@ void WebcamBroadcastStreamPipeline::onVideoStdoutFramePipe()
             m_streamVerified = true;
             m_retryCount = 0;
             m_startupWatchdog->stop();
-            Q_EMIT streamVerified();
+            if (!m_previewOnly) {
+                Q_EMIT streamVerified();
+            }
+            logDiagnostic(m_previewOnly
+                ? QStringLiteral("Anteprima locale webcam attiva.")
+                : QStringLiteral("Fotogrammi video ricevuti dal flusso di trasmissione."));
         }
     }
 }
@@ -357,9 +384,14 @@ void WebcamBroadcastStreamPipeline::onVideoStdoutFramePipe()
 void WebcamBroadcastStreamPipeline::onStartupWatchdog()
 {
     if (m_running && !m_streamVerified) {
-        const QString msg = tr("Avvio processo riuscito ma nessun fotogramma trasmesso entro 6 secondi. Verifica webcam, firewall o rete multicast.");
+        const QString msg = m_previewOnly
+            ? tr("FFmpeg si è avviato, ma non arrivano fotogrammi dalla webcam entro 6 secondi. Verifica il dispositivo DirectShow selezionato.")
+            : tr("Avvio processo riuscito ma nessun fotogramma trasmesso entro 6 secondi. Verifica webcam, firewall o rete multicast.");
         logDiagnostic(msg);
         Q_EMIT errorOccurred(msg);
+        if (m_previewOnly) {
+            stop();
+        }
     }
 }
 
@@ -404,6 +436,24 @@ QStringList WebcamBroadcastStreamPipeline::buildVideoSenderArgs(const QString& t
          << QStringLiteral("-i") << QStringLiteral("0");
 #endif
 
+    // Un'unica acquisizione webcam viene divisa in due uscite:
+    // H.264/RTP verso gli studenti e rawvideo RGB24 verso la preview locale Qt.
+    QString streamLabel = QStringLiteral("[streamsrc]");
+    QString filterGraph = QStringLiteral(
+        "[0:v]split=2[streamsrc][preview_src];"
+        "[preview_src]scale=640:360:force_original_aspect_ratio=decrease,"
+        "pad=640:360:(ow-iw)/2:(oh-ih)/2,format=rgb24[preview_out]");
+    if (encoder == QStringLiteral("h264_vaapi")) {
+        streamLabel = QStringLiteral("[stream_hw]");
+        filterGraph = QStringLiteral(
+            "[0:v]split=2[streamsrc][preview_src];"
+            "[streamsrc]format=nv12,hwupload[stream_hw];"
+            "[preview_src]scale=640:360:force_original_aspect_ratio=decrease,"
+            "pad=640:360:(ow-iw)/2:(oh-ih)/2,format=rgb24[preview_out]");
+    }
+    args << QStringLiteral("-filter_complex") << filterGraph
+         << QStringLiteral("-map") << streamLabel;
+
     if (encoder == QStringLiteral("h264_nvenc")) {
         args << QStringLiteral("-c:v") << QStringLiteral("h264_nvenc")
              << QStringLiteral("-preset") << QStringLiteral("p1")
@@ -423,8 +473,7 @@ QStringList WebcamBroadcastStreamPipeline::buildVideoSenderArgs(const QString& t
              << QStringLiteral("-rc") << QStringLiteral("cbr")
              << QStringLiteral("-bf") << QStringLiteral("0");
     } else if (encoder == QStringLiteral("h264_vaapi")) {
-        args << QStringLiteral("-vf") << QStringLiteral("format=nv12,hwupload")
-             << QStringLiteral("-c:v") << QStringLiteral("h264_vaapi")
+        args << QStringLiteral("-c:v") << QStringLiteral("h264_vaapi")
              << QStringLiteral("-bf") << QStringLiteral("0");
     } else {
         args << QStringLiteral("-c:v") << QStringLiteral("libx264")
@@ -452,6 +501,14 @@ QStringList WebcamBroadcastStreamPipeline::buildVideoSenderArgs(const QString& t
     args << QStringLiteral("-f") << QStringLiteral("rtp")
          << QStringLiteral("%1://%2:%3?ttl=%4&pkt_size=1316&qos=46")
                 .arg(scheme, targetHost).arg(m_lastVideoPort).arg(ttl);
+
+    // Seconda uscita: anteprima locale RGB24 letta da QProcess::readyReadStandardOutput.
+    args << QStringLiteral("-map") << QStringLiteral("[preview_out]")
+         << QStringLiteral("-an")
+         << QStringLiteral("-c:v") << QStringLiteral("rawvideo")
+         << QStringLiteral("-pix_fmt") << QStringLiteral("rgb24")
+         << QStringLiteral("-f") << QStringLiteral("rawvideo")
+         << QStringLiteral("pipe:1");
     return args;
 }
 
@@ -544,11 +601,108 @@ QStringList WebcamBroadcastStreamPipeline::buildAudioReceiverArgs(
     return args;
 }
 
+bool WebcamBroadcastStreamPipeline::startPreview()
+{
+    stop();
+    m_isSender = true;
+    m_previewOnly = true;
+    m_streamVerified = false;
+    m_frameBuffer.clear();
+    m_videoStderrBuffer.clear();
+    m_frameWidth = 640;
+    m_frameHeight = 360;
+
+    m_ffmpegExe = resolveExecutable(
+        QStringLiteral("ffmpeg"),
+        m_config ? m_config->ffmpegBinaryPath() : QString());
+    if (m_ffmpegExe.isEmpty()) {
+        const QString msg = tr("FFmpeg non trovato in C:\\Program Files\\Veyon\\ffmpeg.");
+        logDiagnostic(msg);
+        m_previewOnly = false;
+        Q_EMIT errorOccurred(msg);
+        return false;
+    }
+
+    if (m_config && !m_config->enableVideo()) {
+        const QString msg = tr("La webcam è disattivata nelle impostazioni di Webcam Broadcast.");
+        m_previewOnly = false;
+        Q_EMIT errorOccurred(msg);
+        return false;
+    }
+
+    QString chosenCam = m_config ? m_config->videoDevice() : QString();
+    if (chosenCam.isEmpty()) {
+        const QStringList devices = detectVideoDevices(m_ffmpegExe);
+        if (devices.isEmpty()) {
+            const QString msg = tr("Nessuna webcam DirectShow rilevata da FFmpeg.");
+            logDiagnostic(msg);
+            m_previewOnly = false;
+            Q_EMIT errorOccurred(msg);
+            return false;
+        }
+        chosenCam = devices.first();
+    }
+
+    const QString resolution = m_config ? m_config->resolution() : QStringLiteral("1280x720");
+    const int fps = m_config ? qBound(10, m_config->fps(), 30) : 15;
+    QStringList args;
+    args << QStringLiteral("-hide_banner")
+         << QStringLiteral("-loglevel") << QStringLiteral("warning")
+         << QStringLiteral("-nostdin");
+
+#ifdef Q_OS_WIN
+    args << QStringLiteral("-f") << QStringLiteral("dshow")
+         << QStringLiteral("-rtbufsize") << QStringLiteral("64M")
+         << QStringLiteral("-framerate") << QString::number(fps)
+         << QStringLiteral("-video_size") << resolution
+         << QStringLiteral("-i") << QStringLiteral("video=%1").arg(chosenCam);
+#elif defined(Q_OS_LINUX)
+    args << QStringLiteral("-f") << QStringLiteral("v4l2")
+         << QStringLiteral("-framerate") << QString::number(fps)
+         << QStringLiteral("-video_size") << resolution
+         << QStringLiteral("-i") << chosenCam;
+#else
+    args << QStringLiteral("-f") << QStringLiteral("avfoundation")
+         << QStringLiteral("-framerate") << QString::number(fps)
+         << QStringLiteral("-video_size") << resolution
+         << QStringLiteral("-i") << (chosenCam.isEmpty() ? QStringLiteral("0") : chosenCam);
+#endif
+
+    args << QStringLiteral("-an")
+         << QStringLiteral("-sn")
+         << QStringLiteral("-dn")
+         << QStringLiteral("-vf")
+         << QStringLiteral("scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,format=rgb24")
+         << QStringLiteral("-pix_fmt") << QStringLiteral("rgb24")
+         << QStringLiteral("-f") << QStringLiteral("rawvideo")
+         << QStringLiteral("pipe:1");
+
+    m_videoProcess->setProcessChannelMode(QProcess::SeparateChannels);
+    m_videoProcess->start(m_ffmpegExe, args);
+    if (!m_videoProcess->waitForStarted(5000)) {
+        const QString msg = tr("Impossibile avviare FFmpeg per l'anteprima: %1").arg(m_videoProcess->errorString());
+        logDiagnostic(msg);
+        m_previewOnly = false;
+        Q_EMIT errorOccurred(msg);
+        return false;
+    }
+
+    m_running = true;
+    m_startupWatchdog->start();
+    logDiagnostic(QStringLiteral("Anteprima locale avviata con webcam: ") + chosenCam);
+    Q_EMIT streamStateChanged(true);
+    return true;
+}
+
 bool WebcamBroadcastStreamPipeline::startSender(const QString& targetHost)
 {
     stop();
     m_isSender = true;
+    m_previewOnly = false;
     m_streamVerified = false;
+    m_videoStderrBuffer.clear();
+    m_frameWidth = 640;
+    m_frameHeight = 360;
     m_lastTargetHost = targetHost;
     m_lastVideoPort = m_config ? m_config->videoPort() : 5004;
     m_lastAudioPort = m_config ? m_config->audioPort() : 5006;
@@ -662,8 +816,10 @@ void WebcamBroadcastStreamPipeline::stop()
     m_reconnectTimer->stop();
     m_running = false;
     m_streamVerified = false;
+    m_previewOnly = false;
     m_retryCount = 0;
     m_frameBuffer.clear();
+    m_videoStderrBuffer.clear();
 
     stopProcessGracefully(m_videoProcess);
     stopProcessGracefully(m_audioProcess);

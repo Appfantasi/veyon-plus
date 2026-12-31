@@ -24,7 +24,7 @@ La DLL del plugin e il runtime FFmpeg/FFplay sono prodotti separatamente. Il wor
 7. **Consenso privacy configurabile:** il parametro `RequireConsent` è sincronizzato con le impostazioni.
 8. **Riconnessione con backoff e chiusura pulita:** fino a 5 tentativi progressivi; arresto ordinato di FFmpeg/FFplay senza processi orfani e file log diagnostico in `%TEMP%\webcambroadcast-diag.log`.
 9. **FFmpeg locale senza dipendere dal PATH:** ricerca in ordine `<Veyon>\ffmpeg\`, `plugins\ffmpeg\`, percorso personalizzato e infine `PATH`.
-10. **Pannello docente (`WebcamBroadcastTeacherDialog`):** incluso (Avvia/Pausa/Stop, Mic ON/OFF, Cam ON/OFF, Fullscreen, volume, VU meter, messaggio aula e contatore PC).
+10. **Pannello docente (`WebcamBroadcastTeacherDialog`):** il comando della barra apre il pannello anche senza studenti selezionati; avvia una preview locale FFmpeg della webcam in un riquadro Qt e consente di iniziare la trasmissione agli studenti con un pulsante separato. Durante lo streaming la stessa acquisizione FFmpeg viene divisa tra uscita RTP H.264 e preview RGB24, senza aprire due volte la webcam.
 
 ## Specifiche configurate
 

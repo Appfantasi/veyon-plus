@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSlider>
 #include <QVBoxLayout>
@@ -23,6 +24,7 @@ WebcamBroadcastTeacherDialog::WebcamBroadcastTeacherDialog(
     , m_pipeline(pipeline)
     , m_statusLabel(new QLabel(tr("In attesa di avvio · %1 postazioni selezionate").arg(targetStudentCount), this))
     , m_statsLabel(new QLabel(tr("Encoder: — · Bitrate: 0.00 Mbps · FPS: 0 · Studenti collegati: 0/%1").arg(targetStudentCount), this))
+    , m_previewLabel(new QLabel(tr("Anteprima webcam in attesa…"), this))
     , m_camCombo(new QComboBox(this))
     , m_micCombo(new QComboBox(this))
     , m_volSlider(new QSlider(Qt::Horizontal, this))
@@ -37,7 +39,14 @@ WebcamBroadcastTeacherDialog::WebcamBroadcastTeacherDialog(
     , m_targetCount(targetStudentCount)
 {
     setWindowTitle(tr("Webcam Broadcast Docente — Pannello Docente"));
-    setMinimumWidth(520);
+    setMinimumSize(760, 680);
+    resize(900, 760);
+
+    m_previewLabel->setMinimumSize(640, 360);
+    m_previewLabel->setAlignment(Qt::AlignCenter);
+    m_previewLabel->setStyleSheet(QStringLiteral(
+        "background-color: #05080f; color: #e2e8f0; border: 1px solid #334155; font-size: 15px;"));
+    m_previewLabel->setScaledContents(false);
 
     m_statusLabel->setStyleSheet(QStringLiteral("font-weight: 600; font-size: 13px; color: #0f172a;"));
     m_statsLabel->setStyleSheet(QStringLiteral("font-size: 12px; color: #475569;"));
@@ -90,6 +99,7 @@ WebcamBroadcastTeacherDialog::WebcamBroadcastTeacherDialog(
     auto* root = new QVBoxLayout(this);
     root->addWidget(m_statusLabel);
     root->addWidget(m_statsLabel);
+    root->addWidget(m_previewLabel, 1);
     root->addSpacing(8);
     root->addLayout(form);
     root->addLayout(toggles);
@@ -135,6 +145,7 @@ void WebcamBroadcastTeacherDialog::updateTelemetry(double bitrateMbps, double fp
 
 void WebcamBroadcastTeacherDialog::setStreamingState(bool streaming, bool paused)
 {
+    m_streaming = streaming;
     m_startBtn->setEnabled(!streaming);
     m_pauseBtn->setEnabled(streaming);
     m_stopBtn->setEnabled(streaming);
@@ -147,4 +158,21 @@ void WebcamBroadcastTeacherDialog::setStreamingState(bool streaming, bool paused
 void WebcamBroadcastTeacherDialog::showError(const QString& message)
 {
     m_statusLabel->setText(tr("Errore: %1").arg(message));
+}
+
+void WebcamBroadcastTeacherDialog::setPreviewFrame(const QImage& frame)
+{
+    if (frame.isNull() || !m_previewLabel) {
+        return;
+    }
+
+    const QSize targetSize = m_previewLabel->contentsRect().size().isValid()
+        ? m_previewLabel->contentsRect().size()
+        : QSize(640, 360);
+    m_previewLabel->setPixmap(QPixmap::fromImage(frame).scaled(
+        targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+
+    if (!m_streaming) {
+        m_statusLabel->setText(tr("Anteprima webcam attiva · pronta per la trasmissione"));
+    }
 }

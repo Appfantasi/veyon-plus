@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QImage>
 #include <QStringList>
 
 class WebcamBroadcastConfiguration;
@@ -28,6 +29,7 @@ public:
     void updateTelemetry(double bitrateMbps, double fps, const QString& encoder);
     void setStreamingState(bool streaming, bool paused);
     void showError(const QString& message);
+    void setPreviewFrame(const QImage& frame);
 
 Q_SIGNALS:
     void startRequested();
@@ -43,6 +45,7 @@ private:
     WebcamBroadcastStreamPipeline* m_pipeline{nullptr};
     QLabel* m_statusLabel{nullptr};
     QLabel* m_statsLabel{nullptr};
+    QLabel* m_previewLabel{nullptr};
     QComboBox* m_camCombo{nullptr};
     QComboBox* m_micCombo{nullptr};
     QSlider* m_volSlider{nullptr};
@@ -56,4 +59,5 @@ private:
     QCheckBox* m_fullscreenCheck{nullptr};
     int m_targetCount{0};
     int m_connectedCount{0};
+    bool m_streaming{false};
 };

@@ -13,6 +13,7 @@
 
 #include <QDebug>
 #include <QHostAddress>
+#include <QDir>
 #include <QMessageBox>
 
 WebcamBroadcastPlugin::WebcamBroadcastPlugin(QObject* parent)
@@ -65,17 +66,17 @@ bool WebcamBroadcastPlugin::startFeature(
         return stopFeature(master, m_startFeature, computerControlInterfaces);
     }
 
-    if (feature.uid() != m_startFeature.uid() || computerControlInterfaces.isEmpty()) {
+    if (feature.uid() != m_startFeature.uid()) {
         return false;
     }
 
-    // Protezione da trasmissioni duplicate sullo stesso docente
-    if (m_isStreaming) {
-        QMessageBox::information(
-            master.mainWindow(),
-            name(),
-            tr("Una trasmissione è già attiva. Interrompila prima di avviarne una nuova."));
-        return false;
+    // Il comando della barra apre sempre il pannello locale, anche senza studenti selezionati.
+    // La selezione degli studenti viene richiesta soltanto quando si avvia la trasmissione.
+    if (m_teacherDialog) {
+        m_teacherDialog->show();
+        m_teacherDialog->raise();
+        m_teacherDialog->activateWindow();
+        return true;
     }
 
     m_config->loadFromSettings();
@@ -83,35 +84,119 @@ bool WebcamBroadcastPlugin::startFeature(
         m_config->rotateSrtpKey();
     }
 
-    const QString targetHost = m_config->multicastAddress().isEmpty()
-        ? QStringLiteral("239.255.42.10")
-        : m_config->multicastAddress();
+    auto* dialog = new WebcamBroadcastTeacherDialog(
+        m_config, m_pipeline, computerControlInterfaces.size(), master.mainWindow());
+    m_teacherDialog = dialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
+    dialog->setWindowModality(Qt::NonModal);
 
-    if (!m_pipeline->startSender(targetHost)) {
-        QMessageBox::warning(
-            master.mainWindow(),
-            name(),
-            tr("Impossibile avviare la trasmissione. Controlla webcam, microfono, FFmpeg e porte di rete."));
-        return false;
+    connect(m_pipeline, &WebcamBroadcastStreamPipeline::frameReady,
+            dialog, &WebcamBroadcastTeacherDialog::setPreviewFrame);
+    connect(m_pipeline, &WebcamBroadcastStreamPipeline::errorOccurred,
+            dialog, &WebcamBroadcastTeacherDialog::showError);
+    connect(m_pipeline, &WebcamBroadcastStreamPipeline::telemetryUpdated,
+            dialog, &WebcamBroadcastTeacherDialog::updateTelemetry);
+    connect(m_pipeline, &WebcamBroadcastStreamPipeline::streamVerified,
+            dialog, [this, dialog]() {
+        if (m_isStreaming) {
+            dialog->setStreamingState(true, false);
+        }
+    });
+
+    const ComputerControlInterfaceList selectedComputers = computerControlInterfaces;
+
+    connect(dialog, &WebcamBroadcastTeacherDialog::startRequested,
+            this, [this, dialog, selectedComputers]() {
+        if (m_isStreaming) {
+            dialog->showError(tr("La trasmissione è già attiva."));
+            return;
+        }
+
+        if (selectedComputers.isEmpty()) {
+            dialog->showError(tr("Seleziona almeno un PC studente in Veyon Master, poi riapri il pannello Webcam Broadcast."));
+            return;
+        }
+
+        m_config->saveToSettings();
+        if (m_config->srtpEnabled() && m_config->srtpKeyBase64().isEmpty()) {
+            m_config->rotateSrtpKey();
+        }
+
+        const QString targetHost = m_config->multicastAddress().isEmpty()
+            ? QStringLiteral("239.255.42.10")
+            : m_config->multicastAddress();
+
+        if (!m_pipeline->startSender(targetHost)) {
+            dialog->setStreamingState(false, false);
+            dialog->showError(tr("FFmpeg non è riuscito ad avviare la webcam. Controlla il dispositivo selezionato e il log %1.")
+                                  .arg(QDir::toNativeSeparators(QDir::tempPath() + QStringLiteral("/webcambroadcast-diag.log"))));
+            // Ripristina la preview locale, senza mantenere due processi sulla stessa webcam.
+            if (!m_pipeline->startPreview()) {
+                dialog->showError(tr("Anteprima non riavviabile: controlla webcam e FFmpeg."));
+            }
+            return;
+        }
+
+        m_isStreaming = true;
+        m_connectedStudents.clear();
+        dialog->setStreamingState(true, false);
+
+        FeatureMessage message(m_startFeature.uid(), FeatureCommand::StartStream);
+        message.addArgument(Argument::TargetHost, targetHost);
+        message.addArgument(Argument::VideoPort, m_config->videoPort());
+        message.addArgument(Argument::AudioPort, m_config->audioPort());
+        message.addArgument(Argument::EnableVideo, m_config->enableVideo());
+        message.addArgument(Argument::EnableAudio, m_config->enableAudio());
+        message.addArgument(Argument::DisplayMode, m_config->displayMode());
+        message.addArgument(Argument::PreventClose, m_config->preventStudentClose());
+        message.addArgument(Argument::RequireConsent, m_config->requireStudentConsent());
+        message.addArgument(Argument::AlwaysOnTop, m_config->alwaysOnTop());
+        message.addArgument(Argument::SrtpKey, m_config->srtpEnabled() ? m_config->srtpKeyBase64() : QString());
+        message.addArgument(Argument::TeacherMessage, m_config->teacherMessage());
+        sendFeatureMessage(message, selectedComputers);
+    });
+
+    connect(dialog, &WebcamBroadcastTeacherDialog::stopRequested,
+            this, [this, dialog, selectedComputers]() {
+        if (m_isStreaming && !selectedComputers.isEmpty()) {
+            FeatureMessage message(m_startFeature.uid(), FeatureCommand::StopStream);
+            sendFeatureMessage(message, selectedComputers);
+        }
+
+        m_pipeline->stop();
+        m_isStreaming = false;
+        dialog->setStreamingState(false, false);
+        if (!m_pipeline->startPreview()) {
+            dialog->showError(tr("Trasmissione interrotta, ma non è stato possibile riaprire l'anteprima locale."));
+        }
+    });
+
+    connect(dialog, &WebcamBroadcastTeacherDialog::finished,
+            this, [this, selectedComputers]() {
+        if (m_isStreaming && !selectedComputers.isEmpty()) {
+            FeatureMessage message(m_startFeature.uid(), FeatureCommand::StopStream);
+            sendFeatureMessage(message, selectedComputers);
+        }
+        m_isStreaming = false;
+        if (m_pipeline) {
+            m_pipeline->stop();
+        }
+    });
+
+    connect(dialog, &QObject::destroyed, this, [this]() {
+        m_teacherDialog = nullptr;
+    });
+
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+
+    // Attiva subito la webcam per mostrare l'anteprima locale. La trasmissione agli studenti
+    // parte soltanto quando l'utente preme "Avvia trasmissione".
+    if (!m_pipeline->startPreview()) {
+        dialog->showError(tr("Impossibile avviare l'anteprima. Verifica webcam, FFmpeg e autorizzazioni."));
     }
 
-    m_isStreaming = true;
-    m_connectedStudents.clear();
-
-    FeatureMessage message(m_startFeature.uid(), FeatureCommand::StartStream);
-    message.addArgument(Argument::TargetHost, targetHost);
-    message.addArgument(Argument::VideoPort, m_config->videoPort());
-    message.addArgument(Argument::AudioPort, m_config->audioPort());
-    message.addArgument(Argument::EnableVideo, m_config->enableVideo());
-    message.addArgument(Argument::EnableAudio, m_config->enableAudio());
-    message.addArgument(Argument::DisplayMode, m_config->displayMode());
-    message.addArgument(Argument::PreventClose, m_config->preventStudentClose());
-    message.addArgument(Argument::RequireConsent, m_config->requireStudentConsent());
-    message.addArgument(Argument::AlwaysOnTop, m_config->alwaysOnTop());
-    message.addArgument(Argument::SrtpKey, m_config->srtpEnabled() ? m_config->srtpKeyBase64() : QString());
-    message.addArgument(Argument::TeacherMessage, m_config->teacherMessage());
-
-    sendFeatureMessage(message, computerControlInterfaces);
     return true;
 }
 
@@ -134,6 +219,15 @@ bool WebcamBroadcastPlugin::stopFeature(
         m_isStreaming = false;
     }
     m_connectedStudents.clear();
+
+    if (m_teacherDialog) {
+        m_teacherDialog->setStreamingState(false, false);
+        if (!m_pipeline->startPreview()) {
+            m_teacherDialog->showError(tr("Trasmissione interrotta, ma anteprima locale non disponibile."));
+        }
+    } else {
+        m_pipeline->stop();
+    }
 
     return true;
 }

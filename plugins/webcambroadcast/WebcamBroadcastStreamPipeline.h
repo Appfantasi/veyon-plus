@@ -20,6 +20,7 @@ public:
                                               QObject* parent = nullptr);
     ~WebcamBroadcastStreamPipeline() override;
 
+    bool startPreview();
     bool startSender(const QString& targetHost);
     bool startReceiver(const QString& targetHost,
                        int videoPort,
@@ -98,6 +99,8 @@ private:
     bool m_lastEnableVideo{true};
     bool m_lastEnableAudio{true};
     bool m_isSender{false};
+    bool m_previewOnly{false};
+    QString m_videoStderrBuffer;
     bool m_paused{false};
     bool m_running{false};
     bool m_streamVerified{false};

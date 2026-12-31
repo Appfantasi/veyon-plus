@@ -1,7 +1,5 @@
-# Workflow GitHub Actions per compilare webcambroadcast.dll per Windows 11 (x86_64 · UCRT64)
-# Allineato al toolchain reale di Appfantasi/veyon-plus (Veyon 4.11.7 · Qt 6 · MSYS2 UCRT64)
-# Posizionare questo file in: .github/workflows/build-windows-dll.yml
-# Avviare da GitHub -> tab "Actions" -> "Compila Plugin Veyon DLL (Windows 11 x64)" -> "Run workflow"
+# Build autonomo Windows x64 del plugin e runtime FFmpeg/FFplay.
+# Il bundle include la chiusura ricorsiva delle DLL MinGW UCRT64 necessarie agli eseguibili.
 
 name: Compila Plugin Veyon DLL (Windows 11 x64)
 
@@ -58,17 +56,17 @@ jobs:
             mingw-w64-ucrt-x86_64-opus
             mingw-w64-ucrt-x86_64-ffmpeg
 
-      - name: Prepara sorgenti Veyon Plus e compila webcambroadcast.dll (Windows 11 x64)
+      - name: Compila webcambroadcast.dll (Windows 11 x64)
         run: |
           set -euo pipefail
           if [ -f "CMakeLists.txt" ] && [ -d "plugins" ] && [ -d "core" ]; then
-            echo "Build diretta dentro il repository Appfantasi/veyon-plus (Windows 11 x64 UCRT64)"
+            echo "Build dentro Appfantasi/veyon-plus"
             VEYON_SRC="$PWD"
           else
             VEYON_SRC="$PWD/veyon-src"
             TARGET_REF="${{ inputs.veyon_ref || 'v4.11.7' }}"
             git clone --depth 1 --recursive https://github.com/Appfantasi/veyon-plus.git "$VEYON_SRC" || \
-              git clone --depth 1 --branch "${TARGET_REF}" --recursive https://github.com/veyon/veyon.git "$VEYON_SRC"
+              git clone --depth 1 --branch "$TARGET_REF" --recursive https://github.com/veyon/veyon.git "$VEYON_SRC"
           fi
 
           if [ ! -f "$VEYON_SRC/plugins/webcambroadcast/CMakeLists.txt" ]; then
@@ -87,25 +85,139 @@ jobs:
             -DWITH_TRANSLATIONS=OFF
           cmake --build veyon-build --target webcambroadcast
 
-          ls -la veyon-build/plugins/webcambroadcast/
           mkdir -p dist-bundle/ffmpeg
           cp -f veyon-build/plugins/webcambroadcast/*.dll dist-bundle/
-          if [ -f /ucrt64/bin/ffmpeg.exe ]; then cp -f /ucrt64/bin/ffmpeg.exe dist-bundle/ffmpeg/; fi
-          if [ -f /ucrt64/bin/ffplay.exe ]; then cp -f /ucrt64/bin/ffplay.exe dist-bundle/ffmpeg/; fi
+          test -s /ucrt64/bin/ffmpeg.exe
+          test -s /ucrt64/bin/ffplay.exe
+          cp -f /ucrt64/bin/ffmpeg.exe /ucrt64/bin/ffplay.exe dist-bundle/ffmpeg/
 
-      - name: Verifica architettura x64 e dipendenze DLL
+      - name: Raccoglie ricorsivamente tutte le DLL runtime FFmpeg/FFplay
         run: |
-          for f in dist-bundle/*.dll; do
-            echo "=== $f ==="
-            file "$f" || true
-            objdump -p "$f" | grep "DLL Name:" || true
+          set -euo pipefail
+          BUNDLE="$PWD/dist-bundle/ffmpeg"
+          WIN_SYSTEM32="$(cygpath -u "${WINDIR:?WINDIR non disponibile}/System32")"
+
+          is_windows_system_dll() {
+            local name="${1,,}"
+            case "$name" in
+              api-ms-win-*|ext-ms-win-*) return 0 ;;
+            esac
+            [ -f "$WIN_SYSTEM32/$name" ]
+          }
+
+          declare -a queue=("$BUNDLE/ffmpeg.exe" "$BUNDLE/ffplay.exe")
+          declare -A processed=()
+          : > "$BUNDLE/runtime-dependencies.txt"
+          index=0
+
+          while (( index < ${#queue[@]} )); do
+            current="${queue[$index]}"
+            index=$((index + 1))
+            current_key="$(basename "$current" | tr '[:upper:]' '[:lower:]')"
+            if [[ -n "${processed[$current_key]:-}" ]]; then
+              continue
+            fi
+            processed["$current_key"]=1
+
+            while IFS= read -r dependency; do
+              [ -n "$dependency" ] || continue
+              dependency_key="$(printf '%s' "$dependency" | tr '[:upper:]' '[:lower:]')"
+              destination="$BUNDLE/$dependency"
+
+              if is_windows_system_dll "$dependency"; then
+                continue
+              fi
+
+              if [ -f "$destination" ]; then
+                continue
+              fi
+
+              source="$(find /ucrt64/bin -maxdepth 1 -type f -iname "$dependency" -print -quit)"
+              if [ -z "$source" ]; then
+                echo "::error::Dipendenza non risolta: $dependency (importata da $(basename "$current"))"
+                exit 1
+              fi
+
+              cp -f "$source" "$destination"
+              printf '%s\n' "$dependency" >> "$BUNDLE/runtime-dependencies.txt"
+              queue+=("$destination")
+            done < <(objdump -p "$current" | awk '/DLL Name:/ {print $3}')
           done
 
-      - name: Carica artifact Windows 11 x64 (webcambroadcast.dll + FFmpeg)
+          sort -fu "$BUNDLE/runtime-dependencies.txt" -o "$BUNDLE/runtime-dependencies.txt"
+          echo "DLL runtime incluse:"
+          cat "$BUNDLE/runtime-dependencies.txt"
+          echo "Totale DLL runtime: $(find "$BUNDLE" -maxdepth 1 -type f -iname '*.dll' | wc -l)"
+
+      - name: Verifica architettura x64 e crea inventario SHA-256
+        run: |
+          set -euo pipefail
+          for f in dist-bundle/*.dll dist-bundle/ffmpeg/*.exe dist-bundle/ffmpeg/*.dll; do
+            [ -f "$f" ] || continue
+            description="$(file -b "$f")"
+            echo "$f: $description"
+            if [[ "$description" != *"PE32+"*"x86-64"* ]]; then
+              echo "::error::File non PE x64: $f ($description)"
+              exit 1
+            fi
+          done
+
+          cat > dist-bundle/INSTALLAZIONE.txt <<'EOF'
+          WEBCAM BROADCAST DOCENTE - PACCHETTO WINDOWS x64
+
+          Estrarre mantenendo la struttura delle cartelle.
+          Copiare i file DLL del plugin in:
+            C:\Program Files\Veyon\plugins\
+
+          Copiare l'intera cartella ffmpeg (non soltanto gli EXE) in:
+            C:\Program Files\Veyon\ffmpeg\
+
+          La cartella ffmpeg contiene ffmpeg.exe, ffplay.exe e le DLL runtime
+          MinGW UCRT64 richieste, raccolte ricorsivamente e verificate.
+
+          Eseguire la stessa installazione sul PC docente e sui PC studenti.
+          Non copiare le DLL in System32 e non modificare il PATH di Windows.
+          Riavviare VeyonService dopo l'installazione.
+          Non sostituire la webcam.dll già installata.
+          EOF
+
+          (cd dist-bundle/ffmpeg && sha256sum ffmpeg.exe ffplay.exe *.dll > SHA256SUMS.txt)
+
+      - name: Prova esecuzione isolata senza PATH MSYS2
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cat > verify-ffmpeg-bundle.ps1 <<'PS'
+          $ErrorActionPreference = "Stop"
+          $ff = (Resolve-Path ".\dist-bundle\ffmpeg").Path
+          $env:PATH = "$ff;$env:WINDIR\System32;$env:WINDIR"
+          Push-Location $ff
+          try {
+              Write-Host "Test FFmpeg -version"
+              & "$ff\ffmpeg.exe" -hide_banner -version
+              if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe -version fallito: $LASTEXITCODE" }
+
+              Write-Host "Test FFplay -version"
+              & "$ff\ffplay.exe" -hide_banner -version
+              if ($LASTEXITCODE -ne 0) { throw "ffplay.exe -version fallito: $LASTEXITCODE" }
+
+              Write-Host "Verifica encoder richiesti: libx264 e libopus"
+              $encoders = (& "$ff\ffmpeg.exe" -hide_banner -encoders 2>&1) -join "`n"
+              if ($LASTEXITCODE -ne 0) { throw "Impossibile interrogare gli encoder FFmpeg" }
+              if ($encoders -notmatch "libx264") { throw "Encoder libx264 non presente nel pacchetto FFmpeg" }
+              if ($encoders -notmatch "libopus") { throw "Encoder libopus non presente nel pacchetto FFmpeg" }
+              Write-Host "OK: FFmpeg, FFplay, libx264 e libopus avviati con PATH isolato."
+          }
+          finally {
+              Pop-Location
+          }
+          PS
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w verify-ffmpeg-bundle.ps1)"
+
+      - name: Carica artifact completo Windows 11 x64
         uses: actions/upload-artifact@v4
         with:
-          name: veyon-plugin-webcambroadcast-win11-x64
-          path: |
-            dist-bundle/*.dll
-            dist-bundle/ffmpeg/*
+          name: veyon-plugin-webcambroadcast-win11-x64-completo
+          path: dist-bundle/**
           if-no-files-found: error
+          retention-days: 30

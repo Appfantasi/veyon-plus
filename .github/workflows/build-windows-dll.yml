@@ -1,49 +1,68 @@
-# Workflow GitHub Actions per compilare webcambroadcast.dll (Windows x86_64)
-# Compatibile a partire da Veyon Master 4.11.7 (Qt 6) e successive
+# Workflow GitHub Actions per compilare webcambroadcast.dll per Windows 11 (x86_64 · UCRT64)
+# Allineato al toolchain reale di Appfantasi/veyon-plus (Veyon 4.11.7 · Qt 6 · MSYS2 UCRT64)
 # Posizionare questo file in: .github/workflows/build-windows-dll.yml
-# Avviare da GitHub -> tab "Actions" -> "Compila Plugin Veyon DLL" -> "Run workflow"
+# Avviare da GitHub -> tab "Actions" -> "Compila Plugin Veyon DLL (Windows 11 x64)" -> "Run workflow"
 
-name: Compila Plugin Veyon DLL
+name: Compila Plugin Veyon DLL (Windows 11 x64)
 
 on:
   workflow_dispatch:
     inputs:
       veyon_ref:
-        description: "Tag o branch sorgente Veyon (es. v4.11.7, master)"
+        description: "Tag o branch sorgente Veyon (es. v4.11.7, main)"
         required: false
         default: "v4.11.7"
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
 
 jobs:
-  build-dll:
+  build-win11-x64-dll:
+    name: Build Windows 11 x64 (UCRT64)
     runs-on: windows-latest
+    timeout-minutes: 60
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - name: Checkout repository del plugin
+      - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Configura ambiente MSYS2 MinGW64
+      - name: Configura ambiente MSYS2 UCRT64 (Windows 11 x64)
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             git
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-qt6-base mingw-w64-x86_64-qt6-tools
-            mingw-w64-x86_64-ffmpeg
+            make
+            pkgconf
+            dos2unix
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-5compat
+            mingw-w64-ucrt-x86_64-qt6-declarative
+            mingw-w64-ucrt-x86_64-qt6-translations
+            mingw-w64-ucrt-x86_64-qt6-websockets
+            mingw-w64-ucrt-x86_64-qt6-httpserver
+            mingw-w64-ucrt-x86_64-qt6-multimedia
+            mingw-w64-ucrt-x86_64-qt6-multimedia-ffmpeg
+            mingw-w64-ucrt-x86_64-qca-qt6
+            mingw-w64-ucrt-x86_64-openldap
+            mingw-w64-ucrt-x86_64-libvncserver
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-ffmpeg
 
-      - name: Prepara sorgenti Veyon Plus e compila plugin .dll
+      - name: Prepara sorgenti Veyon Plus e compila webcambroadcast.dll (Windows 11 x64)
         run: |
+          set -euo pipefail
           if [ -f "CMakeLists.txt" ] && [ -d "plugins" ] && [ -d "core" ]; then
-            echo "Build diretta dentro il repository Appfantasi/veyon-plus"
+            echo "Build diretta dentro il repository Appfantasi/veyon-plus (Windows 11 x64 UCRT64)"
             VEYON_SRC="$PWD"
           else
             VEYON_SRC="$PWD/veyon-src"
@@ -61,27 +80,32 @@ jobs:
             fi
           fi
 
-          cmake -B veyon-build -S "$VEYON_SRC" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -B veyon-build -S "$VEYON_SRC" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+            -DWITH_TESTS=OFF \
+            -DWITH_TRANSLATIONS=OFF
           cmake --build veyon-build --target webcambroadcast
+
           ls -la veyon-build/plugins/webcambroadcast/
           mkdir -p dist-bundle/ffmpeg
-          if [ -f /mingw64/bin/ffmpeg.exe ]; then cp /mingw64/bin/ffmpeg.exe dist-bundle/ffmpeg/; fi
-          if [ -f /mingw64/bin/ffplay.exe ]; then cp /mingw64/bin/ffplay.exe dist-bundle/ffmpeg/; fi
-          cp -f veyon-build/plugins/webcambroadcast/*.dll dist-bundle/ || true
+          cp -f veyon-build/plugins/webcambroadcast/*.dll dist-bundle/
+          if [ -f /ucrt64/bin/ffmpeg.exe ]; then cp -f /ucrt64/bin/ffmpeg.exe dist-bundle/ffmpeg/; fi
+          if [ -f /ucrt64/bin/ffplay.exe ]; then cp -f /ucrt64/bin/ffplay.exe dist-bundle/ffmpeg/; fi
 
-      - name: Verifica dipendenze DLL
+      - name: Verifica architettura x64 e dipendenze DLL
         run: |
           for f in dist-bundle/*.dll; do
             echo "=== $f ==="
+            file "$f" || true
             objdump -p "$f" | grep "DLL Name:" || true
           done
 
-      - name: Carica artifact DLL + FFmpeg locale
+      - name: Carica artifact Windows 11 x64 (webcambroadcast.dll + FFmpeg)
         uses: actions/upload-artifact@v4
         with:
-          name: veyon-plugin-webcambroadcast-windows-dll
+          name: veyon-plugin-webcambroadcast-win11-x64
           path: |
             dist-bundle/*.dll
             dist-bundle/ffmpeg/*
-            veyon-build/plugins/webcambroadcast/*.dll
-          if-no-files-found: warn
+          if-no-files-found: error

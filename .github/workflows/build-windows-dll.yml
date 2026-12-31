@@ -1,0 +1,87 @@
+# Workflow GitHub Actions per compilare webcambroadcast.dll (Windows x86_64)
+# Compatibile a partire da Veyon Master 4.11.7 (Qt 6) e successive
+# Posizionare questo file in: .github/workflows/build-windows-dll.yml
+# Avviare da GitHub -> tab "Actions" -> "Compila Plugin Veyon DLL" -> "Run workflow"
+
+name: Compila Plugin Veyon DLL
+
+on:
+  workflow_dispatch:
+    inputs:
+      veyon_ref:
+        description: "Tag o branch sorgente Veyon (es. v4.11.7, master)"
+        required: false
+        default: "v4.11.7"
+  push:
+    branches: [main]
+
+jobs:
+  build-dll:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout repository del plugin
+        uses: actions/checkout@v4
+
+      - name: Configura ambiente MSYS2 MinGW64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-qt6-base mingw-w64-x86_64-qt6-tools
+            mingw-w64-x86_64-ffmpeg
+
+      - name: Prepara sorgenti Veyon Plus e compila plugin .dll
+        run: |
+          if [ -f "CMakeLists.txt" ] && [ -d "plugins" ] && [ -d "core" ]; then
+            echo "Build diretta dentro il repository Appfantasi/veyon-plus"
+            VEYON_SRC="$PWD"
+          else
+            VEYON_SRC="$PWD/veyon-src"
+            TARGET_REF="${{ inputs.veyon_ref || 'v4.11.7' }}"
+            git clone --depth 1 --recursive https://github.com/Appfantasi/veyon-plus.git "$VEYON_SRC" || \
+              git clone --depth 1 --branch "${TARGET_REF}" --recursive https://github.com/veyon/veyon.git "$VEYON_SRC"
+          fi
+
+          if [ ! -f "$VEYON_SRC/plugins/webcambroadcast/CMakeLists.txt" ]; then
+            mkdir -p "$VEYON_SRC/plugins/webcambroadcast"
+            if [ -d "webcambroadcast" ]; then
+              cp -f webcambroadcast/*.h webcambroadcast/*.cpp webcambroadcast/*.json webcambroadcast/CMakeLists.txt "$VEYON_SRC/plugins/webcambroadcast/"
+            else
+              cp -f *.h *.cpp *.json CMakeLists.txt "$VEYON_SRC/plugins/webcambroadcast/"
+            fi
+          fi
+
+          cmake -B veyon-build -S "$VEYON_SRC" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build veyon-build --target webcambroadcast
+          ls -la veyon-build/plugins/webcambroadcast/
+          mkdir -p dist-bundle/ffmpeg
+          if [ -f /mingw64/bin/ffmpeg.exe ]; then cp /mingw64/bin/ffmpeg.exe dist-bundle/ffmpeg/; fi
+          if [ -f /mingw64/bin/ffplay.exe ]; then cp /mingw64/bin/ffplay.exe dist-bundle/ffmpeg/; fi
+          cp -f veyon-build/plugins/webcambroadcast/*.dll dist-bundle/ || true
+
+      - name: Verifica dipendenze DLL
+        run: |
+          for f in dist-bundle/*.dll; do
+            echo "=== $f ==="
+            objdump -p "$f" | grep "DLL Name:" || true
+          done
+
+      - name: Carica artifact DLL + FFmpeg locale
+        uses: actions/upload-artifact@v4
+        with:
+          name: veyon-plugin-webcambroadcast-windows-dll
+          path: |
+            dist-bundle/*.dll
+            dist-bundle/ffmpeg/*
+            veyon-build/plugins/webcambroadcast/*.dll
+          if-no-files-found: warn

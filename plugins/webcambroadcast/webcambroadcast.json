@@ -1,0 +1,46 @@
+{
+  "Keys": [
+    "webcambroadcast"
+  ],
+  "Name": "Webcam Broadcast Docente",
+  "DisplayLabel": "Trasmetti Webcam",
+  "Version": "1.0.0",
+  "Vendor": "Laboratorio Informatico",
+  "Uid": "f7e81d42-9c6b-4a51-b9e2-4a20d8d5e101",
+  "VeyonTarget": "4.11.7+",
+  "Direction": "teacher_to_students",
+  "Protocol": "rtp_multicast",
+  "MediaBackend": "ffmpeg",
+  "Video": {
+    "Codec": "h264",
+    "Resolution": "1280x720",
+    "Fps": 30,
+    "BitrateKbps": 2200,
+    "HardwareAccel": "auto"
+  },
+  "Audio": {
+    "Codec": "opus",
+    "SampleRateHz": 48000,
+    "Channels": 1,
+    "BitrateKbps": 64,
+    "NoiseSuppression": true,
+    "EchoCancellation": true,
+    "PushToTalk": false
+  },
+  "Network": {
+    "MulticastAddress": "239.255.42.10",
+    "MulticastTtl": 1,
+    "VideoPort": 5004,
+    "AudioPort": 5006,
+    "WorkerIpcPort": 11300,
+    "Encryption": "srtp_aes128",
+    "BufferLatencyMs": 120,
+    "DscpQos": true
+  },
+  "Integration": {
+    "RequireStudentConsent": false,
+    "IncludeTeacherDialog": true,
+    "BundleFfmpegSubdir": "ffmpeg",
+    "IndependentDllName": "webcambroadcast.dll"
+  }
+}

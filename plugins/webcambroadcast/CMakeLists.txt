@@ -10,6 +10,7 @@ include(BuildVeyonPlugin)
 find_package(PkgConfig QUIET)
 
 build_veyon_plugin(webcambroadcast
+    NAME WebcamBroadcast
     SOURCES
         WebcamBroadcastPlugin.cpp
         WebcamBroadcastPlugin.h

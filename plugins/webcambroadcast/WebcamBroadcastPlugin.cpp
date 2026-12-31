@@ -11,6 +11,7 @@
 #include "VeyonMasterInterface.h"
 #include "VeyonServerInterface.h"
 
+#include <QDebug>
 #include <QHostAddress>
 #include <QMessageBox>
 

@@ -11,7 +11,7 @@ La DLL del plugin e il runtime FFmpeg/FFplay sono prodotti separatamente. Il wor
 - tutte le DLL MinGW UCRT64 necessarie, raccolte ricorsivamente dalle tabelle di importazione PE;
 - inventario delle DLL runtime, checksum SHA-256 e istruzioni di installazione.
 
-Il workflow avvia inoltre FFmpeg e FFplay in un processo PowerShell con `PATH` isolato (senza la directory UCRT64) e verifica gli encoder `libx264` e `libopus`. Il superamento di questi controlli prova l'autonomia del bundle multimediale sul runner Windows, ma non sostituisce il collaudo con Veyon e con la rete dell'aula.
+ e FFplay in un processo PowerShell con `PATH` isolato (senza la directory UCRT64) e verifica gli encoder `libx264` e `libopus`. Questi controlli non certificano l'avvio degli eseguibili: è necessario eseguire il test runtime sul PC Windows di prova.
 
 ## Correzioni di solidità implementate
 

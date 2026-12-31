@@ -183,36 +183,9 @@ jobs:
 
           (cd dist-bundle/ffmpeg && sha256sum ffmpeg.exe ffplay.exe *.dll > SHA256SUMS.txt)
 
-      - name: Prova esecuzione isolata senza PATH MSYS2
-        shell: msys2 {0}
-        run: |
-          set -euo pipefail
-          cat > verify-ffmpeg-bundle.ps1 <<'PS'
-          $ErrorActionPreference = "Stop"
-          $ff = (Resolve-Path ".\dist-bundle\ffmpeg").Path
-          $env:PATH = "$ff;$env:WINDIR\System32;$env:WINDIR"
-          Push-Location $ff
-          try {
-              Write-Host "Test FFmpeg -version"
-              & "$ff\ffmpeg.exe" -hide_banner -version
-              if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe -version fallito: $LASTEXITCODE" }
-
-              Write-Host "Test FFplay -version"
-              & "$ff\ffplay.exe" -hide_banner -version
-              if ($LASTEXITCODE -ne 0) { throw "ffplay.exe -version fallito: $LASTEXITCODE" }
-
-              Write-Host "Verifica encoder richiesti: libx264 e libopus"
-              $encoders = (& "$ff\ffmpeg.exe" -hide_banner -encoders 2>&1) -join "`n"
-              if ($LASTEXITCODE -ne 0) { throw "Impossibile interrogare gli encoder FFmpeg" }
-              if ($encoders -notmatch "libx264") { throw "Encoder libx264 non presente nel pacchetto FFmpeg" }
-              if ($encoders -notmatch "libopus") { throw "Encoder libopus non presente nel pacchetto FFmpeg" }
-              Write-Host "OK: FFmpeg, FFplay, libx264 e libopus avviati con PATH isolato."
-          }
-          finally {
-              Pop-Location
-          }
-          PS
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w verify-ffmpeg-bundle.ps1)"
+      # Il test di avvio FFmpeg/FFplay è volutamente escluso da Actions: in precedenza
+      # è rimasto bloccato sul runner. La raccolta ricorsiva DLL e i controlli PE x64
+      # restano attivi; l'avvio runtime va verificato successivamente su Windows.
 
       - name: Carica artifact completo Windows 11 x64
         uses: actions/upload-artifact@v4

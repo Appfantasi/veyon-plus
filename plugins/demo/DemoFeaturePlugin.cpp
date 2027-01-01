@@ -618,7 +618,7 @@ void DemoFeaturePlugin::updateFeatures()
 		QStringLiteral("DemoSystemAudio"), audioFlags,
 		Feature::Uid("fb9e6d44-b3b2-4a80-81c6-bc59d0a6d9fc"),
 		m_demoFeature.uid(), tr("System audio"), {},
-		tr("Transmit audio from the source computer to all computers during the Demo."), {}
+		tr("Transmit audio from the source computer to all computers during the Demo. This option is independent of the microphone; leave it unchecked for a silent Demo."), {}
 	});
 
 	auto microphoneFlags = Feature::Flag::Option | Feature::Flag::Master;
@@ -627,7 +627,7 @@ void DemoFeaturePlugin::updateFeatures()
 		QStringLiteral("DemoMicrophone"), microphoneFlags,
 		Feature::Uid("0dd3ad18-78b5-48a2-bc93-18b54cb2d3b1"),
 		m_demoFeature.uid(), tr("Microphone"), {},
-		tr("Transmit the teacher microphone during the Demo. Microphone device choices are shown only while this option is enabled."), {}
+		tr("Transmit the teacher microphone during the Demo. This option is independent of system audio; leave it unchecked to disable the microphone. Device choices are shown only while enabled."), {}
 	});
 
 	m_microphoneDeviceFeatures.clear();
@@ -767,7 +767,15 @@ void DemoFeaturePlugin::controlDemoServer()
 #ifdef VEYON_DEMO_SYSTEM_AUDIO
 void DemoFeaturePlugin::startDemoAudioCapture()
 {
+	// Rebuild the capture threads from the two independent options. If both
+	// are unchecked, stop all capture and keep the Demo completely silent.
 	stopDemoAudioCapture();
+	if (!m_systemAudioEnabled && !m_microphoneEnabled)
+	{
+		vInfo() << "Demo audio disabled: system audio and microphone are both unchecked";
+		return;
+	}
+
 	if (m_systemAudioEnabled)
 	{
 		m_demoAudioCapture = new DemoAudioCapture(true, {}, this);

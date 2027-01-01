@@ -176,7 +176,8 @@ private:
 	QVariantMap m_demoServerArguments{};
 	QTimer m_demoServerControlTimer{this};
 	bool m_demoServerActive{false};
-	bool m_systemAudioEnabled{true};
+	// Audio sources are opt-in: leave both unchecked for a silent Demo.
+	bool m_systemAudioEnabled{false};
 	bool m_microphoneEnabled{false};
 	QByteArray m_selectedMicrophoneDeviceId{};
 #ifdef VEYON_DEMO_SYSTEM_AUDIO

@@ -627,7 +627,7 @@ void DemoFeaturePlugin::updateFeatures()
 		QStringLiteral("DemoMicrophone"), microphoneFlags,
 		Feature::Uid("0dd3ad18-78b5-48a2-bc93-18b54cb2d3b1"),
 		m_demoFeature.uid(), tr("Microphone"), {},
-		tr("Transmit the teacher microphone during the Demo."), {}
+		tr("Transmit the teacher microphone during the Demo. Microphone device choices are shown only while this option is enabled."), {}
 	});
 
 	m_microphoneDeviceFeatures.clear();
@@ -638,16 +638,23 @@ void DemoFeaturePlugin::updateFeatures()
 	{
 		m_selectedMicrophoneDeviceId = defaultMicrophone.id();
 	}
-	for (qsizetype i = 0; i < microphoneDevices.size(); ++i)
+
+	// Microphone device entries are selectors, not enable/disable switches.
+	// Keep them hidden while microphone capture is disabled so the selected
+	// device cannot be mistaken for an active microphone source.
+	if (m_microphoneEnabled)
 	{
-		const auto& device = microphoneDevices.at(i);
-		const auto name = QStringLiteral("DemoMicrophoneDevice%1").arg(i);
-		auto flags = Feature::Flag::Option | Feature::Flag::Master;
-		if (device.id() == m_selectedMicrophoneDeviceId) flags |= Feature::Flag::Checked;
-		m_microphoneDeviceIds.append(device.id());
-		m_microphoneDeviceFeatures.append(Feature{name, flags,
-			Feature::Uid::createUuidV5(m_demoFeature.uid(), name), m_demoFeature.uid(),
-			tr("Microphone device: %1").arg(device.description()), {}, {}, {}});
+		for (qsizetype i = 0; i < microphoneDevices.size(); ++i)
+		{
+			const auto& device = microphoneDevices.at(i);
+			const auto name = QStringLiteral("DemoMicrophoneDevice%1").arg(i);
+			auto flags = Feature::Flag::Option | Feature::Flag::Master;
+			if (device.id() == m_selectedMicrophoneDeviceId) flags |= Feature::Flag::Checked;
+			m_microphoneDeviceIds.append(device.id());
+			m_microphoneDeviceFeatures.append(Feature{name, flags,
+				Feature::Uid::createUuidV5(m_demoFeature.uid(), name), m_demoFeature.uid(),
+				tr("Microphone device: %1").arg(device.description()), {}, {}, {}});
+		}
 	}
 	audioOptionFeatures += m_microphoneDeviceFeatures;
 #endif

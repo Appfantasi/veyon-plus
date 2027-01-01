@@ -12,6 +12,7 @@ on:
       - feature/webcam-plugin-4.11.7.7
       - feature/webcam-windowcapture-wgc
       - feature/demo-native-system-audio
+      - fix/demo-microphone-device-options
       - feature/usb-storage-control
       - feature/complete-windows-package
       - feature/student-connect-bidirectional-fix
